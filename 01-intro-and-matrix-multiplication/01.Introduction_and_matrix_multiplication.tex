@@ -1,0 +1,936 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  % Fallback for minimal TeX installs (e.g. MacTeX Basic, TeX Live scheme-basic)
+  % without ctex/xeCJK. Uses XeTeX's built-in CJK line breaking.
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+% \vtag goes inside \caption{...}; \srcnote{MM:SS--MM:SS} follows the figure environment.
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+% Units work in text and math mode; never hand-write $^\circ$ or \AA inside \mathrm.
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：软件性能工程导论与矩阵乘法案例}
+\newcommand{\notesubtitle}{Lecture 01: Introduction and Matrix Multiplication}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（讲者：Charles E. Leiserson, Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{2025-09-24（原课录于 2020-09-01）}
+\newcommand{\videoduration}{01:23:43（5023 秒）}
+\newcommand{\videourl}{https://www.youtube.com/watch?v=DN6230CRx2A}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：
+\ifdefempty{\videourl}{
+未填写
+}{
+\href{\videourl}{\nolinkurl{\videourl}}
+}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+%% --- 正文内容开始 --- %%
+
+\begin{importantbox}{本讲核心问题与阅读预期}
+本讲围绕两个主线展开：前半程由 Charles E. Leiserson 回答“为什么硬件红利枯竭使软件性能工程重新成为核心技能”；后半程由 Jonathan Ragan-Kelley 以 $4096\times 4096$ 方阵乘法为实验载体，演示在完全不改动算法的前提下，仅通过切换编程语言与重排循环嵌套顺序，如何将运行时间从 21041.67 秒压缩至 177.68 秒，并利用硬件缓存行与行主序内存布局解释其中的数量级差距。
+\end{importantbox}
+
+\section{为什么在“正确性优先”的时代仍要研究软件性能？}\label{sec:why-performance}
+
+软件工程中有许多属性显然比运行速度更重要：程序必须首先给出正确结果（Correctness）、具备有用功能（Functionality）、抵御恶意攻击（Security），并保持良好可维护性（Maintainability）、模块化（Modularity）、可读性（Clarity）、可调试性（Debuggability）、兼容性（Compatibility）、可移植性（Portability）、可靠性（Reliability）、健壮性（Robustness）与可用性（Usability）。既然工程师通常愿意为了这些属性而牺牲一部分执行速度，为什么仍然值得投入精力研究软件性能？
+
+\subsection{性能作为“计算的通货”及其交易边界}
+
+Leiserson 用“水与百元钞票”的经济学类比解开了这一表面矛盾：在沙漠中濒临脱水时，一加仑水比 100 美元更有生命价值；但在正常市场环境中，理性的选择是拿 100 美元——因为你可以用 1 美元买下那加仑水，再用剩下的 99 美元购买其他更需要的物品。同理，性能本身未必比安全性或交互体验更重要，但它是计算世界中的“通货”（Currency）：工程师往往可以通过消耗富余的性能来“购买”其他软件质量属性。例如，早期 Apple Macintosh 团队曾将相当大比例的处理器算力投入图形用户界面渲染，正是用计算性能购买了易用性（Usability）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_performance_currency.jpg}
+\caption{软件质量属性优先级与“性能是计算的通货”核心论点\vtag}
+\end{figure}
+\srcnote{00:10:45--00:11:00}
+
+\begin{importantbox}{性能优化的两条现实边界}
+Leiserson 在回答课堂提问时指出了“性能通货”的边界：
+\begin{enumerate}
+\item \textbf{存在不可购买的属性}：正如金钱并非万能，某些逻辑缺陷、架构耦合或系统语义错误无法单靠提升速度解决。
+\item \textbf{收益递减定律（Diminishing Returns）}：优化工作在工程后期往往进入投入产出比急剧下降的区间，花数小时只能换取微弱加速。在限定工期的课程项目或工业开发中，判断“何时已经足够快并停止优化”本身就是核心工程素养。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{从资源稀缺年代到“过早优化”的历史语境}
+
+回顾计算史有助于理解软件工程界对优化态度的摇摆。在 1960 至 1970 年代的早期计算环境中，硬件极其昂贵且资源极度受限（见图~\ref{fig:early-computers} 与表~\ref{tab:early-computers}）。以 1964 年发布的 IBM System/360 为例，时钟频率仅为 33 kHz，内存只有 524 KB，售价却高达 250,000 美元；1970 年的 DEC PDP-11 主频 1.25 MHz、内存 56 KB、售价 20,000 美元；1977 年普及个人计算的 Apple II 主频 1 MHz、数据通路 8 位、内存 48 KB、售价 1,395 美元。在那个时代，主频比 2020 年代常见的 3 至 4 GHz 处理器低约五个数量级，程序往往必须“围绕机器规格定制”，如果不做高强度性能工程甚至无法装入内存或满足实时性要求。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_02_early_computers.jpg}
+\caption{早期代表性计算机系统（IBM System/360、DEC PDP-11 与 Apple II）硬件资源与成本对比\vtag}
+\label{fig:early-computers}
+\end{figure}
+\srcnote{00:12:15--00:12:30}
+
+\begin{table}[H]
+\centering
+\caption{早期计算系统规格与现代桌面主频的数量级对比}
+\label{tab:early-computers}
+\small
+\begin{tabular}{lcccc}
+\toprule
+系统型号 & 发布年份 & 时钟频率 & 数据通路 / 内存 & 售价（美元） \\
+\midrule
+IBM System/360 & 1964 & 33 kHz & 32 bits / 524 KB & 250,000美元 \\
+DEC PDP-11     & 1970 & 1.25 MHz & 16 bits / 56 KB & 20,000美元 \\
+Apple II       & 1977 & 1 MHz & 8 bits / 48 KB & 1,395美元 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+随着硬件逐渐变快、变便宜，工程界在 1970 至 1980 年代吸取了盲目调优破坏可读性与正确性的教训。编译器专家 William A. Wulf（1979）曾警告：“以效率之名（却未必真正实现效率）犯下的计算罪行，比其他任何单一原因——包括纯粹的愚蠢——都要多。”软件方法学家 Michael A. Jackson（1988）进一步提出两条广为流传的优化法则：“程序优化第一法则：别做；第二法则（仅限专家）：现在还别做。”（见图~\ref{fig:jackson}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_03_jackson_rules.jpg}
+\caption{Michael A. Jackson 关于推迟程序优化的两条经典工程法则\vtag}
+\label{fig:jackson}
+\end{figure}
+\srcnote{00:13:15--00:13:30}
+
+图灵奖得主 Donald E. Knuth（1979）的名言“过早优化是万恶之源”（Premature optimization is the root of all evil，见图~\ref{fig:knuth}）常被断章取义为“完全不必优化”。Leiserson 特别澄清了该句的历史原境：Knuth 本人创立了算法分析领域、定义了现代渐近符号体系、开发了排版引擎 \TeX{}，并且正是\textbf{历史上第一个性能分析器（Profiler）的发明者}。他并非反对性能工程，而是反对在编码伊始就盲目猜测瓶颈；正确的做法是在功能实现后，借助剖析工具精准定位耗时最高的热点代码，再集中施以优化。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_04_knuth_premature.jpg}
+\caption{Donald E. Knuth “过早优化是万恶之源”及其捍卫基于剖析的后期优化语境\vtag}
+\label{fig:knuth}
+\end{figure}
+\srcnote{00:14:00--00:14:15}
+
+\begin{warningbox}{澄清对 Knuth 名言的常见误读}
+“不要过早优化”并不等于“性能不重要”。Knuth 反对的是在缺乏性能剖析数据前牺牲代码清晰度进行微调；先保证正确性与可维护性，再通过测量识别关键路径进行针对性优化，才是工程正途。
+\end{warningbox}
+
+\subsection{本章小结}
+软件性能之所以值得研究，是因为性能充当了计算系统中的“通用通货”，能够兑换安全性、可维护性与交互体验等高优先级属性。在明确收益递减边界与“先测量、后优化”的工程纪律后，下一个自然问题是：既然过去几十年硬件一直在免费变快，为什么大学课程与工业界如今重新将性能工程推回舞台中央？
+
+\section{硬件演进的三幕：免费性能红利如何产生又如何终结？}\label{sec:hardware-evolution}
+
+20 世纪末至 21 世纪初，大学计算机课程一度淡化了性能工程教学，其根本原因并非算法不再重要，而是半导体制造工艺持续为既有软件提供“免费加速”。理解这一红利从诞生、异化到终结的三幕剧，才能理解现代硬件为何倒逼软件重写。
+
+\subsection{第一幕（2004 年前）：摩尔定律与登纳德缩放的“印钞机”}
+
+依据斯坦福 CPU 数据库（DKM12）从 1970 年代初至 2004 年的处理器统计（图~\ref{fig:scaling-2004}），微处理器在大约五十年间算力跨越了五个数量级。这一增长由两股协同力量驱动：其一是 Intel 创始人 Gordon Moore 在 1960 至 1970 年代总结的\textbf{摩尔定律（Moore's Law）}——芯片晶体管数量约每两年翻倍，这并非自然律，却是半导体厂商共同遵循的产业节奏，可近似描述为：
+\begin{equation}
+N(t) = N_0 \cdot 2^{(t - t_0)/2}
+\label{eq:moore-law}
+\end{equation}
+其中：
+\begin{itemize}
+\item $N(t)$ 表示年份 $t$ 时单颗微处理器集成的晶体管数量（或相对基准年的归一化晶体管规模）；
+\item $N_0$ 表示基准年份 $t_0$ 的晶体管数量；
+\item 指数分母 $2$ 表示每 2 年完成一次晶体管数量倍增的经验周期。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_05_scaling_until_2004.jpg}
+\caption{2004 年前斯坦福 CPU DB 数据：归一化晶体管数与时钟频率同步指数级增长\vtag}
+\label{fig:scaling-2004}
+\end{figure}
+\srcnote{00:17:45--00:18:00}
+
+其二是同期的\textbf{登纳德缩放定律（Dennard Scaling）}。在 2004 年以前，晶体管微缩不仅带来更多器件，还允许在不导致芯片热失控的前提下持续提高工作电压切换速度，从而压低时钟周期。讲者指出，在登纳德缩放时代，时钟周期每年改善约 25\%--30\%（即主频年均提升约两成以上，配合微架构微缩综合带来每年约 30\% 的单核免费提速）。图~\ref{fig:apple-hw} 与表~\ref{tab:apple-evolution} 直观呈现了相同价位（约 1,400--1,600 美元）的三代 Apple 机器在 1977 年至 2004 年间的跃迁：Apple II（1977 年，1 MHz，8 位，48 KB，1,395 美元）经过 13 年演进至 Power Macintosh G4（2000 年，400 MHz，32 位，64 MB，1,599 美元），再经 4 年演进至 Power Macintosh G5（2004 年，1.8 GHz，64 位，256 MB，1,499 美元）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_06_apple_hardware_1977_2004.jpg}
+\caption{1977 至 2004 年间价格相近的三代 Apple 计算机硬件指标跃迁\vtag}
+\label{fig:apple-hw}
+\end{figure}
+\srcnote{00:18:15--00:18:30}
+
+\begin{table}[H]
+\centering
+\caption{同价位段 Apple 计算机从 1977 年到 2004 年的硬件演进}
+\label{tab:apple-evolution}
+\small
+\begin{tabular}{lccccc}
+\toprule
+机型 & 发布年份 & 时钟频率 & 数据位宽 & 内存容量 & 售价（美元） \\
+\midrule
+Apple II           & 1977 & 1 MHz   & 8 bits  & 48 KB  & 1,395美元 \\
+Power Macintosh G4 & 2000 & 400 MHz & 32 bits & 64 MB  & 1,599美元 \\
+Power Macintosh G5 & 2004 & 1.8 GHz & 64 bits & 256 MB & 1,499美元 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在这样的技术背景下，摩尔定律与主频缩放共同构成了一台“印制性能通货的印钞机”（图~\ref{fig:printing-press}）：软件开发者只需等待一年，旧程序不经任何修改便能自动快出 25\%--30\%。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_07_printing_press_analogy.jpg}
+\caption{2004 年前摩尔定律与主频缩放构成“性能通货印钞机”的课堂隐喻\vtag}
+\label{fig:printing-press}
+\end{figure}
+\srcnote{00:19:00--00:19:15}
+
+\subsection{第二幕（2004 年起）：功耗密度墙与“性能不再免费”}
+
+2004 至 2005 年前后，这台印钞机遭遇第一堵高墙。图~\ref{fig:scaling-after-2004} 显示，尽管灰色圆点代表的晶体管数量继续沿斜线攀升，代表时钟频率的蓝色菱形却在 3--4 GHz 附近彻底走平。其物理原因由 Intel 副总裁 Patrick Gelsinger 在 2004 年 IDF 论坛的经典对数曲线（图~\ref{fig:power-wall}）揭示：当时处理器结温与功耗密度（$\mathrm{W/cm^2}$）已经超过电炉热板（Hot Plate）；如果仍按每年 25\%--30\% 的幅度继续拉高主频，芯片热密度将在数年内先后突破核反应堆、火箭喷嘴乃至太阳表面的量级——处理器会在常规风冷下直接烧毁。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_08_scaling_after_2004.jpg}
+\caption{2004 年后晶体管数量继续增长但时钟频率曲线明显停滞（登纳德缩放终结）\vtag}
+\label{fig:scaling-after-2004}
+\end{figure}
+\srcnote{00:21:45--00:22:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_09_power_density_wall.jpg}
+\caption{Patrick Gelsinger（2004）功耗密度外推图：若主频继续缩放将触及太阳表面热密度\vtag}
+\label{fig:power-wall}
+\end{figure}
+\srcnote{00:23:00--00:23:15}
+
+面对“晶体管还在增加，但单核主频拉不动”的困境，芯片厂商转向\textbf{多核架构（Multicore）}——把新增的晶体管预算用来在同一块硅片上复制多个处理核心，例如 2011 年的 Intel Core i7 3960X（Sandy Bridge E，6 核、3.3 GHz、15 MB 共享 L3 缓存，图~\ref{fig:multicore}）。图~\ref{fig:cores-trend} 显示，2004 年之前单芯片几乎固定为 1 个核心，此后核心数量在十年间迅速攀升至十几个乃至更多。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_10_multicore_sandy_bridge.jpg}
+\caption{芯片厂商的多核应对方案：Intel Core i7 3960X 六核与共享 L3 缓存布局\vtag}
+\label{fig:multicore}
+\end{figure}
+\srcnote{00:24:15--00:24:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_11_scaling_processor_cores.jpg}
+\caption{2004 年后单芯片处理器核心数量（绿色方块）开始显著抬升\vtag}
+\label{fig:cores-trend}
+\end{figure}
+\srcnote{00:24:45--00:25:00}
+
+然而，硬件路线切换带来了一个根本转折：\textbf{性能不再免费（Performance Is No Longer Free）}。2004 年前的绝大多数存量软件都是按单核顺序执行编写的；面对包含复杂多级缓存、宽向量单元、多核以及 GPU/FPGA 的异构芯片（图~\ref{fig:no-longer-free}，以 2011 Intel Skylake 与 2008 NVIDIA GT200 为例），如果软件不主动重写并适配并行与缓存结构，就无法兑现新增晶体管带来的理论算力。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_12_perf_no_longer_free.jpg}
+\caption{Skylake 处理器与 NVIDIA GT200 GPU：软件必须主动适配复杂硬件才能获得性能\vtag}
+\label{fig:no-longer-free}
+\end{figure}
+\srcnote{00:25:15--00:25:30}
+
+这一硬件转折很快反映在工业界软件开发生态中。Leiserson 团队统计了主流开源项目缺陷报告与提交日志（图~\ref{fig:perf-bugs}），发现 Mozilla Core、MySQL 与 Eclipse IDE 等项目提及“performance”的比例在 2004 年后普遍走高（OpenSSL 因侧重网络协议而波动较大）。同时，基于招聘网站 Monster.com 数据的分析（图~\ref{fig:perf-jobs}）显示，2005 年之后招聘启事中提及“performance”、“optimization”、“parallel”与“concurrency”的职位占比显著抬升，说明产业界对高性能软件人才的需求出现了结构性转向。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_13_perf_bugs_trend.jpg}
+\caption{Mozilla Core、MySQL、OpenSSL 与 Eclipse IDE 中提及性能的缺陷与提交比例变化\vtag}
+\label{fig:perf-bugs}
+\end{figure}
+\srcnote{00:26:15--00:26:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_14_perf_jobs_trend.jpg}
+\caption{Monster.com 招聘启事中性能、优化、并行与并发关键词占比在 2005 年后攀升\vtag}
+\label{fig:perf-jobs}
+\end{figure}
+\srcnote{00:27:30--00:27:45}
+
+\subsection{第三幕（当代）：原子尺度物理极限与摩尔定律终结}
+
+如果说 2004 年后单核主频停滞迫使程序员学习并行与局部性优化，那么当代半导体工艺的进一步放缓则标志着摩尔定律本身也在走向终局。以 Intel 制程演进为例（图~\ref{fig:moores-end}）：Intel 在 2014 年实现 14\,\nm{} 工艺，按每两年面积密度翻倍（线宽按 $\sqrt{2}$ 缩小）的摩尔定律节奏，本应在 2016 年达到 10\,\nm{}、2018 年达到 7\,\nm{}、2020 年达到 5\,\nm{}；但现实中 Intel 直到 2019 年才发布 10\,\nm{} 工艺，原本只需 2 年的节点跨越耗时 5 年。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_15_moores_law_slowdown.jpg}
+\caption{Intel 14\,nm 至 10\,nm 工艺节点从预期 2 年延宕至 5 年：摩尔定律放缓证据\vtag}
+\label{fig:moores-end}
+\end{figure}
+\srcnote{00:29:15--00:29:30}
+
+这种放缓根植于不可绕过的固体物理限制（图~\ref{fig:silicon-limit}）：物质并非无限可分，没有人能制造出比原子更细的导线。
+
+\begin{knowledgebox}{为什么 14\,nm 到 10\,nm 线宽只缩约 1.4 倍却对应密度翻倍？}
+Leiserson 在讲解图~\ref{fig:moores-end} 时专门提醒：制程节点（14\,\nm{}、10\,\nm{}、7\,\nm{}、5\,\nm{}）标示的是\textbf{一维线性特征尺度}；芯片面积与晶体管数量是二维指标，因此线宽每缩小约 $\sqrt{2}\approx 1.414$ 倍，单位面积上的晶体管密度才会翻倍。
+\end{knowledgebox}
+
+硅单晶的晶格常数（lattice constant）约为 $0.543\,\nm$（即 $5.43\,\angstrom$），在达到这一尺度之前材料电学性质已发生本质改变，因此半导体技术路线图普遍预测晶体管特征微缩将在约 5\,\nm{} 处触及瓶颈。此外，针对课堂中关于“单晶体管成本是否还会继续下降、从而靠堆砌更多芯片换取算力”的提问，Leiserson 指出近些年每晶体管美元成本已趋平甚至略有上升，硬件“免费午餐”已从主频、密度与单位成本三个维度同时收紧。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_16_silicon_lattice_limit.jpg}
+\caption{物理边界：硅晶格常数 $5.43\,\angstrom$（$0.543\,\nm$）与约 5\,nm 晶体管微缩终点\vtag}
+\label{fig:silicon-limit}
+\end{figure}
+\srcnote{00:30:30--00:30:45}
+
+正因如此，面对 2019 年 Intel 10\,\nm{} 等现代处理器（图~\ref{fig:redux}）集成的诸多复杂特性——并行核心、向量单元、多级缓存、指令预取器、片上 GPU、超线程以及动态调频（DVFS）——硬件提供的只是“理论算力潜力”，软件性能工程成为释放这些潜在性能的决定性环节。
+
+\begin{warningbox}{“理论性能”与“实得性能”的制度性裂口}
+从 2004 年后开始，处理器手册标称的峰值指标越来越依赖多核并行、SIMD 向量宽度与多级缓存配合。若程序沿用单核、高动态开销或跨步访存的旧写法，新增硬件单元便处于闲置状态，软件实际获得的只是理论算力的极小零头。
+\end{warningbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_17_perf_eng_redux.jpg}
+\caption{现代 10\,nm 处理器内部异构并行特性与 MIT 6.172 性能工程核心目标\vtag}
+\label{fig:redux}
+\end{figure}
+\srcnote{00:32:15--00:32:30}
+
+\subsection{本章小结}
+硬件演进经历了从“摩尔定律 + 登纳德缩放提供每年 25\%--30\% 免费单核提速”（2004 年前），到“功耗密度墙锁死主频并倒逼多核化”（2004 年后），再到“14\,\nm{} 至 10\,\nm{} 延期与 5\,\nm{} 原子尺度极限终结半导体红利”（当代）的三幕变迁。既然硬件红利无法继续自动加速既有代码，下一节将说明 MIT 6.172 如何通过课程技术栈与项目评审制度系统训练这种软件适配能力。
+
+\section{MIT 6.172 课程技术栈、项目节奏与代码评审体系}\label{sec:course-structure}
+
+在阐明性能工程的宏观背景后，Leiserson 结合课程信息手册（Course Information Handout，图~\ref{fig:handout}）系统介绍了 MIT 6.172（\textit{Performance Engineering of Software Systems}，2020 年秋季虚拟授课版）的能力前提、开发工具链与工程评审机制。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_18_course_info_handout.jpg}
+\caption{MIT 6.172 课程信息手册（Handout 1）目录与学习要求概览\vtag}
+\label{fig:handout}
+\end{figure}
+\srcnote{00:34:45--00:35:00}
+
+\subsection{核心技术栈与前置能力结构}
+
+课程建立在三项前置基础之上：硬件体系结构基础、算法设计与分析、以及软件构造能力（分别对应 MIT 课程体系中的 6.004、6.006 与 6.031）。教学与实验主要采用 \textbf{C 语言} 搭配 \textbf{OpenCilk} 任务并行扩展，编译器与工具链基于 \textbf{Clang/LLVM} 生态（后续矩阵乘法实验采用 Clang/LLVM 5.0 基准环境）；作业代码托管于 MIT GitHub 并通过 Gradescope 自动评测与提交。针对 2020 年秋季全线上授课模式，课程在 Canvas 中集成 Piazza 论坛（用于正式技术问答与向全体教学团队发起私密求助）和 Slack 频道（用于课中实时互动与小组协作），并在周日至周三晚间（美国东部时间 17:30--20:30）通过排队系统提供 TA/LA 答疑，同时保留完整的课程与习题课（Recitation）录像以兼顾跨时区学习者。对熟悉 Java 但尚未熟练使用 C 的学习者，课程开篇即设置专门的 C 语言过渡讲座与工具链熟悉作业（Homework 1），且配备了包含 2 名主讲教授、2 名兼职讲师、6 名助教（TA）及实验室助教（LA）在内的完整教学支持团队。
+
+\subsection{多阶段考核、项目迭代与 MITPOSSE 代码评审}
+
+与传统“只看最终跑分”的算法课不同，6.172 将代码可维护性与同行评审深度嵌入评分结构（见表~\ref{tab:course-grading}）：每周家庭作业占 9\%（9 次）、两次随堂测验占 20\%、课堂参与占 3\%，而四个大型性能工程项目合计占总成绩的 68\%（项目 1 占 12\%，项目 2 与项目 3 各占 14\%，期末压轴项目 4 占 28\%）。每个项目通常给出一份“功能正确但运行缓慢”的初始程序，要求学生在保障结果严格正确的前提下将其优化至极致；项目 1 侧重单人独立工程实践，后续项目则引入双人乃至最多四人的团队协作，考察组员如何划分模块、约定接口以及管理 Git 代码分支。
+
+\begin{table}[H]
+\centering
+\caption{MIT 6.172 课程成绩权重与工程项目分布（摘自 Handout 1）}
+\label{tab:course-grading}
+\small
+\begin{tabular}{lcc}
+\toprule
+考核模块 & 数量 & 成绩占比 \\
+\midrule
+每周家庭作业（Weekly homeworks） & 9  & 9\% \\
+随堂测验（Quizzes）              & 2  & 20\% \\
+项目 1--3（Project 1 / 2 / 3）   & 各 1 & 12\% / 14\% / 14\% \\
+项目 4（Project 4 综合工程项目）  & 1  & 28\% \\
+课堂参与（Class participation）  & -- & 3\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{MITPOSSE 与工程协作及学术规范}
+课程最具特色的工程机制是 \textbf{MITPOSSE}（由校友与工业界志愿软件工程师担任“代码副手”/Deputy）。除项目 4 外，前三个项目均要求先提交功能正确的 Beta 版本，接受 MITPOSSE 副手对代码结构、Git 分支协作及可维护性的正式 Code Review，然后根据评审反馈迭代重构并提交 Final 版本；同时，团队成员还需在每周四提交简短的个人贡献自述与进度周报。全学期仅提供 3 天不可拆分的原子迟交额度（Late days），且禁止将其用于 Beta 与最终项目提交。在学术规范上，Leiserson 明确区分了概念讨论与代码抄袭：学生可以查阅并引用一般性概念资料，但禁止参考或复制他人实现代码，同时强调课程成绩采用目标达成制而非同学间零和排名，鼓励在合规边界内共同提升工程能力。
+\end{knowledgebox}
+
+\subsection{本章小结}
+MIT 6.172 通过“C + OpenCilk + Clang/LLVM”贴近底层硬件的语言栈，以及“Beta 评审 + 性能冲刺”的双阶段项目机制，确保优化工作不脱离工程质量底线。带着这套实验约定，讲堂随后由 Jonathan Ragan-Kelley 接棒，正式进入方阵乘法性能工程案例。
+
+\section{案例基准：方阵乘法问题与 AWS c4.8xlarge 算力天花板}\label{sec:matmul-baseline}
+
+面对现代复杂硬件，性能工程的第一步既不是盲目改写代码，也不是直接堆砌技巧，而是先用数学和硬件参数算出系统的\textbf{理论极限}——只有知道机器理论上每秒能做多少次运算，才能判断当前程序到底离硬件潜力有多远。
+
+\subsection{方阵乘法的数学定义与工作量模型}
+
+矩阵乘法是科学计算与现代深度学习（例如神经网络中的卷积层与全连接层）的核心计算原语。为保持分析简洁，本案例聚焦于 $n \times n$ 方阵乘法 $C = A \cdot B$（见图~\ref{fig:matmul-def}），并假设矩阵维度 $n = 2^k$ 为 2 的整数次幂。矩阵元素按如下公式计算：
+\begin{equation}
+c_{ij} = \sum_{k=1}^{n} a_{ik} b_{kj}, \qquad 1 \le i, j \le n
+\label{eq:matmul-def}
+\end{equation}
+其中：
+\begin{itemize}
+\item $c_{ij}$ 表示结果矩阵 $C$ 第 $i$ 行第 $j$ 列的元素；
+\item $a_{ik}$ 与 $b_{kj}$ 分别表示输入矩阵 $A$ 第 $i$ 行第 $k$ 列与 $B$ 第 $k$ 行第 $j$ 列的元素；
+\item $n$ 表示方阵边长（本讲基准实验取 $n = 4096 = 2^{12}$）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_19_matrix_mult_def.jpg}
+\caption{方阵乘法 $C = A \cdot B$ 的元素级求和定义与 $n=2^k$ 简化设定\vtag}
+\label{fig:matmul-def}
+\end{figure}
+\srcnote{01:00:45--01:01:00}
+
+从渐近算法复杂度来看，输出矩阵 $C$ 共有 $n^2$ 个元素，每个元素需要沿索引 $k$ 完成长度为 $n$ 的乘加累加，因此标准三重循环矩阵乘法的总计算工作量为：
+\begin{equation}
+W(n) = \Theta(n^3)
+\label{eq:matmul-work}
+\end{equation}
+其中：
+\begin{itemize}
+\item $W(n)$ 表示规模为 $n$ 的方阵乘法所需的渐近算术工作量；
+\item $n$ 表示方阵维度（单元素 $\Theta(n)$ 乘加乘以 $n^2$ 个输出位置得到 $\Theta(n^3)$）。
+\end{itemize}
+具体到浮点运算次数（FLOPs），每次内层迭代包含 1 次乘法和 1 次加法（共 2 次浮点操作），故精确总运算量为 $2n^3$ 次浮点运算。
+
+\subsection{AWS c4.8xlarge 实验平台与 836 GFLOPS 峰值推导}
+
+本讲所有基准测试均在课程实验所用的 \textbf{AWS c4.8xlarge} 云服务器实例规格下测算（图~\ref{fig:aws-specs} 与表~\ref{tab:aws-specs}）。该机器采用 Intel Haswell 微架构（Xeon E5-2666 v3），基础主频 2.9 GHz（口头估算约 3 GHz），配备 2 颗物理处理器芯片、每芯片 9 核（共 18 物理核心），支持 2 路超线程（共 36 逻辑线程）。每颗核心的浮点单元每个时钟周期可执行 8 次双精度\textbf{融合乘加（Fused Multiply-Add, FMA）}操作——由于一次 FMA 指令同时完成“两数相乘并与第三数相加”两步独立算术操作，等价于每核心每周期可贡献 $8 \times 2 = 16$ 次标量双精度浮点运算。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{figures/fig_20_aws_c4_specs.jpg}
+\caption{AWS c4.8xlarge 硬件规格参数与 836 GFLOPS 理论算力峰值计算\vtag}
+\label{fig:aws-specs}
+\end{figure}
+\srcnote{01:02:15--01:02:30}
+
+\begin{table}[H]
+\centering
+\caption{AWS c4.8xlarge（Haswell Xeon E5-2666 v3）核心计算与存储层级规格}
+\label{tab:aws-specs}
+\small
+\begin{tabular}{ll}
+\toprule
+硬件特性 & 规格参数 \\
+\midrule
+微架构与时钟频率 & Haswell（Intel Xeon E5-2666 v3），2.9 GHz \\
+处理器拓扑 & 2 颗芯片 $\times$ 9 核/芯片 = 18 物理核心；2 路超线程（36 线程） \\
+浮点单元吞吐 & 8 次双精度 FMA/核/周期（折合 16 次浮点运算/核/周期） \\
+缓存行大小（Cache-line） & 64 B（可容纳 8 个双精度浮点数） \\
+L1 指令 / 数据缓存 & 各 32 KB 私有，8 路组相联 \\
+L2 缓存 & 256 KB 私有，8 路组相联 \\
+L3 末级缓存（LLC） & 25 MB 共享，20 路组相联 \\
+主存（DRAM）容量 & 60 GB \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+据此可直接写出该硬件平台的理论双精度浮点算力峰值（Peak FLOPS）：
+\begin{equation}
+\mathrm{Peak} = f_{\mathrm{clk}} \times N_{\mathrm{chip}} \times N_{\mathrm{core}} \times \mathrm{FLOPs}_{\mathrm{cycle}} = (2.9 \times 10^9) \times 2 \times 9 \times 16 \approx 836\ \mathrm{GFLOPS}
+\label{eq:peak-flops}
+\end{equation}
+其中：
+\begin{itemize}
+\item $f_{\mathrm{clk}} = 2.9\times 10^9\ \mathrm{Hz}$ 表示处理器时钟频率；
+\item $N_{\mathrm{chip}} = 2$ 表示物理处理器插槽数量；
+\item $N_{\mathrm{core}} = 9$ 表示单颗芯片包含的物理核心数（共 18 核）；
+\item $\mathrm{FLOPs}_{\mathrm{cycle}} = 16$ 表示单核每周期可执行 8 条双精度 FMA 指令（折合 16 次乘/加浮点运算）。
+\end{itemize}
+
+\begin{importantbox}{为什么硬件既有 836 GFLOPS 算力又设三层缓存？}
+主存具有 60 GB 的容量，空间充裕但访问延迟极高；而紧邻核心的 L1（32 KB）、L2（256 KB）与 L3（25 MB）缓存容量依次增大、延迟逐级上升。Ragan-Kelley 指出：只有当程序尽量在高速小缓存中复用数据而非频繁访问主存时，处理器才可能逼近 836 GFLOPS 的理论算力峰值。
+\end{importantbox}
+
+\subsection{本章小结}
+我们已经确立了矩阵乘法案例的两把尺度：算法侧的工作量为 $2n^3$ 次浮点运算，硬件侧 AWS c4.8xlarge 的算力天花板为 836 GFLOPS，缓存行宽度为 64 B。接下来我们将运行最直观的三重循环代码，观察高级语言、虚拟机语言与静态编译语言在真实机器上的实际表现。
+
+\section{语言与运行时层：Python、Java 与 C 的性能鸿沟}\label{sec:language-runtime}
+
+当算法完全相同（均为最朴素的三重嵌套循环）且矩阵规模设为 $n = 4096$ 时，仅仅更换实现语言便能带来十余倍的性能跨度——然而即便最快的朴素 C 版本，距离硬件峰值仍然差着四个数量级。
+
+\subsection{版本 1 Python 基准与量级估算（Back-of-the-Envelope）}
+
+作为基线，版本 1 直接使用 Python 编写矩阵初始化、计时器与三重嵌套循环（代码清单~\ref{lst:py-matmul}，对应幻灯片图~\ref{fig:v1-python}）。在运行前，讲者先带领学生做了一次量级估算（Back-of-the-envelope calculation）：当 $n = 4096 = 2^{12}$（约 $4000$）时，总乘加次数约为 $4000^3 = 64 \times 10^9$（640 亿次），折合浮点运算总量为：
+\begin{equation}
+\mathrm{Ops} = 2n^3 = 2 \cdot (2^{12})^3 = 2^{37} \approx 1.37 \times 10^{11}\ \mathrm{FLOPs}
+\label{eq:python-flops}
+\end{equation}
+其中：
+\begin{itemize}
+\item $\mathrm{Ops}$ 表示单个 $n\times n$ 矩阵乘法所需的总浮点运算次数；
+\item $n = 4096 = 2^{12}$ 表示方阵维度，乘 2 对应每次内循环的 1 次乘法与 1 次加法。
+\end{itemize}
+
+\begin{lstlisting}[language=Python, caption={Version 1: 朴素三重循环矩阵乘法（Python 基准代码）}, label={lst:py-matmul}]
+import sys, random
+from time import *
+
+n = 4096
+A = [[random.random() for row in xrange(n)] for col in xrange(n)]
+B = [[random.random() for row in xrange(n)] for col in xrange(n)]
+C = [[0 for row in xrange(n)] for col in xrange(n)]
+
+start = time()
+for i in xrange(n):
+    for j in xrange(n):
+        for k in xrange(n):
+            C[i][j] += A[i][k] * B[k][j]
+end = time()
+
+print '%0.6f' % (end - start)
+\end{lstlisting}
+
+直觉上，若机器每秒可执行逾 8000 亿次浮点运算，不少学生猜测程序只需 6 秒甚至更短。然而实测结果令人震惊：Python 版本耗时高达 \textbf{21,042 秒}（即汇总表中的 \textbf{21041.67 秒}，接近 \textbf{6 小时}）。按幻灯片上的粗算公式，Python 实际吞吐率为：
+\begin{equation}
+R_{\mathrm{Py}} = \frac{2^{37}}{21042\ \mathrm{s}} \approx 6.25\ \mathrm{MFLOPS}
+\label{eq:py-throughput}
+\end{equation}
+其中：
+\begin{itemize}
+\item $R_{\mathrm{Py}}$ 表示 Python 版本实现的平均浮点吞吐率；
+\item 分子 $2^{37}$ 表示 $n=4096$ 方阵乘法所需的总浮点运算次数，分母 $21042\ \mathrm{s}$ 为实测运行时间。
+\end{itemize}
+将实测吞吐率与机器 836 GFLOPS 理论峰值相比，峰值利用率仅约为：
+\begin{equation}
+\eta_{\mathrm{Py}} = \frac{R_{\mathrm{Py}}}{\mathrm{Peak}} = \frac{6.25\ \mathrm{MFLOPS}}{836\ \mathrm{GFLOPS}} \approx 0.00075\%
+\label{eq:py-util}
+\end{equation}
+其中：
+\begin{itemize}
+\item $\eta_{\mathrm{Py}}$ 表示 Python 基准实测吞吐率占硬件理论峰值的百分比；
+\item $\mathrm{Peak} \approx 836\ \mathrm{GFLOPS}$ 表示式~\eqref{eq:peak-flops} 给出的 AWS c4.8xlarge 理论峰值算力。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_21_v1_python.jpg}
+\caption{版本 1 Python 实现的 21042 秒耗时与 0.00075\% 硬件峰值利用率估算\vtag}
+\label{fig:v1-python}
+\end{figure}
+\srcnote{01:06:30--01:06:45}
+
+\begin{warningbox}{核对讲义中的数值口径差异}
+幻灯片第 7 页的粗算写为 $2^{37}/21042 \approx 6.25\ \mathrm{MFLOPS}$、占比 $0.00075\%$（实际 $2^{37}/21042 \approx 6.53\ \mathrm{MFLOPS}$，汇总表第 10 页则四舍五入记为 $0.007\ \mathrm{GFLOPS}$ 与 $0.001\%$；另演讲者在 01:06:33 处口误念作 ``0.000075\%''）。无论采用哪种舍入口径，Python 版本的有效算力都落后硬件峰值约五个数量级（约十万倍差距）。
+\end{warningbox}
+
+\subsection{版本 2 Java 与版本 3 C：编译消除语言运行时开销}
+
+既然 Python 远低于硬件上限，最自然的思路是更换执行效率更高的编程语言。版本 2 将完全相同的三重嵌套循环改写为 \textbf{Java}（图~\ref{fig:v2-java}），其代码结构与 Python 几乎等价，仅变量声明和计时器（\texttt{System.nanoTime()}）使用 Java 语法。幻灯片第 8 页所示一次运行耗时为 \textbf{2,738 秒}（约 \textbf{46 分钟}，约比 Python 快 8.8 倍），而第 10 页性能汇总表（图~\ref{fig:lang-comp} 与表~\ref{tab:lang-comparison}）记录的标准对照实验时间为 \textbf{2387.32 秒}，相对 Python 加速 \textbf{8.81 倍}，吞吐提升至 \textbf{0.058 GFLOPS}（占峰值 0.007\%）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_22_v2_java.jpg}
+\caption{版本 2 Java 实现：代码结构几乎未变但运行时间缩减至约 46 分钟\vtag}
+\label{fig:v2-java}
+\end{figure}
+\srcnote{01:07:15--01:07:30}
+
+版本 3 进一步切换为本课程主力语言 \textbf{C}（使用 Clang/LLVM 5.0 编译器，代码清单~\ref{lst:c-matmul} 与图~\ref{fig:v3-c}）。在保留相同 \texttt{i, j, k} 嵌套逻辑的情况下，C 版本的运行时间降至 \textbf{1155.77 秒}（幻灯片第 9 页取整作 \textbf{1,156 秒}，约 \textbf{19 分钟}），相比 Java 再提速 \textbf{2.07 倍}，相对 Python 累计提速 \textbf{18 倍}，算力达到 \textbf{0.119 GFLOPS}。
+
+\begin{lstlisting}[language=C, caption={Version 3: C 语言嵌套循环矩阵乘法（Clang/LLVM 5.0 基准）}, label={lst:c-matmul}]
+#include <stdlib.h>
+#include <stdio.h>
+#include <sys/time.h>
+
+#define n 4096
+double A[n][n];
+double B[n][n];
+double C[n][n];
+
+/* inside main() after initialization and gettimeofday(&start, NULL) */
+for (int i = 0; i < n; ++i) {
+    for (int j = 0; j < n; ++j) {
+        for (int k = 0; k < n; ++k) {
+            C[i][j] += A[i][k] * B[k][j];
+        }
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_23_v3_c.jpg}
+\caption{版本 3 C 语言（Clang/LLVM 5.0）实现与 1156 秒（18 倍加速）运行结果\vtag}
+\label{fig:v3-c}
+\end{figure}
+\srcnote{01:08:30--01:08:45}
+
+为严格量化每一轮优化的贡献，Ragan-Kelley 强调必须持续维护一张涵盖运行时间、相对加速比、绝对加速比、GFLOPS 与峰值占比的对照表（图~\ref{fig:lang-comp} 与表~\ref{tab:lang-comparison}）。其中相对加速比与绝对加速比的计算方式为：
+\begin{equation}
+S_{\mathrm{rel}}^{(v)} = \frac{T^{(v-1)}}{T^{(v)}}, \qquad S_{\mathrm{abs}}^{(v)} = \frac{T^{(1)}}{T^{(v)}}
+\label{eq:speedup}
+\end{equation}
+其中：
+\begin{itemize}
+\item $T^{(v)}$ 表示第 $v$ 版实现的实测运行时间（$T^{(1)}$ 为 Python 基线耗时）；
+\item $S_{\mathrm{rel}}^{(v)}$ 表示第 $v$ 版相对前一版本的局部加速倍数；
+\item $S_{\mathrm{abs}}^{(v)}$ 表示第 $v$ 版相对初始基线（Version 1）的累计加速倍数。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_24_language_comparison.jpg}
+\caption{Python、Java 与 C 三个基准版本的实测性能对比及编译执行路径差异\vtag}
+\label{fig:lang-comp}
+\end{figure}
+\srcnote{01:09:30--01:09:45}
+
+\begin{table}[H]
+\centering
+\caption{朴素矩阵乘法（$n=4096$）三种语言实现的性能汇总（AWS c4.8xlarge，峰值 836 GFLOPS）}
+\label{tab:lang-comparison}
+\small
+\begin{tabular}{clccccc}
+\toprule
+版本 & 实现语言 & 运行时间（s） & 相对加速比 & 绝对加速比 & 实测算力（GFLOPS） & 峰值占比（\%） \\
+\midrule
+1 & Python & 21041.67 & 1.00 & 1  & 0.007 & 0.001 \\
+2 & Java   & 2387.32  & 8.81 & 9  & 0.058 & 0.007 \\
+3 & C      & 1155.77  & 2.07 & 18 & 0.119 & 0.014 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{为什么解释执行慢而编译快？解释器循环、JIT 与语言取舍}
+
+三门语言写出几乎同构的三重循环，却呈现 18 倍的性能差距，根本原因在于语言运行时模型及内存对象表示的开销层级：
+
+\begin{enumerate}
+\item \textbf{解释执行（Python）}：解释器本身是一个在机器上运行的外壳程序，针对用户代码的每一条语句，都要不断经历“读取下一条语句 $\to$ 解析语义 $\to$ 执行动作 $\to$ 更新机器状态”的控制循环（图~\ref{fig:interpreter}）。就像图灵机反复读写纸带一样，CPU 大部分周期消耗在“查表和派发语义”的元层次开销上，而非纯粹的乘加指令，且动态对象/嵌套列表增加了额外的间接寻址。
+\item \textbf{提前编译（AOT, C）}：C 语言在运行前直接被 Clang/LLVM 静态编译为原生机器码，且数组以紧凑连续内存表示，运行时彻底消除了语句派发与动态类型检查开销。
+\item \textbf{字节码 + 即时编译（JIT, Java）}：Java 处于两者之间，先提前编译为虚拟机字节码，首次执行时解释运行，但运行时系统持续统计各段代码的执行频次；一旦发现 \texttt{for} 循环这类高频执行的热点代码（Hot Code），便实时将其动态编译为原生机器码供后续调用（图~\ref{fig:jit}），从而挽回绝大部分解释损耗。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_25_interpreter_loop.jpg}
+\caption{解释器的“读取-解释-执行-更新状态”循环及其运行时元开销机制\vtag}
+\label{fig:interpreter}
+\end{figure}
+\srcnote{01:10:45--01:11:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_26_jit_compilation.jpg}
+\caption{JIT 即时编译机制：热点代码探测与运行时本地机器码生成\vtag}
+\label{fig:jit}
+\end{figure}
+\srcnote{01:11:15--01:11:30}
+
+\begin{knowledgebox}{语言动态性与应用场景边界：什么时候 Python 慢并不重要？}
+两位讲者特别补充了一个工程权衡视角：解释器之所以存在，是因为它实现简单、无需等待漫长编译，且天然支持在运行时动态生成或修改代码，从而支撑高生产力库生态（如 Python 与 JavaScript；而试图为 Python 构建传统静态编译器的尝试往往因语言高度动态性而收益有限）。用第一讲“性能是通货”的观点来看，Python 主动将性能预算花在了交互性与灵活性上。对于磁盘或网络 \textbf{I/O 密集型} 应用（例如多数 Web 服务端响应请求），CPU 计算指令并非瓶颈，解释器开销无关紧要；但对于矩阵乘法这类纯 \textbf{计算密集型} 负载，把计算预算耗在解释调度上就显得极不划算。
+\end{knowledgebox}
+
+\subsection{本章小结}
+将矩阵乘法从 Python 迁移至 Java 与 C 消除了语言解释开销，带来 18 倍加速；但 C 版本依然只达到硬件峰值的 0.014\%（0.119 GFLOPS vs 836 GFLOPS），说明性能工程远不只是“改用 C 语言”。接下来我们将把注意力聚焦于 C 代码内部：为什么循环嵌套的排列次序会在不改变任何算术运算的前提下引发另外 18 倍的速度震荡？
+
+\section{循环顺序重排：同算力需求下的 18 倍耗时差异}\label{sec:loop-order}
+
+观察代码清单~\ref{lst:c-matmul} 中的三重循环体 \texttt{C[i][j] += A[i][k] * B[k][j]} 可以发现：所有累加项只涉及加法交换律与结合律（在忽略浮点舍入顺序微差的意义下）。无论三层循环以 \texttt{i, j, k}、\texttt{k, j, i} 还是反向甚至随机次序遍历三个索引空间，程序执行的乘加总次数与理想代数结果完全一致。
+
+\subsection{六种等价排列与实测结果对比}
+
+对于三层独立循环索引 $(i, j, k)$，数学上共有 $3! = 6$ 种不同的嵌套排列顺序（例如代码清单~\ref{lst:c-kji} 与图~\ref{fig:loop-order-code} 展示的 \texttt{k, j, i} 排列）：
+\begin{equation}
+P_{\mathrm{loop}} = 3! = 3 \times 2 \times 1 = 6
+\label{eq:loop-perm}
+\end{equation}
+其中：
+\begin{itemize}
+\item $P_{\mathrm{loop}}$ 表示三层循环嵌套顺序的全排列总数；
+\item 阶乘 $3!$ 对应外、中、内三层循环变量 $i, j, k$ 的全部顺序组合。
+\end{itemize}
+
+\begin{lstlisting}[language=C, caption={将矩阵乘法重排为 k, j, i 顺序（总浮点运算次数完全不变）}, label={lst:c-kji}]
+for (int k = 0; k < n; ++k) {
+    for (int j = 0; j < n; ++j) {
+        for (int i = 0; i < n; ++i) {
+            C[i][j] += A[i][k] * B[k][j];
+        }
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_27_loop_order_code.jpg}
+\caption{在不改变计算正确性的前提下重排三重循环嵌套顺序（k, j, i 示例）\vtag}
+\label{fig:loop-order-code}
+\end{figure}
+\srcnote{01:15:45--01:16:00}
+
+当对全部 6 种排列在相同 C 代码与测试机上进行基准测试时，实验呈现出惊人的分化（图~\ref{fig:loop-order-perf} 与表~\ref{tab:loop-orders}）：原始 \texttt{i, j, k} 顺序耗时 \textbf{1155.77 秒}；仅调换内两层变成 \texttt{i, k, j} 后，耗时骤降至 \textbf{177.68 秒}（约比基准快 6 倍，\texttt{k, i, j} 同样只需 \textbf{179.21 秒}）；而 \texttt{j, k, i} 与 \texttt{k, j, i} 却恶化至 \textbf{3056.63 秒} 与 \textbf{3032.82 秒}（比基准慢约 3 倍）！最快与最慢两种排列之间相差高达 \textbf{18 倍}，然而两者执行的算术指令总数毫无二致。
+
+\begin{knowledgebox}{三组耗时分档背后的结构共性}
+观察表~\ref{tab:loop-orders} 可以发现，六种排列并非杂乱分布，而是严格按\textbf{最内层循环变量}落入三个清晰档位：以 $j$ 为最内层最快（177.68--179.21 秒），以 $k$ 为最内层居次（1080.61--1155.77 秒），以 $i$ 为最内层最慢（3032.82--3056.63 秒）。外层与中层顺序的互换（例如 \texttt{i, k, j} 与 \texttt{k, i, j}）仅造成不到 2 秒的微小差异，而最内层变量只要改变就会引起数倍乃至十余倍的跳变。当 Ragan-Kelley 在课堂上向学生提问“相同工作量为何出现 18 倍差距”时，Slack 讨论区的正确答案立刻指向硬件缓存与数据局部性——决定耗时量级的正是内层循环高频步进所指向的内存维度。
+\end{knowledgebox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_28_loop_order_perf.jpg}
+\caption{全部六种循环排列的实测耗时表：最快与最慢之间相差约 18 倍\vtag}
+\label{fig:loop-order-perf}
+\end{figure}
+\srcnote{01:17:00--01:17:15}
+
+\begin{table}[H]
+\centering
+\caption{C 语言矩阵乘法六种循环嵌套顺序的实测运行时间对比（$n=4096$）}
+\label{tab:loop-orders}
+\small
+\begin{tabular}{ccc}
+\toprule
+循环顺序（由外到内） & 运行时间（s） & 相对初始 \texttt{i, j, k} 表现 \\
+\midrule
+\texttt{i, k, j} & 177.68  & 最快（约提速 6.5$\times$） \\
+\texttt{k, i, j} & 179.21  & 次快（约提速 6.4$\times$） \\
+\texttt{j, i, k} & 1080.61 & 与基准相近 \\
+\texttt{i, j, k} & 1155.77 & 初始基准 \\
+\texttt{k, j, i} & 3032.82 & 显著恶化（约慢 2.6$\times$） \\
+\texttt{j, k, i} & 3056.63 & 最慢（比最快慢约 18$\times$） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{importantbox}{为什么 18 倍差距在数据中心尺度上具有决定性意义？}
+仅调换三行 \texttt{for} 语句的顺序（把最慢的 3056.63 秒换为最快的 177.68 秒，相差约 18 倍；相对初始 \texttt{i, j, k} 也加快逾 6 倍），完全没有修改任何算术公式。Ragan-Kelley 以工业集群为例指出：现代机器学习推理与训练的底层核心正是矩阵乘法；如果一个大型数据中心运行这类任务，18 倍的性能差距意味着\textbf{原本需要 18 倍规模服务器群的负载，如今只需 1/18 的机器即可承载}。
+\end{importantbox}
+
+\subsection{本章小结}
+在浮点运算总数、输入矩阵规模与编译器完全一致的前提下，六种循环排列展现出高达 18 倍的实测差异，且耗时严格按最内层循环变量分成三档：\texttt{j} 在最内层时最快（\texttt{i, k, j} 为 177.68 秒，\texttt{k, i, j} 为 179.21 秒），\texttt{k} 在最内层时居次（\texttt{j, i, k} 为 1080.61 秒，\texttt{i, j, k} 为 1155.77 秒），而 \texttt{i} 在最内层时最慢（\texttt{k, j, i} 为 3032.82 秒，\texttt{j, k, i} 为 3056.63 秒）。仅仅调换三行循环的先后次序便使性能跨越一个数量级，要解释这一规律性分化，必须打开硬件缓存与数组内存布局的黑盒。
+
+\section{缓存行、行主序与空间局部性：解码 \texttt{i,j,k} 性能瓶颈}\label{sec:cache-locality}
+
+为什么同样执行 $2^{37}$ 次浮点运算，不同访问顺序会有十几倍的耗时鸿沟？答案不在于算术单元，而在于处理器从内存搬运数据的物理成本。
+
+\subsection{硬件缓存模型与缓存行块传输}
+
+现代处理器并不直接按单个字节读写主存（DRAM），而是以连续的固定数据块——\textbf{缓存行（Cache Line）}——为单位在主存与片上高速缓存（Cache）之间搬运数据（图~\ref{fig:hw-cache}）。在 AWS c4.8xlarge 平台上，缓存行大小 $B = 64\ \mathrm{B}$；若某一级缓存总容量为 $M$，则其最多可驻留的缓存行数量为：
+\begin{equation}
+N_{\mathrm{lines}} = \frac{M}{B}
+\label{eq:cache-lines}
+\end{equation}
+其中：
+\begin{itemize}
+\item $N_{\mathrm{lines}}$ 表示容量为 $M$ 的缓存所能同时容纳的缓存行个数；
+\item $M$ 表示缓存总容量（字节）；
+\item $B$ 表示单个缓存行字节宽度（本实验平台为 64 B）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_29_hardware_caches.jpg}
+\caption{处理器-缓存-主存模型：缓存行宽度 $B$ 与容量 $M/B$ 的块传输机制\vtag}
+\label{fig:hw-cache}
+\end{figure}
+\srcnote{01:18:30--01:18:45}
+
+缓存保留最近访问过的缓存行，因为程序在不久后大概率会再次访问同一或相邻地址。当所需数据已在缓存中时发生\textbf{缓存命中（Cache Hit）}，速度极快；若不在缓存中则触发\textbf{缓存缺失（Cache Miss）}，必须从片外 DRAM 读取整条 64 B 缓存行。讲者指出，从主存读取数据的延迟通常比访问 L1 缓存慢 \textbf{100 倍以上}。
+
+\subsection{行主序内存布局与 \texttt{i,j,k} 三矩阵访问局部性拆解}
+
+在 C 语言中，二维静态数组 \texttt{double A[n][n]} 按\textbf{行主序（Row-Major Order）}排布在连续虚拟/线性内存空间中（图~\ref{fig:row-major}）：内存地址先完整存放第 1 行的全部 $n$ 个元素，紧接着存放第 2 行的全部元素，以此类推。因此，沿行向右相邻元素步长为 1；但若沿列向下跨越相邻行访问，相邻元素的内存偏移高达 $n$ 个元素。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_30_row_major_layout.jpg}
+\caption{C 语言二维数组的行主序（Row-Major Order）线性内存排布示意图\vtag}
+\label{fig:row-major}
+\end{figure}
+\srcnote{01:19:45--01:20:00}
+
+对于双精度浮点数（\texttt{double}，占 $s_{\mathrm{double}} = 8\ \mathrm{B}$），每条 64 B 缓存行恰好装入的连续元素个数为：
+\begin{equation}
+K_{\mathrm{dp}} = \frac{B}{s_{\mathrm{double}}} = \frac{64\ \mathrm{B}}{8\ \mathrm{B}} = 8\ \text{elements/line}
+\label{eq:doubles-per-line}
+\end{equation}
+其中：
+\begin{itemize}
+\item $K_{\mathrm{dp}}$ 表示单条缓存行可装载的双精度浮点数个数；
+\item $B = 64\ \mathrm{B}$ 表示缓存行长度，$s_{\mathrm{double}} = 8\ \mathrm{B}$ 表示单个双精度浮点数所占字节数。
+\end{itemize}
+这意味着，如果程序沿着行连续扫描数组，每发生 1 次缓存缺失，后续紧邻的 7 次访问都会直接命中同一缓存行，理论缺失比例仅约为 $1/8$。
+
+基于上述模型，现在可以逐一剖析基准顺序 \texttt{i, j, k}（耗时 1155.77 s）在内层循环 \texttt{k} 步进时对三个矩阵的访问行为（图~\ref{fig:access-ijk} 与表~\ref{tab:ijk-locality}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.82\textwidth]{figures/fig_31_access_pattern_ijk.jpg}
+\caption{\texttt{i, j, k} 循环顺序下矩阵 C（极佳）、A（良好）与 B（极差：跨步 4096）的空间局部性分析\vtag}
+\label{fig:access-ijk}
+\end{figure}
+\srcnote{01:22:45--01:23:00}
+
+\begin{itemize}
+\item \textbf{矩阵 $C[i][j]$（极佳空间局部性）}：内层循环变化的是 \texttt{k}，而 \texttt{i, j} 保持固定，因此 4096 次内层迭代反复读写同一个单元 $C[i][j]$（极佳的时间与空间局部性），几乎每次都直接命中缓存或寄存器。
+\item \textbf{矩阵 $A[i][k]$（良好空间局部性）}：随着 \texttt{k} 每次加 1，程序在行主序布局中沿第 $i$ 行顺序步进。每加载一条 64 B 缓存行即可连续服务 8 次迭代，仅有约 $1/8$ 的访问触发缓存缺失。
+\item \textbf{矩阵 $B[k][j]$（极差空间局部性）}：随着 \texttt{k} 每次加 1，程序固定列号 \texttt{j} 而不断切换行号 \texttt{k}——即\textbf{沿列向下跳跃}！相邻两次访问的内存距离为：
+\end{itemize}
+
+\begin{equation}
+\Delta_{\mathrm{addr}}(B[k][j] \to B[k+1][j]) = n = 4096\ \text{elements} = 4096 \times 8\ \mathrm{B} = 32\ \mathrm{KB}
+\label{eq:b-stride}
+\end{equation}
+其中：
+\begin{itemize}
+\item $\Delta_{\mathrm{addr}}$ 表示外层索引固定时内层连续两步访问在内存中的地址跨距；
+\item $n = 4096$ 表示行主序矩阵的一整行元素长度（折合 $32\ \mathrm{KB}$，远超单条 64 B 缓存行）。
+\end{itemize}
+
+由于每次加载一条 64 B 缓存行只用到其中 1 个元素（其余 7 个同列方向无关元素随后被换出），$B$ 矩阵列遍历几乎步步缺失（且由于每列需跨过 $4096 \times 32\ \mathrm{KB} = 128\ \mathrm{MB}$ 空间，远大于 25 MB 的 L3 共享缓存，导致连跨外层循环的复用也难以保留）。
+
+\begin{table}[H]
+\centering
+\caption{\texttt{i, j, k} 内层循环（固定 $i, j$，遍历 $k$）对各矩阵的访存特征对比}
+\label{tab:ijk-locality}
+\small
+\begin{tabular}{lccc}
+\toprule
+矩阵操作 & 访存方式 & 内存跨步 & 局部性与缓存表现 \\
+\midrule
+$C[i][j]$ 累加 & 重复读写同一元素 & 0 元素 & 极佳局部性（持续命中） \\
+$A[i][k]$ 读取 & 沿行连续扫描 & 1 元素（8 B） & 良好局部性（约 $1/8$ 缺失率） \\
+$B[k][j]$ 读取 & 沿列跳跃扫描 & 4096 元素（32 KB） & 极差局部性（几乎步步缺失） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warningbox}{木桶效应：瓶颈决定整体性能，而非“平均值”}
+既然 $C$ 极佳、$A$ 良好、只有 $B$ 极差，整体性能会不会呈现“中等偏上”的折中表现？Ragan-Kelley 明确指出这在性能工程中很少发生：程序耗时并不取决于各组件的平均速度，而是被\textbf{最慢的关键路径（Critical Path）}彻底主导。只要 $B[k][j]$ 频繁触发超过 100 倍延迟的主存读取，处理器算力单元就只能停顿等待数据，从而将整体表现拉低至 1155.77 秒。（基于同一模型，不难理解为何 \texttt{i, k, j} 与 \texttt{k, i, j} 能快至 177.68--179.21 秒：最内层遍历 \texttt{j} 时，$A[i][k]$ 保持不动，而 $C[i][j]$ 与 $B[k][j]$ 同时沿行连续访问，三者全部避免了 4096 元素大跨步跳跃。）
+\end{warningbox}
+
+\subsection{本章小结}
+硬件缓存以 64 B 缓存行块搬运数据，而 C 语言按行主序存储二维数组。当内层循环跨越行遍历矩阵列（跨距 4096 元素）时，高昂的缓存缺失成本会直接成为关键路径瓶颈并拖垮整体吞吐；消除这种大跨步访存，即可在不改变算法与语言的前提下换取超过 6 倍（相对基准）乃至 18 倍（相对最差顺序）的性能飞跃。
+
+\section{总结与延伸}\label{sec:synthesis}
+
+\subsection{讲者收尾与后续课程预告}
+在课程尾声（01:22:19--01:22:51），Ragan-Kelley 指出：今天仅仅通过编程语言切换与循环重排，已经把矩阵乘法的运行时间从 21041.67 秒压缩到 177.68 秒，但距离机器 836 GFLOPS 的理论峰值仍有巨大空间。下一讲（Thursday）将继续深入挖掘该矩阵乘法案例——针对现代芯片的多级缓存容量、多核并行与向量单元进一步释放硬件潜力——并再次提醒选课学生完成分班与项目分组登记。
+
+\subsection{本讲核心机制浓缩与跨节综合}
+将两位教授的讲授合为一个完整逻辑链条，本讲回答了“为什么优化”以及“性能从何处流失”两个底层问题：
+\begin{enumerate}
+\item \textbf{工程动机与价值尺度（第~\ref{sec:why-performance}--\ref{sec:hardware-evolution} 节）}：性能不是孤立指标，而是可兑换安全性、易用性与功能性的“计算通货”。2004 年前登纳德缩放带来的每年 25\%--30\% 免费单核提速已被功耗密度墙终结，而当代 14\,\nm{} 向 10\,\nm{} 延期与约 5\,\nm{} 原子尺度壁垒又封死了晶体管密度红利，使得软件适配硬件成为性能提升的主战场。
+\item \textbf{量化基准与分层诊断（第~\ref{sec:matmul-baseline}--\ref{sec:cache-locality} 节）}：通过硬件峰值公式建立 836 GFLOPS 参考系后，朴素三重循环矩阵乘法暴露出两类截然不同的瓶颈——Python 与 Java 因解释循环/运行时调度损失约一个数量级（C 比 Python 快 18 倍）；而在静态编译的 C 语言内部，忽视行主序与 64 B 缓存行导致的跨列访存（4096 元素步长）又额外制造了 18 倍的性能分化。
+\end{enumerate}
+
+\begin{importantbox}{本讲义整理的性能诊断基本工作流}
+结合本讲实操逻辑，面对计算密集型热点代码时可按以下顺序推进（表~\ref{tab:lecture-trajectory} 汇总了本讲各步骤的实测跨度）：
+\begin{itemize}
+\item \textbf{第一步：算天花板}——计算工作量（如 $2n^3$ FLOPs）与硬件峰值（GFLOPS），确认当前利用率的改进空间；
+\item \textbf{第二步：建对照表}——遵守 Knuth 先测量后优化的原则，维护运行时间、相对/绝对加速比与峰值占比台账；
+\item \textbf{第三步：分层剥离开销}——先通过编译型语言消除解释与动态派发开销，再检查内存布局与缓存行局部性，优先消除大跨步关键路径瓶颈。
+\end{itemize}
+\end{importantbox}
+
+\begin{table}[H]
+\centering
+\caption{本讲矩阵乘法（$n=4096$）优化轨迹全景汇总}
+\label{tab:lecture-trajectory}
+\small
+\begin{tabular}{llcc}
+\toprule
+优化阶段 & 关键改动与机理 & 实测耗时（s） & 优化层级 \\
+\midrule
+Version 1 & Python 三重嵌套循环（解释执行开销主导） & 21041.67 & 语言与运行时 \\
+Version 2 & Java 同构代码（字节码 + JIT 热点编译） & 2387.32  & 语言与运行时 \\
+Version 3 & C 语言 \texttt{i, j, k}（AOT 机器码，消除解释开销） & 1155.77  & 语言与运行时 \\
+Loop Reorder & C 语言 \texttt{i, k, j}（消除 $B$ 列跨步缺失） & 177.68   & 缓存与空间局部性 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{开放问题与下一步探索}
+按照本讲实测数据（表~\ref{tab:lecture-trajectory}）作一横向推算：从 Python 版本（21041.67 秒）切换到最优循环顺序的 C 版本（\texttt{i, k, j}，177.68 秒），累计已获得约 118 倍的提速；但即便按 $2^{37}/177.68\ \mathrm{s} \approx 0.77\ \mathrm{GFLOPS}$ 估算，单核朴素 C 代码仍不足机器 836 GFLOPS 理论峰值的 0.1\%。围绕讲者留下的这一巨大优化空间，读者可在后续课程前重点思考三个问题：
+\begin{enumerate}
+\item 目前的代码仍然只在 AWS c4.8xlarge 共 18 个物理核心中的 \textbf{1 个核心}上运行，尚未启用 OpenCilk 多核并行；引入多线程并行后应如何划分计算任务并避免伪共享或缓存容量争夺？
+\item 据前文行主序与缓存参数推算，即使在行连续访问模式下，矩阵边长 4096 使一整行占 $32\ \mathrm{KB}$（恰好等于单核私有 L1 数据缓存总容量），如何通过\textbf{矩阵分块（Tiling / Blocking）}让子矩阵同时驻留 L1/L2 缓存以提升\textbf{时间局部性}？
+\item 编译器能否在当前循环结构下自动生成匹配每核每周期 8 次双精度 FMA 的向量指令，还是需要人工改造内层循环与数据对齐方式？
+\end{enumerate}
+
+%% --- 正文内容结束 --- %%
+
+\end{document}
