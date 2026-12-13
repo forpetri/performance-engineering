@@ -1,0 +1,108 @@
+# =====================================================================
+# 课程讲义仓库 .gitignore（适用于 lecture-to-notes 多讲课程笔记）
+# 默认保留：.gitignore、各讲 notes.tex、notes.pdf、cover.jpg、figures/
+# 默认忽略：敏感 Cookie、原始音视频、抽帧缓存、ASR/OCR、LaTeX 日志及流水线中间台账
+# =====================================================================
+
+# --- 1. 敏感凭证与本地配置（严禁入库） ---
+*cookie*.txt
+cookies*.txt
+.xdg/
+.env
+.env.*
+
+# --- 2. 原始音视频与下载临时文件 ---
+*.mp4
+*.mkv
+*.webm
+*.flv
+*.mov
+*.avi
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.flac
+*.part
+*.ytdl
+
+# --- 3. 抽帧与画面筛选缓存（保留 figures/ 与 cover.jpg 以支持重编译） ---
+frames/
+review/
+slides/
+parts/
+quality/
+contact_*.jpg
+layout_preview.png
+cover.webp
+cover.png
+cover.avif
+
+# --- 4. 字幕、转写与本地 ASR 模型缓存 ---
+subs.*
+*.srt
+*.vtt
+transcript*.txt
+rendered_notes.txt
+glossary_*.json
+x_asr_report.json
+*.onnx
+*.tar.bz2
+.cache/
+
+# --- 5. LaTeX 编译中间产物（保留 notes.tex 与 notes.pdf） ---
+*.aux
+*.log
+*.out
+*.toc
+*.fls
+*.fdb_latexmk
+*.synctex.gz
+*.synctex(busy)
+*.bbl
+*.blg
+*.idx
+*.ind
+*.ilg
+*.lof
+*.lot
+*.nav
+*.snm
+*.vrb
+*.xdv
+*.dvi
+
+# --- 6. 流水线中间元数据与核验报告 ---
+# 若希望在仓库中追踪每讲的核验台账，可注释掉以下对应条目
+bands.json
+layout.json
+frame_scores.json
+metadata.json
+lecture_profile.json
+figure_manifest.tsv
+figure_verification.txt
+teaching_atoms.tsv
+numerical_claims.tsv
+verify_notes.txt
+verify_figures.txt
+reader_first_review.txt
+source_review.txt
+semantic_samples.txt
+
+# --- 7. 交付物策略可选开关 ---
+# 若只打算保存源码并本地/CI 编译 PDF，可取消下一行注释（或对大体积 PDF 改用 Git LFS）：
+# *.pdf
+
+# --- 8. 操作系统、编辑器与 Python 杂项 ---
+.DS_Store
+Thumbs.db
+desktop.ini
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.idea/
+.vs/
+*.swp
+*.tmp
+
