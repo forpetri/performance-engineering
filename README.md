@@ -18,6 +18,7 @@
 | 章节 | 讲次主题 | 目录与交付物 |
 |---|---|---|
 | 第 01 章 | 引言与方阵乘法性能分析（语言运行时与缓存局部性） | [01-intro-matrix-multiplication](01-intro-matrix-multiplication/)（[TeX](01-intro-matrix-multiplication/01.Introduction_and_matrix_multiplication.tex) / [PDF](01-intro-matrix-multiplication/01.Introduction_and_matrix_multiplication.pdf)） |
+| 第 02 章 | 优化工作量的 Bentley 规则（数据结构、逻辑、循环与函数四大类 21 条规则） | [02-bentley-rules-for-optimizing-work](02-bentley-rules-for-optimizing-work/)（[TeX](02-bentley-rules-for-optimizing-work/notes.tex) / [PDF](02-bentley-rules-for-optimizing-work/notes.pdf)） |
 
 ### 目录布局
 
@@ -32,10 +33,16 @@ Notebook/                                      # 仓库根目录（整门课程�
 │   ├── cover.jpg
 │   └── figures/
 │       └── fig_*.jpg
-└── 02-<short-topic>/                          # 后续章节按相同结构扩展
+├── 02-bentley-rules-for-optimizing-work/      # 第 02 章独立目录
+│   ├── notes.tex
+│   ├── notes.pdf
+│   ├── cover.jpg
+│   └── figures/
+│       └── fig_*.jpg
+└── 03-<short-topic>/                          # 后续章节按相同结构扩展
 ```
 
-> **章节命名约定**：每章目录统一采用 `NN-short-topic`（两位补零序号 + 全小写 `kebab-case` 短横线连接，无空格），例如 `01-intro-matrix-multiplication`、`02-bentley-rules`，便于跨平台脚本、Git 与终端按章节顺序排列。
+> **章节命名约定**：每章目录统一采用 `NN-short-topic`（两位补零序号 + 全小写 `kebab-case` 短横线连接，无空格），例如 `01-intro-matrix-multiplication`、`02-bentley-rules-for-optimizing-work`，便于跨平台脚本、Git 与终端按章节顺序排列。
 
 ---
 

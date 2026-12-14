@@ -1,0 +1,1090 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：优化工作量的 Bentley 规则}
+\newcommand{\notesubtitle}{Lecture 02: Bentley Rules for Optimizing Work}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（讲者：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{2025-09-25（原课录于 2020-09-03）}
+\newcommand{\videoduration}{01:24:59（5099 秒）}
+\newcommand{\videourl}{https://www.youtube.com/watch?v=LIZuCd84POw}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：
+\ifdefempty{\videourl}{
+未填写
+}{
+\href{\videourl}{\nolinkurl{\videourl}}
+}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{工作量与 Bentley 规则总览}
+\label{sec:overview}
+% =====================================================================
+
+在软件性能工程中，面对一段运行缓慢的代码，工程师最直接的切入点往往不是立即调优底层微架构，而是审视程序究竟执行了多少“工作”。麻省理工学院 Charles E. Leiserson 教授在 6.172 第二讲中系统梳理了面向“减少程序工作量（Work）”的经典工程方法论——新 Bentley 规则（New Bentley Rules）。全讲围绕一个核心问题展开：在不破坏程序正确性的前提下，如何沿着数据结构、逻辑判断、循环控制与函数调用四个维度削减冗余操作，同时准确辨识硬件微架构效应、空间开销与现代编译器自动化边界所带来的权衡。
+
+\subsection{工作量的定义及其与运行时间的辩证关系}
+
+在算法分析与性能工程语境下，一段程序在给定输入上的\textbf{工作量（Work）}被定义为该程序为完成任务所执行的全部操作之和（the sum total of all the operations performed by the program）。这里的“操作”既可以在高级语言层面理解为算术运算、条件判断与内存读写，也可以在机器层面映射为处理器执行的指令计数。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_01_work_definition.jpg}
+\caption{程序工作量（Work）作为给定输入下全部执行操作总和的形式化定义\vtag}
+\end{figure}
+\srcnote{00:01:30--00:01:45}
+
+直觉上，“做的事情越少，跑得就越快”，但现代计算机体系结构并非简单的顺序指令计数器。讲者在引出具体规则前反复提醒：减少工作量并\textbf{不必然}缩短程序的实际运行时间。现代处理器内置了指令级并行（Instruction-Level Parallelism, ILP）、多级缓存层次（Caching）、向量化执行单元（Vectorization）以及分支预测与推测执行（Speculation / Branch Prediction）等复杂机制。一段指令总数更少的代码，如果引发了频繁的缓存缺失、破坏了流水线并行度，或者导致分支预测器反复失误，其实际耗时完全可能慢于指令数更多但对硬件更友好的版本。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_02_reducing_work.jpg}
+\caption{减少工作量与加快运行时间之间的非等价关系及算法渐近优势对照\vtag}
+\end{figure}
+\srcnote{00:02:30--00:02:45}
+
+尽管存在上述反例，减少工作量依然是性能工程中最具性价比的第一阶启发式原则（good heuristic）。从渐近复杂度视角来看，将排序算法从 $\Theta(n^2)$ 替换为 $\Theta(n \lg n)$ 之所以能在大规模输入上带来数量级的加速，本质上正是工作量随规模 $n$ 的增长速率被大幅压低。同样，在固定算法框架之后，通过精细的常数因子级工作量削减，往往还能再挖掘出数倍乃至一个数量级的性能提升。
+
+\begin{importantbox}{核心原则：工作量与运行时间的辩证认知}
+\textbf{工作量（Work）}衡量程序执行的操作总数。受指令级并行、缓存局部性、向量化与分支预测等现代微架构特性影响，工作量更少并不严格保证墙钟时间更短；但作为一阶近似，减少无用工作仍是优化代码的可靠起点，且后续可借助性能分析器（Profiler）与实测基准加以验证。
+\end{importantbox}
+
+\subsection{Jon Bentley 历史渊源与 21 条新规则全景}
+
+本讲所系统化的优化规则源自计算机科学家 Jon Louis Bentley 于 1982 年出版的经典著作《Writing Efficient Programs》。值得一提的是，Leiserson 教授在卡内基梅隆大学（CMU）攻读博士学位期间，Jon Bentley 正是他的两位导师之一（另一位为 H. T. Kung）。Bentley 后来还撰写了广为流传的《Programming Pearls》（《编程珠玑》），但 1982 年这本专门聚焦“如何系统改写程序以减少工作量”的著作在当时极具开创性——它首次将零散的编程技巧整理为可查阅、可教学的工程规则目录。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_03_jon_bentley_book.jpg}
+\caption{Jon Louis Bentley 生平背景与其 1982 年经典著作 Writing Efficient Programs 封面\vtag}
+\end{figure}
+\srcnote{00:03:30--00:03:45}
+
+四十余年来，硬件架构与编译器技术均发生了翻天覆地的变化。1982 年书中部分面向早期标量处理器的手工技巧（例如手动用移位替代简单乘除或极细粒度的寄存器分配）如今已由现代优化编译器默认完成，而面向大容量内存层次与高昂分支惩罚的规则则显得更加关键。为此，6.172 课程团队对原书清单进行了现代化裁剪与重组，提炼出覆盖\textbf{数据结构、逻辑、循环与函数}四大维度的 21 条“新 Bentley 规则”，构成本讲的完整知识骨架。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_04_new_bentley_rules.jpg}
+\caption{面向现代体系结构重构的四大类 21 条新 Bentley 规则完整分类清单\vtag}
+\end{figure}
+\srcnote{00:04:45--00:05:00}
+
+\begin{knowledgebox}{历史注脚：为何要重新学习 1982 年的规则？}
+现代编译器（如 Clang/LLVM 与 GCC）已能自动执行常量折叠、简单公共子表达式消除、常规函数内联与尾递归消除等低层变换；然而，涉及跨模块语义假设、数据布局重构（如 CSR 稀疏存储与位域打包）、算法级预计算与高概率快路径设计的优化，编译器缺乏足够的高层领域知识，仍必须由性能工程师主动识别并实施。
+\end{knowledgebox}
+
+为便于后续按图索骥，表~\ref{tab:bentley_21} 汇总了这 21 条新规则的类别归属与核心目标，后文第 2 至第 7 章将逐一结合讲义 C 语言实例展开剖析。
+
+\begin{table}[H]
+\centering
+\caption{新 Bentley 规则四大类别与 21 条具体规则全景对照}
+\label{tab:bentley_21}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{@{} >{\bfseries}p{2.4cm} c p{10.6cm} @{}}
+\toprule
+规则类别 & 条数 & 包含的具体优化规则 \\
+\midrule
+数据结构（Data Structures） & 6 & 打包与编码（Packing and encoding）、增广（Augmentation）、预计算（Precomputation）、编译期初始化（Compile-time initialization）、缓存（Caching）、稀疏性（Sparsity） \\
+逻辑（Logic） & 7 & 常量折叠与传播（Constant folding and propagation）、公共子表达式消除（Common-subexpression elimination）、代数恒等式（Algebraic identities）、短路求值（Short-circuiting）、测试排序（Ordering tests）、构造快路径（Creating a fast path）、合并测试（Combining tests） \\
+循环（Loops） & 5 & 循环不变代码外提（Hoisting）、哨兵（Sentinels）、循环展开（Loop unrolling）、循环融合（Loop fusion / Jamming）、消除无效迭代（Eliminating wasted iterations） \\
+函数（Functions） & 3 & 内联（Inlining）、尾递归消除（Tail-recursion elimination）、粗化递归（Coarsening recursion） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+程序的工作量刻画了完成计算所需的全部操作总量。尽管现代硬件的并行执行、缓存行为与分支预测使得“工作量更少”不再严格等同于“运行更快”，削减工作量仍是定位与消除性能浪费的首要切入点。以 Jon Bentley 1982 年著作演进而来的四大类 21 条新规则，为工程师提供了一张从数据表示到控制流、从循环体到函数边界的系统化优化清单。
+
+% =====================================================================
+\section{数据结构优化（上）：打包编码、增广与软件缓存}
+\label{sec:ds_part1}
+% =====================================================================
+
+数据结构的表示方式不仅决定程序占用多少内存，还直接支配内存带宽消耗、缓存行利用率以及单次访问所需的指令数。本节讨论数据结构类的前三条规则：打包与编码、数据结构增广以及软件缓存，观察如何通过改变信息的存储密度、附加冗余指针或记忆近期计算结果来显著削减工作量。
+
+\subsection{打包与编码：以信息论视角压缩数据表示}
+
+\textbf{打包（Packing）}指在单个机器字（machine word）内紧凑存放多个数据值，而\textbf{编码（Encoding）}指将原始数据转换为占用比特数更少的等价表示。二者共同的目标是减少数据体积：数据越紧凑，从内存或缓存搬运到寄存器的数据量就越小，单个缓存行可容纳的记录数就越多，同时某些原本需要多次字访问才能完成的比较或拷贝操作可合并为单条字级指令。
+
+以课程录制日期的文本字符串 \texttt{"September 3, 2020"} 为例：该 ASCII 字符串本身包含 17 个字符，加上 C 语言字符串结尾的空字符 \texttt{'\textbackslash 0'} 后共占 18 字节。在 64 位架构上，一个机器字仅能容纳 8 字节，因此仅表示这一日期就需要超过两个机器字，拷贝或比较两个日期都必须遍历十余个字节。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_05_packing_encoding_dates.jpg}
+\caption{打包与编码示例：17 字节日期字符串与 22 比特紧凑整数编码的信息量对比\vtag}
+\end{figure}
+\srcnote{00:08:00--00:08:15}
+
+若改从信息量角度重新审视，假设应用只需覆盖从公元前 4096 年至公元 4096 年这 8192 年跨度内的所有日期，按每年约 365.25 天估算，可能出现的日期总数约为：
+\begin{equation}
+\label{eq:date_count}
+N_{\mathrm{dates}} \approx D_{\mathrm{year}} \times Y_{\mathrm{span}} = 365.25 \times 8192 \approx 3 \times 10^{6}
+\end{equation}
+\begin{itemize}
+    \item 其中 $N_{\mathrm{dates}}$ 表示目标历史跨度内可区分的总日期数量；
+    \item $D_{\mathrm{year}} = 365.25$ 表示计入闰年后的平均每年天数；
+    \item $Y_{\mathrm{span}} = 8192$ 表示覆盖公元前 4096 年至公元 4096 年的总年数跨度。
+\end{itemize}
+
+对约三百万个离散日期取以 2 为底的对数并向上取整，即可得到无损区分全部日期所需的最小比特宽度：
+\begin{equation}
+\label{eq:date_bits}
+B_{\mathrm{date}} = \lceil \lg N_{\mathrm{dates}} \rceil = \lceil \lg(3 \times 10^{6}) \rceil = 22\ \mathrm{bit}
+\end{equation}
+\begin{itemize}
+    \item 其中 $B_{\mathrm{date}}$ 表示以单整数编码全部有效日期所需的最小二进制位数；
+    \item $N_{\mathrm{dates}} \approx 3 \times 10^{6}$ 表示上式估算的有效日期总数。
+\end{itemize}
+
+这意味着原本占据 18 字节的日期信息，只需 22 比特即可无损编码，轻松装入一个 32 位（4 字节）机器字中。然而，仅将日期编为连续的天数序号虽然压缩率极高，但在需要单独读取“年份”“月份”或“日”字段时，却不得不引入繁琐的模运算与闰年换算，反而增加了编码与解码的额外工作量。
+
+为此，可以借助 C 语言的\textbf{位域（bitfield）}结构体实现“面向快速字段提取的打包”。由于 8192 个年份对应 $2^{13}$ 种取值，只需 13 比特即可表示；一年 12 个月最多只需 4 比特（可表示 16 种状态）；每月最多 31 天只需 5 比特（可表示 32 种状态）。三者相加恰好仍为 22 比特：
+\begin{equation}
+\label{eq:bitfield_sum}
+B_{\mathrm{struct}} = B_{\mathrm{year}} + B_{\mathrm{month}} + B_{\mathrm{day}} = 13 + 4 + 5 = 22\ \mathrm{bit}
+\end{equation}
+\begin{itemize}
+    \item 其中 $B_{\mathrm{struct}}$ 表示按年、月、日分字段打包后的有效载荷总比特数；
+    \item $B_{\mathrm{year}} = 13$ 表示覆盖 8192 年范围的年份位域宽度；
+    \item $B_{\mathrm{month}} = 4$ 表示覆盖 1 至 12 月的月份位域宽度；
+    \item $B_{\mathrm{day}} = 5$ 表示覆盖 1 至 31 日的日期位域宽度。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_06_packing_bitfields.jpg}
+\caption{使用 C 语言位域结构体 date\_t 在 22 比特内兼顾紧凑存储与快速字段读取\vtag}
+\end{figure}
+\srcnote{00:09:45--00:10:00}
+
+\begin{knowledgebox}{权衡取舍：编码解码开销与机器字对齐}
+打包与编码始终存在“空间压缩”与“读写解析成本”之间的权衡。纯整数编号压缩最紧，但字段提取代价高；位域结构体（\texttt{date\_t}）用同样的 22 比特装入单个 32 位机器字，使编译器只需简单的移位与掩码指令即可读写年、月、日字段，且保留剩余 10 比特作为对齐填充或扩展标志位。若过度打包导致频繁跨字边界访问或复杂的位拆装操作，反而可能得不偿失。
+\end{knowledgebox}
+
+\subsection{数据结构增广：以微小空间冗余换取渐近加速}
+
+\textbf{增广（Augmentation）}的核心思想是在已有数据结构中额外保存少量维护信息，使得原本耗时的常见操作能够跳过重复扫描，直接以更低复杂度完成。这一技巧在算法课程（如顺序统计树维护子树大小）与系统工程中都极为常见。
+
+讲义给出的经典例子是单向链表的末尾追加（append）操作。标准的单链表头结构仅记录指向首节点的 \texttt{head} 指针；每当需要在链表尾部插入新元素或拼接另一条链表时，程序必须从 \texttt{head} 出发沿着 \texttt{next} 指针逐个节点遍历直至末尾，耗费 $O(n)$ 工作量。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_07_augmentation_list.jpg}
+\caption{数据结构增广示例：为单向链表补充 tail 尾指针将拼接复杂度降至常数时间\vtag}
+\end{figure}
+\srcnote{00:12:15--00:12:30}
+
+只要在链表头结构体中增广一个指向末尾节点的 \texttt{tail} 指针，追加新节点或将链表 B 拼接到链表 A 之后就不再需要线性扫描：直接令 \texttt{A->tail->next = B->head} 并更新 \texttt{A->tail = B->tail}，即可在 $O(1)$ 常数时间内完成操作。增广的代价仅仅是每个链表实例多占一个指针的存储空间，以及在插入、删除尾节点时顺带维护 \texttt{tail} 指针的一致性。只要尾插或拼接操作在工作负载中足够频繁，这点微小维护成本便可换来巨大的工作量削减。
+
+\subsection{软件缓存：复用近期高开销计算结果}
+
+此处的\textbf{缓存（Caching）}并非特指 CPU 硬件层的 L1/L2/L3 Cache，而是指在软件逻辑层面主动暂存近期已计算过的结果，当后续再次收到相同输入请求时直接返回缓存值，从而避免重复执行昂贵计算。事实上，算法设计中的\textbf{动态规划记忆化（Memoization）}正是软件缓存思想的典型体现。
+
+以计算直角三角形斜边长度的函数 \texttt{hypotenuse(double A, double B)} 为例：核心计算 \texttt{sqrt(A*A + B*B)} 中的平方根运算代价较高（Leiserson 在课堂上指出，现代处理器上一次 \texttt{sqrt} 的延迟通常是普通乘法或加法的 2 至 4 倍）。如果实际业务中相邻两次调用经常传入相同的边长参数，就可以引入静态变量 \texttt{cached\_A}、\texttt{cached\_B} 与 \texttt{cached\_h} 保存上一次的输入与结果。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_08_caching_hypotenuse.jpg}
+\caption{软件缓存实现：hypotenuse 暂存上次边长与斜边结果并在命中率达标时提速约 30\%\vtag}
+\end{figure}
+\srcnote{00:16:00--00:16:15}
+
+如清单~\ref{lst:ds_bitfield_cache} 所示，将位域打包结构体与带软件缓存的斜边函数并置观察，可以清晰看到两种规则如何以极少的 C 代码行数改变程序的工作量特征。
+
+\begin{lstlisting}[language=C, caption={位域打包结构体 date\_t 与软件缓存函数 hypotenuse 的 C 语言实现}, label={lst:ds_bitfield_cache}]
+typedef struct {
+    int year  : 13;
+    int month : 4;
+    int day   : 5;
+} date_t;
+
+double cached_A = 0.0;
+double cached_B = 0.0;
+double cached_h = 0.0;
+
+double hypotenuse(double A, double B) {
+    if (A == cached_A && B == cached_B) {
+        return cached_h;
+    }
+    cached_A = A;
+    cached_B = B;
+    cached_h = sqrt(A * A + B * B);
+    return cached_h;
+}
+\end{lstlisting}
+
+\begin{warningbox}{陷阱警示：软件缓存并非稳赚不赔}
+软件缓存在每次调用入口都引入了额外的比较判断（\texttt{A == cached\_A \&\& B == cached\_B}），并在未命中时增加了写回缓存变量的工作。课堂测算表明：当缓存命中率达到 $2/3$ 时，该版本的 \texttt{hypotenuse} 比无缓存版本快约 30\%；但如果输入几乎从不重复、缓存命中率很低，额外的比较与分支开销反而会让程序比原始版本更慢。此外，使用全局静态变量保存缓存还会引入线程安全与重入问题，在并发代码中需改用线程局部存储或显式上下文对象。
+\end{warningbox}
+
+\subsection{本章小结}
+
+数据表示与辅助元数据的微小调整往往能从源头削减大量工作。打包与编码通过压低每个记录的比特数降低访存体积，位域结构体则在紧凑存储与快速字段读取之间取得了平衡；数据结构增广用少量冗余指针消除重复遍历；软件缓存则以低廉的命中检测复用高昂算子（如 \texttt{sqrt}）的近期输出，但其收益严格取决于实际负载的命中率。
+
+% =====================================================================
+\section{数据结构优化（下）：预计算、编译期初始化与稀疏性}
+\label{sec:ds_part2}
+% =====================================================================
+
+如果说上一节关注的是“运行期间如何紧凑存放、辅助定位与临时复用数据”，那么数据结构类的后三条规则——预计算、编译期初始化与稀疏性——则进一步把视野拓展到“跨阶段转移计算时机”与“彻底跳过零值无效计算”。这三条规则在科学计算、图形学与大规模图分析引擎中应用极为广泛。
+
+\subsection{预计算：将重复计算前移至初始化阶段}
+
+\textbf{预计算（Precomputation）}是指把程序运行过程中会被反复查询的结果提前计算好并存入查找表（lookup table），从而在热路径上把复杂算术或递归过程替换为一次常数时间的数组下标索引。
+
+讲义以计算组合数（二项式系数）$\binom{n}{k}$ 为例展示了从朴素实现到查表预计算的完整演进。按照数学定义，从 $n$ 个元素中选取 $k$ 个元素的组合数为：
+\begin{equation}
+\label{eq:binomial_fact}
+\binom{n}{k} = \frac{n!}{k!\,(n - k)!}
+\end{equation}
+\begin{itemize}
+    \item 其中 $n$ 表示总体元素个数，$k$ 表示选取的子集元素个数（满足 $0 \le k \le n$）；
+    \item $n!$ 表示 $n$ 的阶乘，随 $n$ 增长呈超指数级膨胀。
+\end{itemize}
+
+直接依据式~\eqref{eq:binomial_fact} 编写三个阶乘循环不仅计算工作量大，更致命的是阶乘数值增长极快：即便结果 $\binom{n}{k}$ 本身完全落在标准整数范围内，中间变量 $n!$ 也极早就会在 32 位或 64 位整数中发生上溢（integer overflow），导致结果彻底错误。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_09_precomputation_binomial.jpg}
+\caption{预计算引入示例：二项式系数阶乘公式的计算开销与中间结果整数溢出缺陷\vtag}
+\end{figure}
+\srcnote{00:17:15--00:17:30}
+
+演进的第一步是改用帕斯卡三角形（Pascal's Triangle）的加法递推关系，彻底避开阶乘乘法与除法：
+\begin{equation}
+\label{eq:pascal_rec}
+\binom{n}{k} = \binom{n - 1}{k - 1} + \binom{n - 1}{k}
+\end{equation}
+\begin{itemize}
+    \item 其中 $\binom{n}{k}$ 表示第 $n$ 行第 $k$ 列的二项式系数，边界条件为 $\binom{n}{0} = \binom{n}{n} = 1$；
+    \item 右侧两项分别表示上一行左上方与正上方的两个相邻系数。
+\end{itemize}
+
+不过，若直接把式~\eqref{eq:pascal_rec} 写成朴素递归函数 \texttt{choose(n, k)}，重叠子问题会导致调用次数呈指数级爆炸，工作量反而比直接算阶乘更糟。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_10_pascal_triangle.jpg}
+\caption{步骤一：引入帕斯卡三角形加法递推规避阶乘溢出但朴素递归存在指数开销\vtag}
+\end{figure}
+\srcnote{00:18:30--00:18:45}
+
+演进的第二步正是应用\textbf{预计算}规则：既然在特定应用中 $n$ 与 $k$ 均不超过给定上界（例如定义 \texttt{\#define CHOOSE\_SIZE 100}），便可在程序启动阶段调用 \texttt{init\_choose()}，按行自底向上填满一个 $100 \times 100$ 的二维静态数组 \texttt{choose[100][100]}。此后，运行时每一次组合数查询都只需一条简单的二维数组寻址，彻底消除了递归与算术运算。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_11_precomputing_pascal.jpg}
+\caption{步骤二：在启动初始化函数 init\_choose 中预计算 100x100 帕斯卡查找表\vtag}
+\end{figure}
+\srcnote{00:19:45--00:20:00}
+
+\subsection{编译期初始化与元编程：提前到构建阶段的权衡}
+
+既然查找表中的数值是完全静态的常量，是否可以更进一步，连程序启动时的 \texttt{init\_choose()} 循环也一并省去？这便是\textbf{编译期初始化（Compile-time initialization）}：将静态表的值直接写死为源代码中的常量数组初始化列表，由编译器直接烘焙进可执行文件的只读数据段。程序启动后无需任何初始化计算，数组内容立即可用。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_12_compile_time_init.jpg}
+\caption{编译期初始化：将 10x10 帕斯卡静态常量表直接嵌入 C 源程序与可执行镜像\vtag}
+\end{figure}
+\srcnote{00:21:00--00:21:15}
+
+当表格尺寸达到 $100 \times 100$ 甚至更大时，手工键入一万个常量既枯燥又极易出错。工程上的标准做法是采用\textbf{元编程（Metaprogramming）}——编写一段专门的代码生成程序，在构建流程中自动计算表项并输出合法的 C 源文件（例如生成包含完整初始化列表的 \texttt{choose.c}），再交由 C 编译器统一编译。讲者也特别补充，用 Python 等脚本语言编写这类代码生成器往往比用 C 语言本身更简洁高效；此外，也可将预计算表保存为二进制数据文件并在链接时直接嵌入目标文件。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_13_metaprogramming_table.jpg}
+\caption{通过元编程代码生成器自动输出大型静态查表 C 源文件（含讲者指出的漏宏细节）\vtag}
+\end{figure}
+\srcnote{00:23:30--00:23:45}
+
+\begin{warningbox}{工程陷阱：大型编译期常量表的磁盘 I/O 与编译器风险}
+Leiserson 教授在展示元编程示例时指出了三项极具价值的实战教训：
+\begin{enumerate}
+    \item \textbf{磁盘读取慢于内存计算}：如果静态查找表非常庞大，将其硬编码进可执行文件会使二进制体积急剧膨胀。程序启动时，操作系统必须从慢速磁盘将巨型只读段加载进内存；相比之下，执行几毫秒的 \texttt{init\_choose()} 在高速 RAM 中动态填表往往比磁盘 I/O 快得多！因此，编译期初始化通常仅适用于中小型查找表，或生成代价极其高昂的数据。
+    \item \textbf{机器生成代码易触发编译器缺陷}：面对成千上万行机器自动生成的超长初始化数组或宏展开，C 编译器有时会暴露意想不到的性能退化甚至编译期 Bug。
+    \item \textbf{校验生成器自身正确性}：讲者还当场指出幻灯片上的生成器代码存在一个小疏漏——它生成了 \texttt{int choose[N][N]}，却忘记在输出文件顶部同时打印 \texttt{\#define N 100}。元编程同样需要纳入构建校验。
+\end{enumerate}
+\end{warningbox}
+
+\subsection{稀疏性：最高效的计算是根本不计算}
+
+在介绍数据结构类的最后一条规则\textbf{稀疏性（Sparsity）}时，讲者抛出了一句堪称性能工程座右铭的话：\textbf{“最快的计算方式就是根本不去计算（The fastest way to compute is not to compute at all）。”} 当数据结构中绝大多数元素为零或无效占位符时，避免存储零值、并跳过所有涉及零值的算术运算，往往能带来数量级的时空双重收益。
+
+以稀疏矩阵-向量乘法（Sparse Matrix-Vector Multiplication, SpMV）$y = Ax$ 为例：对于一个 $6 \times 6$ 的矩阵，稠密算法需要执行 $n^2 = 36$ 次乘法；但观察图~\ref{fig:spmv_example} 中的矩阵可知，其中仅有 14 个非零元素（$\mathrm{nnz} = 14$），其余 22 个位置全为零。任何数乘以零都等于零，对结果向量毫无贡献。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_14_sparsity_spmv_example.jpg}
+\caption{稀疏性利用实例：6x6 稀疏矩阵向量乘法中 36 次总运算仅 14 个非零元有效\vtag}
+\label{fig:spmv_example}
+\end{figure}
+\srcnote{00:27:00--00:27:15}
+
+为了只存储并遍历这 14 个非零元，科学计算领域最常用的数据结构是\textbf{压缩稀疏行（Compressed Sparse Row, CSR）}。CSR 由三个一维数组构成：
+\begin{itemize}
+    \item \texttt{vals} 数组（长度为 $\mathrm{nnz}$）：按行优先顺序紧密存放矩阵中的所有非零元素值（例如第 0 行的 \texttt{3, 1}，第 1 行的 \texttt{4, 1, 5, 9} 等）；
+    \item \texttt{cols} 数组（长度为 $\mathrm{nnz}$）：与 \texttt{vals} 一一对应，记录每个非零元素所在的列下标（例如值 \texttt{3} 位于第 0 列，值 \texttt{1} 位于第 4 列）；
+    \item \texttt{rows} 数组（长度为 $n + 1$）：记录每一行在 \texttt{vals} 与 \texttt{cols} 中的起始偏移下标；末尾额外附加的哨兵项 \texttt{rows[n] = nnz} 使得任意第 $i$ 行的非零元区间均可统一表示为半开区间 \texttt{[rows[i], rows[i+1])}。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_15_csr_layout.jpg}
+\caption{压缩稀疏行（CSR）由 rows、cols、vals 三数组构成的紧凑内存布局\vtag}
+\end{figure}
+\srcnote{00:29:00--00:29:15}
+
+采用 CSR 后，存储一个 $n \times n$ 矩阵所需的空间复杂度从稠密二维数组的二次方大幅下降为：
+\begin{equation}
+\label{eq:csr_storage}
+S_{\mathrm{CSR}} = O(n + \mathrm{nnz}) \quad \text{对比} \quad S_{\mathrm{dense}} = O(n^2)
+\end{equation}
+\begin{itemize}
+    \item 其中 $S_{\mathrm{CSR}}$ 表示 CSR 三数组结构的空间复杂度（精确元素数为 $n + 1 + 2\,\mathrm{nnz}$）；
+    \item $S_{\mathrm{dense}}$ 表示传统稠密二维矩阵的空间复杂度；
+    \item $n$ 表示矩阵的行数（方阵维数），$\mathrm{nnz}$ 表示矩阵中非零元素的总数。
+\end{itemize}
+
+相应的 SpMV 计算核心见清单~\ref{lst:csr_spmv} 与图~\ref{fig:csr_code}。外层循环遍历每一行 $i$，内层循环仅遍历 \texttt{rows[i]} 到 \texttt{rows[i+1]} 之间的非零元，恰好只执行 $\mathrm{nnz}$ 次乘法与累加。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_16_csr_spmv_code.jpg}
+\caption{基于 CSR 结构体 sparse\_matrix\_t 的稀疏矩阵向量乘 spmv 函数实现\vtag}
+\label{fig:csr_code}
+\end{figure}
+\srcnote{00:31:00--00:31:15}
+
+\begin{lstlisting}[language=C, caption={CSR 稀疏矩阵结构定义与 SpMV 核心计算函数}, label={lst:csr_spmv}]
+typedef struct {
+    int n, nnz;
+    int *rows;
+    int *cols;
+    double *vals;
+} sparse_matrix_t;
+
+void spmv(sparse_matrix_t *A, double *x, double *y) {
+    for (int i = 0; i < A->n; i++) {
+        y[i] = 0.0;
+        for (int k = A->rows[i]; k < A->rows[i + 1]; k++) {
+            y[i] += A->vals[k] * x[A->cols[k]];
+        }
+    }
+}
+\end{lstlisting}
+
+CSR 不仅适用于数值矩阵，还天然同构于\textbf{静态稀疏图（Static Sparse Graph）}的紧凑邻接表表示：只需保留顶点偏移数组 \texttt{offsets}（等价于 \texttt{rows}）与目标边数组 \texttt{edges}（等价于 \texttt{cols}），便可省去指针链式邻接表的大量内存碎片与指针追踪开销。这一表示是高性能广度优先搜索（BFS）与 PageRank 等图算法引擎的标准底层布局。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_17_sparse_graph_csr.jpg}
+\caption{与 CSR 同构的静态稀疏图 offsets 与 edges 双数组压缩存储结构\vtag}
+\end{figure}
+\srcnote{00:32:15--00:32:30}
+
+\begin{importantbox}{稀疏优化的经验阈值：为什么 10\% 至关重要？}
+CSR 引入了间接寻址（\texttt{x[A->cols[k]]}）以及额外的列索引存储空间。Leiserson 教授给出了一条实用的经验法则：通常只有在矩阵非零元素比例不超过 10\% 时，CSR 带来的工作量与内存削减才能明显压倒间接寻址与索引数组开销；如果矩阵较为稠密，连续访存且易于向量化的稠密矩阵乘法反而更快。
+\end{importantbox}
+
+表~\ref{tab:ds_tradeoffs} 综合对比了数据结构类全部 6 条规则的作用机制与工程前提。
+
+\begin{table}[H]
+\centering
+\caption{数据结构类 6 条 Bentley 规则的优化机制与工程权衡对比}
+\label{tab:ds_tradeoffs}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{@{} >{\bfseries}p{2.3cm} p{5.4cm} p{5.5cm} @{}}
+\toprule
+规则名称 & 工作量/空间削减机制 & 核心前提与工程权衡 \\
+\midrule
+打包与编码 & 压缩单条数据位宽，提高缓存密度与字级操作吞吐 & 编码/位拆装消耗额外指令，需平衡紧凑性与字段读取速度 \\
+增广 & 附加辅助元数据（如 \texttt{tail} 指针）省去重复扫描 & 增加少量空间开销与写操作时的同步维护成本 \\
+缓存 & 暂存近期高开销运算结果，命中时直接返回 & 每次调用均增加判等分支；命中率过低反而减速，且需考虑线程安全 \\
+预计算 & 将高频查值计算前移至初始化阶段换取 $O(1)$ 查表 & 消耗额外内存保存查找表，适用于输入域有界且查询密集场景 \\
+编译期初始化 & 构建阶段生成静态常量表，彻底省去启动初始化耗时 & 大表会膨胀可执行文件并引发慢速磁盘 I/O，或触发编译器异常 \\
+稀疏性 & 借助 CSR 等格式剔除零值存储与无效零乘运算 & 引入间接寻址与索引数组，通常在非零率 $\le 10\%$ 时收益显著 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+预计算、编译期初始化与稀疏性分别从“时间维度”和“有效信息维度”削减数据结构层面的冗余工作：预计算把运行时重复算力搬移到初始化期，编译期初始化结合元编程进一步前移到构建期（但须警惕大表带来的磁盘加载代价），而 CSR 稀疏表示则以紧致的索引结构彻底跳过占绝大多数的零值运算，成为高性能科学计算与图算法的基石。
+
+% =====================================================================
+\section{逻辑优化（上）：常量折叠、公共子表达式消除与代数恒等式}
+\label{sec:logic_part1}
+% =====================================================================
+
+完成数据表示的梳理后，课程进入包含 7 条规则的\textbf{逻辑（Logic）}优化家族。逻辑类规则聚焦程序内部的表达式求值与条件判断结构。本节先剖析偏重代数与表达式变换的前三条规则：常量折叠与传播、公共子表达式消除以及代数恒等式，同时厘清它们与现代编译器优化器之间的分工边界。
+
+\subsection{常量折叠与传播：善用 const 释放编译期求值能力}
+
+\textbf{常量折叠与传播（Constant folding and propagation）}指在编译阶段而非运行阶段对全部输入均为常量的表达式直接完成求值，并将所得结果沿依赖链继续向后续表达式传播。这样，最终生成的机器码中不再包含任何冗余的算术指令，而是直接使用已经算好的常量字面值。
+
+讲义通过一个机械天体仪（orrery）的几何计算模块演示这一机制：已知地球半径 \texttt{const double radius = 6371000.0;}（单位为米），程序随后依次据此计算直径 \texttt{diameter}、周长 \texttt{circumference}、横截面积 \texttt{cross\_area}、表面积 \texttt{surface\_area} 与体积 \texttt{volume}。由于整个依赖链的源头 \texttt{radius} 以及圆周率 \texttt{M\_PI} 均为编译期可知的常量，所有五个物理量原则上都不必在程序运行时耗费浮点乘法指令去计算。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_18_constant_folding.jpg}
+\caption{常量折叠与传播：天体仪代码中基于地球半径 6371000 米的整条常量链可在编译期求值\vtag}
+\end{figure}
+\srcnote{00:38:30--00:38:45}
+
+\begin{knowledgebox}{编译器协同：优化级别与 const 修饰符的真正价值}
+在默认无优化模式（\texttt{-O0}，主要用于调试以保留源码与指令的逐行映射）下，编译器通常会老老实实地在运行时执行上述浮点算术；但只要开启 \texttt{-O1} 至 \texttt{-O3} 优化级别，现代编译器便会自动完成整条常量链的折叠与传播。工程师无需为了性能把可读性良好的公式手工替换为晦涩的魔法数字，而是应当\textbf{慷慨且准确地使用 \texttt{const} 关键字}。一旦变量可能被外部编译单元修改（跨文件别名疑虑），编译器出于保守原则就必须放弃折叠；显式标注 \texttt{const} 相当于向编译器递交了“只读契约”，让优化器放手施展折叠与传播。
+\end{knowledgebox}
+
+\subsection{公共子表达式消除：识别复用机会与变量修改边界}
+
+\textbf{公共子表达式消除（Common-Subexpression Elimination, CSE）}旨在避免对同一表达式进行重复求值：当程序在相近上下文中多次出现相同的子表达式且其依赖的操作数均未改变时，将第一次计算的结果保存在临时变量或寄存器中供后续直接复用。
+
+观察图~\ref{fig:cse_example} 中的四行赋值序列：
+\texttt{a = b + c; b = a - d; c = b + c; d = a - d;}。
+对比优化前后的代码可以发现两个非常微妙的要点：首先，第四行的 \texttt{a - d} 与第二行的 \texttt{a - d} 完全相同，且期间变量 \texttt{a} 和 \texttt{d} 均未被修改，因此第四行可以直接替换为 \texttt{d = b;}，省去一次减法。然而，第三行的 \texttt{b + c} 虽然在字面上与第一行的 \texttt{b + c} 一模一样，却\textbf{绝对不能}替换为 \texttt{c = a;}——因为第二行已经改写了变量 \texttt{b} 的值！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_19_cse_example.jpg}
+\caption{公共子表达式消除示例：d = a - d 可复用 b，但 c = b + c 因 b 已改写不可替换\vtag}
+\label{fig:cse_example}
+\end{figure}
+\srcnote{00:41:15--00:41:30}
+
+对于这类局部的简单表达式，现代编译器在静态单赋值（SSA）等中间表示（IR）上已经能够非常可靠地自动执行 CSE，工程师不必手工把代码改得支离破碎。但是，当公共子表达式跨越复杂函数调用、指针间接访问或难以静态消除的别名关系时，编译器可能无法证明操作数未被修改。因此，在性能关键路径上，仍需学会查看编译器的中间表示或汇编输出，确认编译器是否真正消除了重复计算。
+
+\subsection{代数恒等式：用廉价运算替代昂贵算子及浮点陷阱}
+
+\textbf{代数恒等式（Algebraic identities）}规则利用数学上的等价变换，将高开销的运算替换为等价但更廉价的运算组合。讲义给出的典型案例是三维物理引擎中检测两个球体 \texttt{b1}、\texttt{b2} 是否发生碰撞的函数 \texttt{collides}：两球相交的充要条件是球心欧氏距离不超过两球半径之和。
+
+朴素实现会先计算三轴坐标差平方和 $u = \Delta x^2 + \Delta y^2 + \Delta z^2$，再调用代价高昂的 \texttt{sqrt(u)} 与半径之和 $v = r_1 + r_2$ 进行比较。考虑到距离平方 $u$ 与半径之和 $v$ 均为非负数，平方函数在非负实数域上严格单调递增，因此成立如下代数恒等式：
+\begin{equation}
+\label{eq:sphere_collision}
+\sqrt{u} \le v \iff u \le v^2 \qquad (u \ge 0,\; v \ge 0)
+\end{equation}
+\begin{itemize}
+    \item 其中 $u = (x_1 - x_2)^2 + (y_1 - y_2)^2 + (z_1 - z_2)^2$ 表示两球球心欧氏距离的平方；
+    \item $v = r_1 + r_2$ 表示两球半径之和，满足非负约束 $u \ge 0,\; v \ge 0$。
+\end{itemize}
+
+依据式~\eqref{eq:sphere_collision}，只需把 \texttt{sqrt(dsquared) <= b1->r + b2->r} 改写为将半径之和平方后再与 \texttt{dsquared} 比较，便用一次低成本的浮点乘法彻底取代了一次昂贵的开方运算（前文提到 \texttt{sqrt} 耗时约为普通乘法的 2 至 4 倍）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_20_algebraic_identities.jpg}
+\caption{代数恒等式优化：三维球体碰撞检测以半径和平方替代开方并附带浮点精度警示\vtag}
+\end{figure}
+\srcnote{00:45:30--00:45:45}
+
+\begin{warningbox}{严正警示：IEEE 754 浮点数并不满足实数结合律}
+在实数代数中天经地义的恒等变换，迁移到计算机有限精度浮点数时往往暗藏风险。最具代表性的反例便是浮点加法不满足结合律：
+\begin{equation}
+\label{eq:fp_nonassoc}
+(a + b) + c \neq a + (b + c)
+\end{equation}
+\begin{itemize}
+    \item 其中 $a, b, c$ 表示计算机中以有限尾数位数存储的 IEEE 754 浮点数；
+    \item 当 $a$ 与 $b$ 量级极大且符号相反、而 $c$ 极小时，两种加括号顺序会因舍入截断得出截然不同的数值结果。
+\end{itemize}
+同理，在球体碰撞检测中将 $\sqrt{u} \le v$ 改写为 $u \le v^2$ 时，也存在两类边界隐患：一是当坐标值或半径极大时，平方运算可能提前触发浮点上溢（溢出为无穷大）；二是在临界相切附近，舍入误差的微小差异可能导致个别边界判定与原开方版本不一致。正因如此，C 编译器默认不敢擅自替程序员重排浮点表达式或消除 \texttt{sqrt}——这类依赖应用容差与数值范围假设的代数化简，必须由理解业务语义的工程师谨慎审核后手工施加。
+\end{warningbox}
+
+\subsection{本章小结}
+
+常量折叠与传播、公共子表达式消除以及代数恒等式共同针对表达式求值本身做减法。前两者大多可交由开启优化级别的现代编译器自动完成，程序员只需善用 \texttt{const} 并在必要时检查编译器输出；而代数恒等式（如以平方比较替代 \texttt{sqrt}）常触及浮点非结合律、舍入误差与溢出边界，编译器必须保持保守，因此成为人工性能工程中回报可观但也最考验数值严谨性的优化手段。
+
+% =====================================================================
+\section{逻辑优化（下）：构造快路径、短路求值与测试优化}
+\label{sec:logic_part2}
+% =====================================================================
+
+逻辑优化的后四条规则从单一表达式转向\textbf{分支控制与条件测试}：如何尽早过滤掉绝大多数平凡情形、如何安排多个条件的评估次序，以及如何把嵌套的条件树压缩为一次位运算与跳转表查询。这四条规则紧密依赖输入数据的概率分布与处理器的分支执行代价。
+
+\subsection{构造快路径：用廉价必要条件拦截高频平凡情形}
+
+\textbf{构造快路径（Creating a fast path）}的思路是：在执行完整、昂贵的通用计算之前，先插入一项计算极其低廉的前置测试；只要该测试能够在绝大多数常见输入上立即给出确定结论，程序便可绕开后面的昂贵慢路径，从而大幅拉低平均工作量。
+
+延续上一节的三维球体碰撞检测场景：在实际的物理模拟或三维图形渲染中，任意随机抽取的一对物体在绝大多数时刻都相距甚远，并不会发生碰撞。如果两个球体在 $x$、$y$、$z$ 任一坐标轴上的投影距离就已经大于两球半径之和，它们的外接轴对齐包围盒（Axis-Aligned Bounding Box）必不相交，球体本身自然也不可能相交。该快速排斥条件可写作：
+\begin{equation}
+\label{eq:bbox_reject}
+|x_1 - x_2| > r_1 + r_2 \;\lor\; |y_1 - y_2| > r_1 + r_2 \;\lor\; |z_1 - z_2| > r_1 + r_2
+\end{equation}
+\begin{itemize}
+    \item 其中 $(x_1, y_1, z_1)$ 与 $(x_2, y_2, z_2)$ 分别表示两个球体的球心三维坐标；
+    \item $r_1, r_2$ 分别表示两个球体的半径，符号 $\lor$ 表示逻辑“或”运算；只要三轴之中任一不等式成立，即可立即判定两球未碰撞。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_21_fast_path_bbox.jpg}
+\caption{构造快路径：在三维碰撞检测前增加轴对齐包围盒测试快速排斥未相交球体\vtag}
+\end{figure}
+\srcnote{00:48:15--00:48:30}
+
+清单~\ref{lst:fast_path} 给出了结合“构造快路径”与“代数恒等式”的碰撞检测代码形态。
+
+\begin{lstlisting}[language=C, caption={融合轴对齐包围盒快路径与平方比较的球体碰撞检测}, label={lst:fast_path}]
+typedef struct {
+    double x, y, z;
+    double r;
+} ball_t;
+
+bool collides(ball_t *b1, ball_t *b2) {
+    double dx = b1->x - b2->x;
+    double dy = b1->y - b2->y;
+    double dz = b1->z - b2->z;
+    double rsum = b1->r + b2->r;
+    /* Fast path: axis-aligned bounding box rejection */
+    if (fabs(dx) > rsum || fabs(dy) > rsum || fabs(dz) > rsum) {
+        return false;
+    }
+    /* Slow path: exact squared-distance check */
+    double dsquared = dx * dx + dy * dy + dz * dz;
+    return dsquared <= rsum * rsum;
+}
+\end{lstlisting}
+
+\begin{knowledgebox}{实战辨析：快路径何时真正划算？}
+Leiserson 教授借此例特意提醒读者不要盲目套用快路径：对于仅需三次乘法加两次加法的\textbf{简单球体}碰撞而言，精确平方距离检查本身已经非常廉价，在它前面增加三个条件分支反而可能因为分支预测失败开销而得不偿失。快路径真正大放异彩的场景是\textbf{计算机图形学与复杂多边形碰撞检测}——当精确判定需要遍历成百上千个三角形面片时，先用廉价包围盒挡掉 99\% 的远离物体，收益才会立竿见影。此外，清单~\ref{lst:fast_path} 中如果源码重复写了 \texttt{b1->x - b2->x}，现代编译器的 CSE 也能自动复用坐标差值，避免重复减法。
+\end{knowledgebox}
+
+\subsection{短路求值：答案一旦确定便立即提前退出}
+
+\textbf{短路求值（Short-circuiting）}的本质是在一系列顺序检验或累积判断中，一旦当前已经收集到的信息足以唯一确定最终返回值，便不再继续处理剩余数据，立刻提前终止循环或表达式求值。
+
+讲义通过函数 \texttt{sum\_exceeds(int *A, int n, int limit)} 演示这一规则：给定一个所有元素均非负的整型数组 \texttt{A}，判断数组元素总和是否严格大于阈值 \texttt{limit}。朴素写法必须遍历全部 $n$ 个元素累加完 \texttt{sum} 后，在函数末尾返回 \texttt{sum > limit}；而由于每个元素非负，部分和 \texttt{sum} 单调不减，一旦某一步累加后已经出现 \texttt{sum > limit}，后续元素无论多大都绝不可能让总和回落到阈值以下，因此可以在循环体内立即 \texttt{return true;}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_22_short_circuiting.jpg}
+\caption{短路求值示例：非负数组求和判断 sum\_exceeds 越过 limit 后立即提前返回\vtag}
+\end{figure}
+\srcnote{00:49:30--00:49:45}
+
+这里同样存在典型的工程权衡：短路版本在循环的\textbf{每一次迭代}中都额外增加了一次条件判断 \texttt{if (sum > limit)}。如果实际数据中大多数数组很早就超过 \texttt{limit}，短路能省去绝大部分迭代；反之，如果绝大多数数组的总和都不超过 \texttt{limit}（或临近结尾才超过），短路不仅未能省下迭代次数，反而平白增加了 $n$ 次条件分支与判断开销，拖慢了整体速度。
+
+\subsection{测试排序：高频廉价条件前置与运算符语义差异}
+
+当逻辑表达式由多个并列测试构成时，\textbf{测试排序（Ordering tests）}主张同时遵循两条优先级法则：其一，将\textbf{大概率命中（从而更早决定结果）}的测试排在前面；其二，将\textbf{计算代价更低廉}的测试排在前面。
+
+以字符判断函数 \texttt{is\_whitespace(char c)} 为例，函数需判定字符 \texttt{c} 是否为空格 \texttt{' '}、换行 \texttt{'\textbackslash n'}、制表符 \texttt{'\textbackslash t'} 或回车 \texttt{'\textbackslash r'}。在自然英文文本和常见源代码中，空格与换行出现的频次远远高于制表符和回车。因此，若原先按 \texttt{'\textbackslash r' || '\textbackslash t' || ' ' || '\textbackslash n'} 排列，每次遇到最常见的空格都要白白先做两次失败比较；只需把顺序重排为 \texttt{' ' || '\textbackslash n' || '\textbackslash t' || '\textbackslash r'}，大部分空白字符在第一次比较时即可通过逻辑“或”短路返回 \texttt{true}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_23_ordering_tests.jpg}
+\caption{测试排序示例：is\_whitespace 优先检测高频空格与换行以最大化逻辑短路收益\vtag}
+\end{figure}
+\srcnote{00:51:45--00:52:00}
+
+讲者顺带厘清了 C 语言中极易混淆的语法细节：逻辑运算符 \texttt{\&\&} 与 \texttt{||} 具有严格的从左到右\textbf{短路语义}（左侧一旦确定结果，右侧根本不会求值）；而按位运算符 \texttt{\&} 与 \texttt{|} \textbf{不会短路}，总会把左右两侧全部算完。当然，对于单字符比对这种简单函数，现代编译器往往会自动把它优化为更紧凑的位掩码测试或查表指令，但在高开销谓词组合（如先检查廉价布尔标志再调用复杂查询函数）中，手工安排测试次序依然至关重要。
+
+\subsection{合并测试：以位拼接与跳转表替代多层嵌套分支}
+
+\textbf{合并测试（Combining tests）}致力于将一连串分散的、层层嵌套的独立条件分支，合并成一次统一的组合值计算与多路分派（如 \texttt{switch} 跳转表或数组查表），从而减少条件跳转指令的数目与分支预测器的负担。
+
+讲义以数字电路中的一位\textbf{全加器（Full Adder）}为例：输入三个单比特值 $a, b, c \in \{0, 1\}$，输出两位结果——本位和（\texttt{sum}）与进位（\texttt{carry}）。若直接按决策树编写三层嵌套 \texttt{if-else} 语句，每次调用都必须连续经过三次条件分支跳转。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_24_combining_tests_if.jpg}
+\caption{合并测试（优化前）：一位全加器真值表与三层嵌套 if-else 分支决策树\vtag}
+\end{figure}
+\srcnote{00:53:15--00:53:30}
+
+优化思路是先用无分支的位运算将三个独立条件打包成一个 0 到 7 之间的单一整数索引 \texttt{test}：
+\begin{equation}
+\label{eq:full_adder_pack}
+\mathrm{test} = ((a == 1) \ll 2) \mid ((b == 1) \ll 1) \mid (c == 1)
+\end{equation}
+\begin{itemize}
+    \item 其中 $a, b, c$ 表示全加器的三个输入逻辑位，表达式 $(x == 1)$ 将其规范化为整数 $0$ 或 $1$；
+    \item 符号 $\ll$ 表示二进制左移运算符，$\mid$ 表示按位或运算符；
+    \item $\mathrm{test} \in \{0, 1, \dots, 7\}$ 表示拼接得到的 3 比特无符号状态编码，与真值表八行一一对应。
+\end{itemize}
+
+随后，仅用一条 \texttt{switch (test)} 即可由编译器生成高效跳转表一步直达对应输出分支，其输入状态、打包编码与输出的对应关系见表~\ref{tab:full_adder}。讲者还进一步指出，对于全加器这个特例，其实还有更彻底的无分支做法：直接把 8 组输出存入静态查表数组，或者利用数学性质计算（\texttt{sum} 为三输入的奇偶校验即按位异或，\texttt{carry} 为多数表决函数或直接取 $a + b + c$ 的高位比特）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_25_combining_tests_switch.jpg}
+\caption{合并测试（优化后）：将三输入位拼接为 0 至 7 整数并用单一 switch 跳转表实现全加器\vtag}
+\end{figure}
+\srcnote{00:54:45--00:55:00}
+
+\begin{table}[H]
+\centering
+\caption{一位全加器三输入真值表及合并测试打包编码对照}
+\label{tab:full_adder}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{} c c c c c c @{}}
+\toprule
+输入 $a$ & 输入 $b$ & 输入 $c$ & 合并编码 \texttt{test} & 本位和 \texttt{sum} & 进位 \texttt{carry} \\
+\midrule
+0 & 0 & 0 & 0 & 0 & 0 \\
+0 & 0 & 1 & 1 & 1 & 0 \\
+0 & 1 & 0 & 2 & 1 & 0 \\
+0 & 1 & 1 & 3 & 0 & 1 \\
+1 & 0 & 0 & 4 & 1 & 0 \\
+1 & 0 & 1 & 5 & 0 & 1 \\
+1 & 1 & 0 & 6 & 0 & 1 \\
+1 & 1 & 1 & 7 & 1 & 1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{importantbox}{控制流优化的共同哲学：尊重数据分布与分支成本}
+快路径、短路求值、测试排序与合并测试四条规则都在与条件分支博弈。前三者依赖“输入分布极度倾斜”的领域先验（大概率不碰撞、大概率早超限、高频空格优先），通过提前退出跳过冗余工作；而当各分支概率较为均衡或判定树过深时，合并测试则通过位打包将多次串行分支坍缩为一次查表或跳转分派，甚至借助算术/位运算彻底消除分支。
+\end{importantbox}
+
+\subsection{本章小结}
+
+逻辑优化的后半部分展示了如何在不改变功能语义的前提下重塑条件控制流。构造快路径与短路求值都以“新增少量廉价测试”博取“大概率跳过昂贵慢路径”的期望收益；测试排序利用 \texttt{\&\&}/\texttt{||} 的短路特性把高频低价条件前置；合并测试则将多层嵌套分支折叠为单一编码分派。所有这些变换的收益都高度依赖真实输入分布，必须结合实测数据验证。
+
+% =====================================================================
+\section{循环优化：外提、哨兵、展开、融合与消除无效迭代}
+\label{sec:loops}
+% =====================================================================
+
+在软件性能工程的四大规则类别中，\textbf{循环（Loops）}历来是性能优化的主战场。本节首先用讲义中一个发人深省的思想实验说明为什么程序绝大部分时间必然消耗在循环之中，继而拆解循环控制自身的底层开销，再系统展开循环不变代码外提、哨兵、循环展开、循环融合与消除无效迭代五条核心规则。
+
+\subsection{为何聚焦循环：8 秒思想实验与循环控制开销}
+
+为了直观解释循环为何主导程序运行时间，Leiserson 教授提出了一个简洁有力的算术估算：假设一台笔记本电脑配备 2 GHz 处理器，每个时钟周期执行 1 条指令，并且整台机器 16 GB 内存全部塞满了\textbf{没有任何向后跳转（no backward branches）}、也没有任何递归调用的纯直线代码（straight-line code）。即便每条指令极短（按每条指令至少占 1 字节的保守下界估算），CPU 从头到尾把整整 16 GB 直线指令逐条执行一遍所需的时间上限也不超过：
+\begin{equation}
+\label{eq:why_loops_8s}
+T_{\max} \le \frac{M_{\mathrm{code}}}{f_{\mathrm{cpu}}} = \frac{16\,\mathrm{GB}}{2\,\mathrm{GHz}} = 8\,\mathrm{s}
+\end{equation}
+\begin{itemize}
+    \item 其中 $T_{\max}$ 表示无循环、无递归纯直线程序的最长执行时间上界；
+    \item $M_{\mathrm{code}} = 16\,\mathrm{GB}$ 表示占满内存的指令总容量（取每条指令至少 1 字节，即至多 $16 \times 10^9$ 条指令）；
+    \item $f_{\mathrm{cpu}} = 2\,\mathrm{GHz}$ 表示处理器时钟频率（按每周期 1 条指令计，即每秒 $2 \times 10^9$ 条指令）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_26_why_loops_8sec.jpg}
+\caption{为何聚焦循环：2 GHz 处理器执行满载 16 GB 无回跳直线代码最多耗时 8 秒\vtag}
+\end{figure}
+\srcnote{00:57:15--00:57:30}
+
+任何运行时间超过数秒的实际程序，必然都在以某种形式重复执行同一小段指令——换言之，绝大部分计算工作量都集中在循环（或等价的递归）之中。因此，将优化火力集中于热循环，便能以最小的代码改动撬动最大的运行时间缩减。
+
+进一步审视最简单的数组求和循环 \texttt{for (int i = 0; i < N; i++) sum += A[i];}。将其改写为底层伪代码（图~\ref{fig:loop_overhead}）后可以看到，每一轮真正产生业务价值的“有效工作”只有一条 \texttt{sum += A[i]}；但为了维持循环运转，每轮都必须额外付出三项\textbf{循环控制开销（loop control overhead）}：边界比较（\texttt{if (i >= N)}）、条件跳出（\texttt{goto loop\_exit}）以及循环变量自增与无条件回跳（\texttt{i++; goto loop\_start;}）。以下五条循环规则正是从不同角度削减循环体内冗余工作与循环控制开销的利器。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_27_loop_control_overhead.jpg}
+\caption{数组求和循环展开为伪代码后显露的条件判界、自增与跳转等循环控制开销\vtag}
+\label{fig:loop_overhead}
+\end{figure}
+\srcnote{00:58:30--00:58:45}
+
+\begin{importantbox}{核心洞察：热点必在循环，循环自带控制税}
+满载 16 GB 的纯直线代码在 2 GHz 处理器上至多运行 8 秒，证明长耗时程序的工作量必然由循环主导。而每一次迭代除了执行有效负载外，还隐含着边界判定、索引递增与向后跳转的“循环控制税”——削减循环体内不变运算以及摊薄循环控制税，正是循环优化的两大主线。
+\end{importantbox}
+
+\subsection{循环不变代码外提（Hoisting / LICM）}
+
+\textbf{外提（Hoisting）}在编译原理中也称\textbf{循环不变代码外提（Loop-Invariant Code Motion, LICM）}，其核心思想是把每次迭代都会得出完全相同结果的表达式从循环体内部挪到循环外部，只计算一次并在循环中复用该临时变量。
+
+在图~\ref{fig:hoisting} 的数组缩放函数 \texttt{scale(double *X, double *Y, int N)} 中，原始代码在循环体内部反复计算 \texttt{Y[i] = X[i] * exp(sqrt(M\_PI / 2));}。其中缩放因子 \texttt{exp(sqrt(M\_PI / 2))} 完全不依赖循环变量 \texttt{i}，却随着循环被白白求值了 $N$ 次！将其外提至循环之前存入 \texttt{double factor = exp(sqrt(M\_PI / 2));} 后，昂贵的指数与开方运算从 $N$ 次骤降为 1 次。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_28_hoisting_licm.jpg}
+\caption{循环不变代码外提（Hoisting）：将与迭代无关的 exp(sqrt(M\_PI/2)) 移出 scale 循环\vtag}
+\label{fig:hoisting}
+\end{figure}
+\srcnote{01:01:30--01:01:45}
+
+虽然现代编译器擅长自动外提简单的算术表达式，但当循环体内调用了位于其他独立编译单元的外部函数（如数学库函数或自定义辅助函数）时，编译器可能无法静态确定该函数是否具有副作用或依赖外部可变状态，因而保守地放弃外提。此时就需要工程师手动完成外提。同时还存在一个关键例外：如果该循环在绝大多数情况下预期\textbf{执行 0 次}（例如仅在极少数出错时进入的错误恢复或重试循环），强行把昂贵计算外提到循环之前反而会让正常路径白白多算一次！
+
+\subsection{哨兵技术（Sentinels）：以末尾特殊值消除循环判界}
+
+\textbf{哨兵（Sentinels）}是在数据结构的物理末尾人为放置的特殊哑元（dummy value），用来保证搜索或扫描循环必定会在数组终点处触发业务终止条件，从而将循环体中原本不可或缺的数组越界检查（如 \texttt{i < n}）彻底删除。
+
+讲义通过检测无符号 64 位整数数组求和是否发生上溢的函数 \texttt{overflow(uint64\_t *A, size\_t n)} 展示了一段堪称精妙的哨兵技巧。在 C 语言的无符号算术（模 $2^{64}$ 加法）下，只要本次累加 \texttt{sum += A[i]} 发生了回绕上溢，新得到的 \texttt{sum} 必然严格小于刚加进来的正数 \texttt{A[i]}（即 \texttt{sum < A[i]}）。朴素循环每一轮都需要同时检查两件事：索引是否越界（\texttt{i < n}）以及是否发生上溢（\texttt{sum < A[i]}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_29_sentinels_overflow.jpg}
+\caption{哨兵技术示例：在数组尾部写入 UINT64\_MAX 与 1 消除 overflow 循环中的越界判断\vtag}
+\end{figure}
+\srcnote{01:04:15--01:04:30}
+
+如果在数组有效元素的末尾紧接着写入两个哨兵值 \texttt{A[n] = UINT64\_MAX;} 与 \texttt{A[n+1] = 1;}，就会出现一个确定性保障：就算前 $n$ 个元素完全没有溢出，当累加推进到 \texttt{A[n]}（全 1 的最大无符号整数）与 \texttt{A[n+1]}（1）时，二者相加必然强制触发一次模 $2^{64}$ 溢出！于是主循环被极度精简为单条件 \texttt{while (sum >= A[i]) sum += A[++i];}，循环体内彻底消除了 \texttt{i < n} 判界；退出循环后只需一次 \texttt{return (i < n);}，便可分辨溢出究竟发生在真实数据区还是撞上了末尾哨兵。
+
+\begin{warningbox}{外提与哨兵的隐藏前提：切忌忽略零次循环与可写缓冲区约束}
+\begin{itemize}
+    \item \textbf{外提的零次执行例外}：若循环大概率一次都不执行，把昂贵计算外提反而增加常规路径工作量；必要时需先判 \texttt{if (N > 0)} 再计算不变量。
+    \item \textbf{哨兵的内存契约}：上述 \texttt{overflow} 哨兵版本严苛地要求调用方为数组 \texttt{A} 额外预留了 \texttt{A[n]} 和 \texttt{A[n+1]} 两个合法槽位，并且允许函数覆写（clobber）这两个位置（或在退出前暂存并恢复原值）。如果数组位于只读内存或未预留尾槽，写入哨兵会直接引发严重的内存越界漏洞！
+\end{itemize}
+\end{warningbox}
+
+\subsection{循环展开（Loop Unrolling）：摊薄控制税与指令缓存权衡}
+
+\textbf{循环展开（Loop unrolling）}通过把循环体连续复制多份并相应放大步长，减少总迭代次数，从而按比例摊薄循环控制指令（条件比较、自增与回跳）的开销。循环展开分为\textbf{完全展开（Full loop unrolling）}与\textbf{部分展开（Partial loop unrolling）}两种形态。
+
+当循环次数为较小的编译期已知常量时（例如对固定 10 个元素的数组求和），可以采用\textbf{完全循环展开}：把 10 轮循环彻底拆平为 10 条顺序累加语句。这不仅将循环控制开销归零、完全消除了循环计数变量 \texttt{i}，还因为所有数组下标变成常量而为编译器进一步施展常量折叠与 CSE 敞开了大门。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_30_full_loop_unrolling.jpg}
+\caption{完全循环展开：将固定 10 次数组求和循环彻底展开为无控制开销的连续累加语句\vtag}
+\end{figure}
+\srcnote{01:06:30--01:06:45}
+
+当循环次数 $n$ 在运行期才能确定或非常庞大时，则采用\textbf{部分循环展开}。例如按步长 4 展开主循环（每次迭代处理 \texttt{j, j+1, j+2, j+3} 四个元素，循环条件写为 \texttt{j < n - 3; j += 4}），并在主循环结束后补上一个最多执行 3 次的余数清理循环（remainder loop）处理不足 4 个的尾部元素。清单~\ref{lst:sentinels_unroll} 并列展示了哨兵优化与步长 4 部分循环展开的完整 C 代码。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_31_partial_loop_unrolling.jpg}
+\caption{部分循环展开：按步长 4 展开主循环并配合余数清理循环处理尾部剩余元素\vtag}
+\end{figure}
+\srcnote{01:09:00--01:09:15}
+
+\begin{lstlisting}[language=C, caption={无符号 64 位溢出哨兵检测与步长 4 部分循环展开示例}, label={lst:sentinels_unroll}]
+/* Sentinels: requires A[n] and A[n+1] to be writable padding slots */
+bool overflow_sentinel(uint64_t *A, size_t n) {
+    A[n] = UINT64_MAX;
+    A[n + 1] = 1;
+    size_t i = 0;
+    uint64_t sum = A[0];
+    while (sum >= A[i]) {
+        sum += A[++i];
+    }
+    return (i < n);
+}
+
+/* Partial loop unrolling by factor 4 with remainder cleanup */
+int sum_unrolled4(const int *A, int n) {
+    int sum = 0;
+    int j = 0;
+    for (; j < n - 3; j += 4) {
+        sum += A[j];
+        sum += A[j + 1];
+        sum += A[j + 2];
+        sum += A[j + 3];
+    }
+    for (; j < n; j++) {
+        sum += A[j];
+    }
+    return sum;
+}
+\end{lstlisting}
+
+\begin{warningbox}{警示：过度展开反伤指令缓存，优先交给编译器}
+循环展开并非展开因子越大越好。过度复制循环体会导致机器码体积剧烈膨胀，一旦热循环体超出处理器一级\textbf{指令缓存（Instruction Cache, I-Cache）}的容量，频繁的取指缺失会立刻抵消甚至倒扣省下的循环控制收益！此外，手工展开会显著降低源码可读性与可维护性。由于循环展开属于机械化的局部变换，现代编译器（配合 \texttt{-O2}/\texttt{-O3} 或循环展开编译指示 \texttt{pragma}）往往比人手更能精准拿捏展开因子，因此日常开发中应保持源码简洁，优先让编译器代劳并检查其汇编输出。
+\end{warningbox}
+
+\subsection{循环融合（Loop Fusion / Jamming）}
+
+\textbf{循环融合（Loop fusion，亦称循环合并 / Jamming）}是指当两个或多个具有相同迭代范围、且彼此之间不存在跨迭代数据依赖违例的循环相继出现时，将它们合并进同一个循环体内一并执行。
+
+如图~\ref{fig:loop_fusion} 所示，原代码先用第一个 \texttt{0..n} 循环通过三元运算符计算逐元素最小值 \texttt{C[i] = (A[i] <= B[i]) ? A[i] : B[i];}，再用第二个 \texttt{0..n} 循环计算逐元素最大值 \texttt{D[i] = (A[i] <= B[i]) ? B[i] : A[i];}。将两个循环融合为单个循环后，同时收获三重红利：其一，循环控制开销直接减半；其二，\texttt{A[i] <= B[i]} 成为同一循环体内的公共子表达式，方便进一步融合为一次分支同时赋值 \texttt{C[i]} 与 \texttt{D[i]}；其三，也是现代体系结构上极其重要的一点——数组 \texttt{A} 和 \texttt{B} 只需从主存流经缓存一遍，大幅提升了空间与时间缓存局部性。与循环展开相比，跨循环的依赖与指针别名分析对编译器困难得多，因此循环融合往往更需要工程师主动识别实施。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_32_loop_fusion.jpg}
+\caption{循环融合（Jamming）：合并两轮同范围最值计算循环以减半控制税并提升缓存复用\vtag}
+\label{fig:loop_fusion}
+\end{figure}
+\srcnote{01:11:00--01:11:15}
+
+\subsection{消除无效迭代（Eliminating Wasted Iterations）}
+
+\textbf{消除无效迭代（Eliminating wasted iterations）}通过精确收紧循环边界，使那些进入循环体后什么有效工作也不做（直接跳过）的“空转”迭代根本不被调度。
+
+以 $n \times n$ 方阵的原地转置（in-place matrix transpose）为例：如果直接沿用双重完整遍历 \texttt{for (i = 0; i < n; ++i) for (j = 0; j < n; ++j)}，并在内层用 \texttt{if (i > j)} 保护交换操作以防每个元素被交换两次又换回原位，那么整个 $n^2$ 次迭代中，对角线及其上方超过一半的迭代全都在白白执行循环控制与失败的 \texttt{if} 分支判断！
+
+只要将外层起点改为 \texttt{i = 1}、内层上界直接收紧为 \texttt{j < i}，程序只需精确执行下三角区域内的有效交换次数：
+\begin{equation}
+\label{eq:transpose_iters}
+N_{\mathrm{valid}} = \frac{n(n - 1)}{2} < n^{2}
+\end{equation}
+\begin{itemize}
+    \item 其中 $N_{\mathrm{valid}}$ 表示原地转置中真正需要执行元素交换的下三角迭代次数；
+    \item $n$ 表示方阵的阶数，$n^2$ 表示朴素全矩阵扫描的总迭代次数。
+\end{itemize}
+这一改动不仅把总迭代数砍去了一半以上，还彻底删除了内层循环里的条件分支 \texttt{if (i > j)}，同时消除了分支预测负担。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_33_eliminating_wasted_iter.jpg}
+\caption{消除无效迭代：方阵原地转置将内层循环上界收紧为 j < i 彻底去除过半空转\vtag}
+\end{figure}
+\srcnote{01:13:00--01:13:15}
+
+表~\ref{tab:loop_rules} 对循环家族的 5 条规则从削减对象、编译器自动化程度及主要风险进行了横向归纳。
+
+\begin{table}[H]
+\centering
+\caption{循环类 5 条 Bentley 规则的优化对象、编译器支持度与关键风险对照}
+\label{tab:loop_rules}
+\renewcommand{\arraystretch}{1.22}
+\begin{tabular}{@{} >{\bfseries}p{2.3cm} p{4.2cm} p{2.8cm} p{4.0cm} @{}}
+\toprule
+规则名称 & 削减的核心工作量 & 编译器自动化 & 主要注意事项与风险 \\
+\midrule
+循环不变外提 & 循环体内重复计算的常数或不变表达式 & 局部表达式强；跨单元外部调用弱 & 需避开大概率 0 次执行的冷循环 \\
+哨兵技术 & 循环体内反复执行的数组边界检查 & 极难自动生成（需改数据契约） & 必须保证尾部槽位合法且可写，防越界与数据破坏 \\
+循环展开 & 循环控制开销，并暴露更多局部优化机会 & 较强（推荐交由编译器或 pragma） & 过度展开膨胀代码尺寸，引发指令缓存（I-Cache）缺失 \\
+循环融合 & 重复的循环控制税及重复数组内存扫描 & 较弱（受限于指针别名与跨循环依赖） & 融合前必须确保不违反原有读写数据依赖关系 \\
+消除无效迭代 & 不执行有效工作的空转迭代及保护分支 & 中等偏弱 & 需严格验证边界索引收紧后的数学等价性 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+从 2 GHz 与 16 GB 内存推导出的 8 秒直线代码上限，奠定了“热循环即主战场”的工程共识。外提消除迭代内不变运算，哨兵以数据末尾的特殊契约免去每轮判界，循环展开与循环融合分别在单循环与多循环维度摊薄控制税并改善局部性，而消除无效迭代则从几何边界上剪除空转。每一条规则都需要工程师在“工作量减少”与“缓存容量、内存安全、可读性”之间做出理性权衡。
+
+% =====================================================================
+\section{函数优化：内联、尾递归消除与递归粗化}
+\label{sec:functions}
+% =====================================================================
+
+模块化与函数抽象是构建可维护大型软件的基石，但每一次函数调用在底层都伴随参数传递、保存返回地址、开辟与销毁栈帧（stack frame）以及跳转返回等额外开销，而且函数边界还常常阻断编译器跨过程进行常量传播与寄存器分配。本节介绍新 Bentley 规则的最后一类——针对函数调用的三条优化规则：内联、尾递归消除与粗化递归。
+
+\subsection{函数内联：消除调用边界并安全取代传统宏}
+
+\textbf{内联（Inlining）}是指在函数调用点直接用被调用函数的函数体替换掉原来的函数调用指令。这样做带来双重好处：第一，直接免除了传参、压栈、跳转与返回等函数调用开销；第二，将原本孤立的被调函数融入调用者的控制流图，使编译器能够跨越函数边界施展常量折叠、CSE、循环不变外提与寄存器分配等连锁优化。
+
+以计算数组平方和的函数 \texttt{sum\_of\_squares} 为例：如果内层循环每次迭代都调用一个仅有一行代码的辅助函数 \texttt{double square(double x) \{ return x * x; \}}，函数调用本身的开销甚至会超过一次浮点乘法！在早期手工优化中，程序员可能会直接把 \texttt{square(A[i])} 手动改写为 \texttt{A[i] * A[i]}（图~\ref{fig:inlining_manual}）；但在现代 C 语言中，更优雅的做法是保留清晰的辅助函数抽象，并为其加上 \texttt{inline}（或结合头文件作用域使用 \texttt{static inline}，乃至 GCC/Clang 扩展属性 \texttt{\_\_attribute\_\_((always\_inline))}）提示编译器自动完成内联展开（图~\ref{fig:inlining_kw}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_34_inlining_manual_and_kw.jpg}
+\caption{函数内联效果：将短小辅助函数 square 直接嵌入 sum\_of\_squares 循环消除调用开销\vtag}
+\label{fig:inlining_manual}
+\end{figure}
+\srcnote{01:14:30--01:14:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_35_inlining_keyword.jpg}
+\caption{通过 C 语言 inline 关键字兼顾源码模块化可读性与编译器自动内联优化\vtag}
+\label{fig:inlining_kw}
+\end{figure}
+\srcnote{01:15:30--01:15:45}
+
+\begin{knowledgebox}{内联函数为何远胜 C 预处理器宏？}
+传统 C 程序员常使用带参宏 \texttt{\#define SQUARE(x) ((x) * (x))} 规避函数调用开销，但宏本质上是盲目的文本替换，潜藏严重副作用陷阱——例如调用 \texttt{SQUARE(i++)} 或 \texttt{SQUARE(expensive\_fn())} 会导致参数被求值两次！相比之下，\texttt{inline} 函数遵循正规的按值传参语义与严格类型检查，实参在进入函数体前仅求值一次，既享受了零调用开销的高性能，又守住了代码安全性。当然，与循环展开类似，将过大的函数在多处盲目内联也会导致代码体积膨胀，反而增加指令缓存压力；常规情况下，现代编译器在开启优化后会自动权衡函数大小与调用频次来决定是否内联。
+\end{knowledgebox}
+
+\subsection{尾递归消除：将尾部递归调用转化为循环以复用栈帧}
+
+当一个函数在返回前的最后一步操作是直接调用自身（无需在递归返回后再做任何后续运算）时，这种调用称为\textbf{尾递归（Tail Recursion）}。\textbf{尾递归消除（Tail-recursion elimination）}正是将尾部自调用改写为普通循环（更新参数后直接跳回函数开头），从而彻底复用当前栈帧，避免不断开辟新栈帧的时间与栈空间开销。
+
+以经典的快速排序 \texttt{quicksort(int *A, int n)} 为例：划分（\texttt{partition}）返回枢轴下标 \texttt{r} 后，函数先递归排序左半区 \texttt{quicksort(A, r)}，随后在末尾直接递归排序右半区 \texttt{quicksort(A + r + 1, n - r - 1)}。后一次调用恰好处于函数尾部，返回后不再执行任何操作。因此，如图~\ref{fig:tail_rec} 所示，只需把外部的 \texttt{if (n > 1)} 改为 \texttt{while (n > 1)}，并在递归完左半区后直接就地更新指针与长度 \texttt{A += r + 1; n -= r + 1;}，即可让下一轮循环无缝接管右半区排序，直接削减了一半的函数调用开销。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_36_tail_recursion.jpg}
+\caption{尾递归消除：将 quicksort 末尾右子数组递归调用改写为 while 循环就地复用栈帧\vtag}
+\label{fig:tail_rec}
+\end{figure}
+\srcnote{01:18:30--01:18:45}
+
+讲者指出，现代 C 编译器（通常在开启 \texttt{-O1} 及以上优化时）已经非常成熟地支持自动尾递归消除，能够直接把尾部递归编译为跳转指令。不过，理解这一变换依然十分重要——它帮助工程师写出编译器易于识别的“纯尾递归”形式（避免在返回语句中夹杂额外算术），并在需要手动控制最大递归栈深（如优先递归较短子数组、循环处理较长子数组以将最坏栈深严格限制在 $O(\lg n)$）时游刃有余。
+
+\subsection{粗化递归：在基准规模阈值处切换轻量级算法}
+
+即便消除了尾递归，分治递归算法在递归树的底层依然会产生海量的微小规模调用：对于一棵二叉树形递归，超过一半的节点都集中在最底部的叶子层及其上一两层，而在长度仅为几个元素的小数组上反复执行 \texttt{partition} 与函数调用，其调度开销远大于排序本身的工作量。
+
+\textbf{粗化递归（Coarsening recursion）}的解法是抬高递归终止的基准情形（base case）规模——不再递归到 $n = 1$ 才停止，而是定义一个经验阈值（例如 \texttt{\#define THRESHOLD 64}），当子问题规模 $n \le 64$ 时立即停止分治，改用循环开销极低、缓存极其友好的轻量级基础算法直接求解。在快速排序中，对于长度不超过 64 的小数组，虽然插入排序（\texttt{insertion\_sort}）的渐近复杂度为 $\Theta(n^2)$，但它的常数因子极小且完全没有递归调用与划分开销，实测速度远快于继续递归快排。同理，在第 1 讲探讨的分治矩阵乘法中，粗化递归也是在子矩阵缩小到一定分块阈值后直接切换为紧密嵌套循环，以此大幅砍掉递归树底层的调用总数。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_37_coarsening_recursion.jpg}
+\caption{粗化递归（Coarsening Recursion）：quicksort 在子数组长度不大于阈值 64 时切换插入排序\vtag}
+\end{figure}
+\srcnote{01:20:15--01:20:30}
+
+清单~\ref{lst:quicksort_coarsened} 整合了尾递归消除与粗化递归两种函数优化，展示了工程级高性能快速排序的典型骨架。
+
+\begin{lstlisting}[language=C, caption={结合尾递归消除与阈值 64 粗化递归的快速排序实现}, label={lst:quicksort_coarsened}]
+#define THRESHOLD 64
+
+void quicksort(int *A, int n) {
+    while (n > THRESHOLD) {
+        int r = partition(A, n);
+        quicksort(A, r);
+        /* Tail-recursion eliminated into in-place loop update */
+        A += r + 1;
+        n -= r + 1;
+    }
+    /* Coarsened base case handled by low-overhead insertion sort */
+    insertion_sort(A, n);
+}
+\end{lstlisting}
+
+\begin{importantbox}{函数优化的双重尺度：内联/尾递归消除 vs. 粗化递归}
+函数内联与尾递归消除聚焦于\textbf{消除单次调用的机械开销}（栈帧与跳转），并常常可以借助现代编译器的自动优化能力实现；而粗化递归则上升到了\textbf{混合算法设计}的层次——利用高阶分治算法在大规模输入上的优良渐近复杂度，结合简单迭代算法在小规模基准问题上的极低常数因子，一举剪除递归树最庞大、开销占比最高的底层叶子群体。这种涉及切换算法的优化无法指望编译器自动发明，必须由性能工程师主动构思并实测调优阈值。
+\end{importantbox}
+
+\subsection{本章小结}
+
+函数优化的三条规则从不同层面化解了模块化抽象带来的调用成本：内联以类型安全的方式将短小高频函数融入调用点并打通跨过程优化；尾递归消除通过循环改写复用栈帧；粗化递归则通过设置规模阈值（如 \texttt{THRESHOLD 64}）在递归树底层无缝切换为低开销的插入排序等基础算法，成为分治类高性能代码不可或缺的收官优化。
+
+% =====================================================================
+\section{总结与延伸}
+\label{sec:conclusion}
+% =====================================================================
+
+在走完四大类共 21 条新 Bentley 规则之后，Leiserson 教授在课程尾声并没有继续堆砌技巧，而是退后一步，以五条凝练的\textbf{结语建议（Closing Advice）}把具体规则重新锚定回严谨的软件性能工程方法论之中。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_38_closing_advice.jpg}
+\caption{课程结语建议：抵制过早优化、以回归测试守住正确性、依托 Profiler 与编译器协同演进\vtag}
+\end{figure}
+\srcnote{01:23:45--01:24:00}
+
+\subsection{讲者核心工程告诫}
+
+\begin{enumerate}
+    \item \textbf{避免过早优化，先确保正确再谈加速}：优化往往会让代码结构变复杂、降低可读性并引入隐藏假设（如哨兵尾槽契约与浮点代数容差）。任何性能调优都必须建立在一份逻辑清晰、结果完全正确的基准实现之上。
+    \item \textbf{以回归测试严格捍卫正确性}：性能工程师最常犯的错误是“做了一个精妙的加速改动，跑起来快了三倍，结果却是错的”。Leiserson 教授强调了一套黄金工作流：每当发现一个 Bug，\textbf{务必在动手修复它之前先编写一条能稳定复现该 Bug 的回归测试用例}；随后在每一轮性能优化之后反复运行整套回归测试套件，确保任何加速手段都未悄悄破坏已有正确性。
+    \item \textbf{牢记工作量与运行时间的关系及权衡意识}：减少工作量并不保证绝对提速，但它是最可靠的启发式指南；几乎每一条 Bentley 规则都伴随空间、分支、缓存或可读性层面的权衡，不存在放之四海而皆准的银弹。
+    \item \textbf{用性能分析器（Profiler）定位真正热点}：把宝贵的工程精力倾注在极少数占据绝大部分运行时间的热点循环上；对于极少执行的冷代码（如初始化或罕见错误处理分支），\textbf{大胆让它保持干净、易读哪怕低效}（Leave that clean and inefficient）。在 6.172 的 Homework 2 中，学生就将亲手使用 Profiler 图形化定位程序耗时瓶颈。
+    \item \textbf{善用编译器自动化并学会审视编译器输出}：现代编译器已经能自动完成大量低层工作量优化（如常量折叠、局部 CSE、部分循环展开、常规内联与尾递归消除），但也远非万能（例如数据结构选型、稀疏表示、浮点代数化简与粗化递归仍需人工主导）。后续课程将深入讲解如何阅读编译器生成的汇编与中间表示，看清编译器究竟帮我们做了什么、又因为哪些顾虑而束手束脚。讲者最后也鼓励学习者在实战中留意那些出人意料的工作量优化案例并持续整理分享——性能工程的知识库正是在不断实测与案例沉淀中持续扩展的。
+\end{enumerate}
+
+\begin{importantbox}{正确性优先的工程铁律：回归测试驱动的优化闭环}
+没有正确性背书的“快速代码”毫无价值。标准的性能工程迭代闭环应为：\textbf{编写简洁正确的基准版本 $\rightarrow$ 建立覆盖边界条件的回归测试套件（每个新缺陷先补失败用例再修复） $\rightarrow$ 借助 Profiler 锁定耗时热点 $\rightarrow$ 针对热点按 Bentley 规则施加有据可依的优化 $\rightarrow$ 复跑回归测试验证正确性并实测对比墙钟耗时}。
+\end{importantbox}
+
+\subsection{综合提炼与课程脉络衔接}
+
+将本讲与第 1 讲（矩阵乘法优化演进）以及后续第 3 讲（深入体系结构与编译器行为）串联观察，可以清晰看到 MIT 6.172 整门课的递进设计逻辑：
+
+\begin{itemize}
+    \item \textbf{承接第 1 讲的感性认知}：第 1 讲通过将矩阵乘法从 Python 一步步优化到 C、循环重排、并行化与分块，让读者直观感受到上万倍加速的震撼；而第 2 讲的 21 条 Bentley 规则，则是将其中涉及的“消除冗余工作”“粗化递归分块”“善用编译器优化标志”等操作抽象为系统可复用的工具箱。
+    \item \textbf{构建“人工 vs. 编译器”的分工地图}：学习本讲最大的误区是将 21 条规则当作必须逐条手工套用的死板清单。真正成熟的工程师会区分两类规则——对\textbf{编译器拿手的规则}（常量折叠、简单 CSE、常规循环展开、短函数内联、尾递归消除），核心动作是写出无歧义、善用 \texttt{const} 与 \texttt{inline} 的清晰源码并信任优化器；对\textbf{编译器缺乏领域语义的规则}（位域打包、链表增广、高命中率软件缓存、帕斯卡预计算、CSR 稀疏布局、浮点代数化简、包围盒快路径、哨兵契约、循环融合与递归粗化），则由工程师结合业务数据特征与实测剖析亲自操刀。
+    \item \textbf{引出后续底层硬核主题}：本讲反复出现却尚未彻底展开的伏笔——为什么减少工作量有时反而变慢？为什么过度展开会伤及指令缓存？为什么循环融合能提升缓存命中？如何查看编译器汇编输出？——正是后续课程关于计算机微架构、缓存层次、向量化与编译器剖析的核心议题。带着这 21 条“工作量减法法则”的标尺进入底层硬件世界，才能真正做到既懂算法工作量、又通机器执行效率。
+\end{itemize}
+
+\begin{knowledgebox}{延伸实践建议}
+读者在阅读完本讲义后，可结合 MIT 6.172 Homework 2 的思路挑选一段自己日常编写的 C/C++ 计算密集型程序，按照“先测 Profiler 热点 $\rightarrow$ 核对 \texttt{-O2}/\texttt{-O3} 编译器汇编输出 $\rightarrow$ 针对性尝试 2 至 3 条数据结构或循环级 Bentley 规则 $\rightarrow$ 记录优化前后的指令数与真实墙钟耗时差异”的流程做一次完整微实验。亲眼看到“某些减少工作量的改写提速显著，而另一些在特定输入分布下反而减速”，是内化本讲全部权衡思想的最佳方式。
+\end{knowledgebox}
+
+\end{document}
