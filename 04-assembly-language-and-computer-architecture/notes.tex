@@ -1,0 +1,917 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：汇编语言与计算机体系结构}
+\newcommand{\notesubtitle}{Lecture 04: Assembly Language and Computer Architecture}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（讲者：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-09-10（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:21:43（4903 秒）}
+\newcommand{\videourl}{https://www.youtube.com/watch?v=WV6bUV_ZzvM}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：
+\ifdefempty{\videourl}{
+未填写
+}{
+\href{\videourl}{\nolinkurl{\videourl}}
+}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{编译流水线、反汇编与汇编学习定位}
+\label{sec:pipeline_disasm}
+% =====================================================================
+
+前两讲反复出现一个悬而未决的实操前提：“不要靠猜想判断编译器有没有帮你做好优化，直接去看编译器生成的汇编输出！”但在动手阅读 x86-64 汇编之前，工程师必须先看清一份 C 语言源码究竟如何一步步转化为处理器真正执行的二进制机器码，并建立务实的学习目标。MIT 6.172 第四讲由 Jonathan Ragan-Kelley 教授主讲，系统打通了\textbf{编译流水线、x86-64 指令集架构、SSE/AVX 向量硬件以及现代超标量处理器微架构}四块拼图。
+
+\subsection{C 程序从源码到可执行文件的四阶段编译流水线}
+
+日常开发中，敲下一条 \texttt{clang main.c collision.c -o screensaver} 似乎一步就生成了可执行程序，实际上驱动器内部依次串联了四个独立阶段（图~\ref{fig:comp_stages}）：
+
+\begin{enumerate}
+    \item \textbf{预处理（Preprocessing，\texttt{clang -E}）}：展开所有以 \texttt{\#} 开头的预处理指令（如 \texttt{\#define} 宏替换与 \texttt{\#include} 头文件文本拷贝），产出不含宏的纯 C 源码文件（\texttt{.i}）。课堂提问中讲者特别澄清：像循环展开提示这类 \texttt{\#pragma} 指令虽由预处理器解析，但并不在预处理阶段直接展开代码，而是转化为附加元数据注解传递到下游真正的编译优化阶段。
+    \item \textbf{编译（Compiling，\texttt{clang -S}）}：将预处理后的 C 源码翻译为面向目标处理器架构的人类可读\textbf{汇编语言（\texttt{.s}）}。汇编语言是机器码的符号化文本表示，与处理器最终看到的指令序列几乎一一对应。
+    \item \textbf{汇编（Assembling，\texttt{clang -c}）}：将文本汇编代码编码为二进制机器指令与符号表，生成可重定位的\textbf{目标文件（Object file，\texttt{.o}）}。
+    \item \textbf{链接（Linking，\texttt{ld}）}：将多个独立编译的目标文件（如 \texttt{collision.o} 与 \texttt{main.o}）连同系统库（如 \texttt{libc}、OpenGL 等）解析跨文件符号引用并合并，产出最终的可执行二进制镜像。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.68\textwidth]{figures/fig_01_compilation_stages.jpg}
+\caption{C 程序编译四阶段流水线（预处理、编译、汇编、链接）与 Clang 分步截断标志\vtag}
+\label{fig:comp_stages}
+\end{figure}
+\srcnote{00:03:45--00:04:00}
+
+\begin{knowledgebox}{课堂辨析：\texttt{\#pragma} 循环展开究竟发生在预处理还是编译阶段？}
+尽管 \texttt{\#pragma} 以井号开头、由预处理器率先识别，但它与 \texttt{\#define} 文本宏替换截然不同：预处理器并不直接复制展开循环代码，而是将 \texttt{\#pragma} 转换为附加元数据注解（metadata annotation）一路传递到下游真正的编译优化阶段，由代码生成与优化器决定如何执行循环展开。
+\end{knowledgebox}
+
+\subsection{反汇编工具 \texttt{objdump -S} 与源码交错对照}
+
+我们不仅能用 \texttt{clang -S} 从源码正向导出汇编，还能借助反汇编工具从已编译好的二进制文件逆向还原出汇编指令。在 Linux 环境下，最常用的工具是 \texttt{objdump}。如图~\ref{fig:objdump} 所示，对带有调试符号（编译时附加了 \texttt{-g} 标志）的可执行文件执行 \texttt{objdump -S fib}，终端会同时输出三层信息：最左侧是指令在代码段中的字节偏移地址，中间是十六进制原始机器码字节流，右侧是对应的 AT\&T 风格汇编指令，而穿插其间的分号注释行则精准还原了对应的原始 C 源码行，极大降低了对照阅读门槛。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_02_objdump_disassembly.jpg}
+\caption{使用 objdump -S 反汇编带调试符号的 fib 可执行文件并交错展示源码、机器码与汇编\vtag}
+\label{fig:objdump}
+\end{figure}
+\srcnote{00:06:00--00:06:15}
+
+\subsection{性能工程中为何必须读懂汇编以及务实的学习预期}
+
+在高级语言与现代优化编译器如此发达的今天，为什么性能工程师仍要下探到汇编层面？讲者归纳了四大不可替代的工程场景（图~\ref{fig:why_asm}）：
+\begin{itemize}
+    \item \textbf{核实编译器的真实作为}：亲眼验证编译器究竟完成了哪些优化（如循环展开、内联、向量化、条件传送），又在何处因指针别名或复杂控制流而停滞不前。
+    \item \textbf{定位底层与优化级别相关缺陷}：某些隐蔽 Bug（常源于未定义行为）只在 \texttt{-O3} 下才复现，对照不同优化级别的汇编输出是唯一可靠的真相来源；在极少数情况下甚至可用于排查编译器自身的代码生成缺陷。
+    \item \textbf{必要时精细掌控底层指令}：当核心热点内核需要极端控制寄存器分配或调用 C 语法未直接暴露的专用指令时，可借助内建函数（intrinsics）或内联汇编直接介入。
+    \item \textbf{逆向剖析闭源标杆库}：在没有源码的情况下（例如第 1 讲中作为矩阵乘法“光速基准”的闭源 Intel MKL 数学库），通过反汇编其最内层热循环即可洞悉顶尖专家如何排布向量指令与寄存器分块。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_03_why_assembly.jpg}
+\caption{现代软件性能工程中阅读与分析汇编语言的四大核心工程动因\vtag}
+\label{fig:why_asm}
+\end{figure}
+\srcnote{00:10:15--00:10:30}
+
+与此同时，Ragan-Kelley 教授特意为学习者卸下心理包袱：完整的 Intel x86-64 官方架构参考手册厚达约 5000 页，连整天编写编译器的专家也绝不会去死记硬背。课程对工程师的真正期望（图~\ref{fig:expectations}）是\textbf{掌握结构骨架、能够借助速查表读懂常见编译器生成的汇编模式、理解其背后的性能含义，并能按需使用编译器内建函数}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_04_student_expectations.jpg}
+\caption{MIT 6.172 对阅读 x86-64 汇编、理解性能模式及运用内建函数的务实学习预期\vtag}
+\label{fig:expectations}
+\end{figure}
+\srcnote{00:12:15--00:12:30}
+
+\begin{importantbox}{阅读汇编的正确姿势：重“读懂模式”而非“背诵手册”}
+不要试图背下 5000 页 Intel 手册中的冷门指令。在日常性能工程中，手边常备一套精简的寄存器、后缀与条件码参考表，配合 \texttt{clang -O3 -S} 与 \texttt{objdump -S}（结合 \texttt{-g}），能够快速定位热循环、判断内存访问与向量化是否生效，就已经发挥了汇编阅读 90\% 以上的实战价值。
+\end{importantbox}
+
+\subsection{本章小结}
+
+C 程序经由预处理、编译、汇编与链接四阶段转化为机器码，而 \texttt{clang -S} 与 \texttt{objdump -S} 为工程师打开了直视编译器产物与闭源标杆库的窗口。确立“借助参考表识别性能模式、拒绝死记硬背”的学习定位后，接下来的三章将系统拆解 x86-64 指令集架构的核心读图语法。
+
+% =====================================================================
+\section{x86-64 寄存器体系、别名布局与双语法对照}
+\label{sec:registers_syntax}
+% =====================================================================
+
+\textbf{指令集架构（Instruction Set Architecture, ISA）}定义了软件与硬件之间的精确契约，规定了处理器可执行代码的语法与语义。与 MIT 6.004 等本科架构课中精简规整的 RISC-V 相比，诞生于 20 世纪 70 年代并不断向后兼容演进的 x86-64 是一套庞大的复杂指令集（CISC），但其日常高频出现的核心要素其实高度集中。
+
+\subsection{ISA 五大要素与常用寄存器子集}
+
+一份典型的 x86-64 汇编片段主要由五类要素构成（图~\ref{fig:isa_anatomy}）：\textbf{指令（Instructions）}、\textbf{寄存器（Registers，AT\&T 语法下以 \texttt{\%} 开头）}、\textbf{标签（Labels，标识跳转目标地址）}、\textbf{内存引用（Memory references，如带括号的间接寻址）}以及\textbf{立即数常量（Immediates，以 \texttt{\$} 开头）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_05_isa_anatomy.jpg}
+\caption{x86-64 指令集架构核心要素（指令、寄存器、标签、间接访存与立即数）实例标注\vtag}
+\label{fig:isa_anatomy}
+\end{figure}
+\srcnote{00:15:45--00:16:00}
+
+尽管 x86-64 架构规范总共定义了数十类控制、调试、段与浮点寄存器，在性能工程日常代码中反复打交道的只需牢记四组核心寄存器（图~\ref{fig:common_regs}）：
+\begin{itemize}
+    \item \textbf{16 个 64 位通用寄存器（GPRs）}：存放整型数据、指针与中间计算结果；
+    \item \textbf{状态标志寄存器 \texttt{RFLAGS}}：记录最近一次算术逻辑指令产生的零、符号、进位与溢出标志；
+    \item \textbf{指令指针寄存器 \texttt{RIP}}：指向当前正在执行的指令内存地址；
+    \item \textbf{向量与浮点寄存器 \texttt{XMM0}--\texttt{XMM15}（128 位）及 \texttt{YMM0}--\texttt{YMM15}（256 位）}：承担现代标量浮点与 SIMD 向量运算。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_06_common_registers.jpg}
+\caption{x86-64 架构寄存器全表及性能工程高频接触的核心子集高亮示意\vtag}
+\label{fig:common_regs}
+\end{figure}
+\srcnote{00:17:30--00:17:45}
+
+\subsection{历史包袱造就的多层寄存器别名体系}
+
+阅读 x86-64 汇编时最令初学者困惑的现象之一，是同一个物理寄存器竟然同时拥有四五个不同的名字——这被称为\textbf{寄存器别名（Register Aliasing）}。由于 x86 家族始于 20 世纪 70 年代的 16 位架构（基准名如 \texttt{AX}），后来在 32 位时代向前加 \texttt{E} 扩展为 \texttt{EAX}（Extended），再到 64 位时代改为加 \texttt{R} 扩展为 \texttt{RAX}，为了保持长达半个世纪的二进制向后兼容性并支持细粒度子字访问，每个通用寄存器都保留了覆盖不同低位宽度的多层别名（图~\ref{fig:reg_alias} 与图~\ref{fig:gpr_table}）：
+\begin{itemize}
+    \item \texttt{\%rax}：完整 64 位（8 字节）；
+    \item \texttt{\%eax}：低 32 位（4 字节）；
+    \item \texttt{\%ax}：低 16 位（2 字节）；
+    \item \texttt{\%al} 与 \texttt{\%ah}：低 16 位内部的最低 8 位（Byte 0）与次低 8 位（Byte 1）；出于历史原因，仅前 4 个寄存器（\texttt{RAX}、\texttt{RBX}、\texttt{RCX}、\texttt{RDX}）允许单独命名第 2 字节（\texttt{\%ah}--\texttt{\%dh}），其余 12 个寄存器只能访问最低 1 字节。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_07_register_aliasing.jpg}
+\caption{通用寄存器 RAX 按 64/32/16/8 位嵌套重叠的多层别名字节布局图\vtag}
+\label{fig:reg_alias}
+\end{figure}
+\srcnote{00:19:30--00:19:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_08_gpr_full_table.jpg}
+\caption{x86-64 全部 16 个通用寄存器的 64 位、32 位、16 位与 8 位别名完整速查表\vtag}
+\label{fig:gpr_table}
+\end{figure}
+\srcnote{00:20:15--00:20:30}
+
+\subsection{指令格式与 AT\&T 对照 Intel 双语法辨析}
+
+每条 x86-64 汇编指令遵循统一的文本结构：\texttt{<opcode> <operand\_list>}。操作码（opcode）由简短助记符及可选的数据宽度或条件后缀组成，后接以逗号分隔的 0、1、2（或在 AVX 等新扩展中多达 3）个操作数。在传统二操作数指令（例如 \texttt{addl \%edi, \%ecx}，图~\ref{fig:inst_fmt}）中，目标操作数同时兼作其中一个源操作数，运算结果直接覆盖写回该寄存器。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_09_instruction_format.jpg}
+\caption{x86-64 汇编指令标准格式拆解：操作码助记符、操作数列表与目标操作数\vtag}
+\label{fig:inst_fmt}
+\end{figure}
+\srcnote{00:22:00--00:22:15}
+
+在查阅资料与阅读工具输出时，务必时刻警惕 x86 生态并存的两种标准汇编语法——\textbf{AT\&T 语法}（\texttt{clang}、\texttt{objdump}、\texttt{perf} 与 6.172 全套讲义默认使用）与 \textbf{Intel 语法}（Intel 官方架构文档默认使用）。二者最致命的差异在于\textbf{二元操作数的读写方向完全相反}：
+\begin{equation}
+\label{eq:att_intel_order}
+\text{AT\&T: }\ \mathrm{op}\ A,\ B \;\Longleftrightarrow\; B \leftarrow B\ \mathrm{op}\ A, \qquad
+\text{Intel: }\ \mathrm{op}\ A,\ B \;\Longleftrightarrow\; A \leftarrow A\ \mathrm{op}\ B
+\end{equation}
+\begin{itemize}
+    \item 其中 $\mathrm{op}$ 表示二元操作码（如加法、减法、数据传送等），$A, B$ 表示指令中按从左到右书写的两个操作数；
+    \item 在 AT\&T 语法中，\textbf{目标操作数在最右侧}（例如 \texttt{subq \%rax, \%rbx} 计算的是 $\mathrm{rbx} \leftarrow \mathrm{rbx} - \mathrm{rax}$）；而在 Intel 语法中，\textbf{目标操作数在最左侧}。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_10_att_vs_intel.jpg}
+\caption{AT\&T 语法与 Intel 语法在操作数顺序、寄存器前缀及内存括号写法上的核心差异\vtag}
+\end{figure}
+\srcnote{00:23:15--00:23:30}
+
+\begin{warningbox}{快速防错诀窍：一眼分辨 AT\&T 与 Intel 语法}
+遇到减法或数据传送指令时，一旦看反操作数顺序，整段逻辑就会完全颠倒。最简单的辨别方法是看代码里有没有“满屏的特殊前缀符号（sigils）”：只要寄存器前带 \texttt{\%}、立即数前带 \texttt{\$} 且操作码尾带 \texttt{b/w/l/q} 后缀，就一定是 \textbf{AT\&T 语法（目标在右）}；若干净无前缀且用方括号 \texttt{[...]} 表示访存，则是 \textbf{Intel 语法（目标在左）}。
+\end{warningbox}
+
+\subsection{本章小结}
+
+x86-64 寄存器体系的复杂性主要源于 16 位向 64 位演进留下的多层别名机制，日常只需聚焦 16 个通用寄存器、\texttt{RFLAGS}、\texttt{RIP} 与向量寄存器。牢记 AT\&T 语法“带 \texttt{\%}/\texttt{\$} 前缀且目标操作数居右”的铁律，即可避免阅读 \texttt{clang}/\texttt{objdump} 输出与对照 Intel 手册时发生方向错乱。
+
+% =====================================================================
+\section{操作码家族、数据后缀、RFLAGS 与条件码}
+\label{sec:opcodes_rflags}
+% =====================================================================
+
+看清寄存器与操作数顺序后，本节进一步拆解指令本身承载的两类核心语义：一是操作码的功能分类与宽度后缀（含一个极易忽略的 32 位隐式零扩展硬件规则），二是算术指令如何经由 \texttt{RFLAGS} 状态标志位驱动条件跳转与条件传送。
+
+\subsection{三大操作码家族与 CISC 内存操作数特性}
+
+x86-64 纷繁的操作码可清晰归为三大功能家族（图~\ref{fig:common_opcodes}）：
+\begin{itemize}
+    \item \textbf{数据传送（Data movement）}：包括常规传送 \texttt{mov}、无分支条件传送 \texttt{cmov}、零/符号扩展传送 \texttt{movz}/\texttt{movs} 以及压栈出栈 \texttt{push}/\texttt{pop}。
+    \item \textbf{算术与逻辑（Arithmetic and logic）}：包括整型加减乘除、移位、有效地址计算 \texttt{lea}、按位逻辑运算（\texttt{and}/\texttt{or}/\texttt{xor}/\texttt{not}）以及只更新标志位而不写回目标的测试指令（\texttt{test}、\texttt{cmp}）。
+    \item \textbf{控制转移（Control transfer）}：包括无条件跳转 \texttt{jmp}、条件跳转 \texttt{j<condition>} 以及子程序调用与返回 \texttt{call}/\texttt{ret}。
+\end{itemize}
+
+讲者在回答课堂提问时对比了 RISC-V 与 x86-64 的重要设计差异：RISC-V 属于严格的加载-存储（Load/Store）架构，算术指令只能操作寄存器；而 x86-64 作为 CISC 架构，允许\texttt{add}、\texttt{sub}、\texttt{cmp} 等大多数算术逻辑指令直接携带\textbf{至多一个内存操作数}，省去了显式拆分为独立加载与算术指令的编码步骤。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_11_common_opcodes.jpg}
+\caption{x86-64 三大类常见操作码家族速查表及 AT\&T 减法方向特别标注\vtag}
+\label{fig:common_opcodes}
+\end{figure}
+\srcnote{00:26:00--00:26:15}
+
+\begin{knowledgebox}{架构对比：x86-64（CISC）与 RISC-V（Load/Store）的操作数哲学}
+在 MIT 6.004 等课程使用的 RISC-V 精简指令集中，算术逻辑指令严格只能操作寄存器，必须先用独立的加载指令把内存读入寄存器；而 x86-64 允许绝大多数算术逻辑指令直接携带一个内存操作数（既可直接读内存参与加法，也可直接把结果写回内存），虽使单条指令语义变复杂，却显著提高了代码密度（并在芯片内部再被拆分为类 RISC 微操作执行）。
+\end{knowledgebox}
+
+\subsection{数据宽度后缀与 32 位隐式零扩展陷阱}
+
+在 AT\&T 语法中，数据传送与算术指令末尾通常附加一个单字母后缀（如 \texttt{movq -16(\%rbp), \%rax} 中的 \texttt{q}，图~\ref{fig:op_suffix}），用于声明操作数据的字节宽度（表~\ref{tab:x86_datatypes} 与图~\ref{fig:data_types}）。这里同样残留着 1970 年代 16 位架构的命名印记：2 字节（16 位）被称为\textbf{字（word，后缀 \texttt{w}）}，于是 4 字节（32 位）顺理成章被称为\textbf{双字（double word，后缀 \texttt{l} 或 \texttt{d}）}，而现代 64 位整数与 64 位指针（8 字节）则被称为\textbf{四字（quad word，后缀 \texttt{q}）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_12_opcode_suffixes.jpg}
+\caption{AT\&T 操作码数据宽度后缀规则与 movq 64 位整数读取示例\vtag}
+\label{fig:op_suffix}
+\end{figure}
+\srcnote{00:28:15--00:28:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_13_x86_data_types.jpg}
+\caption{C 语言基础数据类型与 x86-64 字节尺寸及汇编操作码后缀完整映射表\vtag}
+\label{fig:data_types}
+\end{figure}
+\srcnote{00:29:45--00:30:00}
+
+\begin{table}[H]
+\centering
+\caption{C 数据类型与 x86-64 字节宽度及 AT\&T 操作码后缀速查}
+\label{tab:x86_datatypes}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular}{@{} p{3.2cm} c c p{4.8cm} @{}}
+\toprule
+C 类型声明 & 字节数 & 汇编后缀 & x86-64 术语含义 \\
+\midrule
+\texttt{char} & 1 & \texttt{b} & Byte（字节） \\
+\texttt{short} & 2 & \texttt{w} & Word（16 位字，1970 年代沿革） \\
+\texttt{int} / \texttt{unsigned int} & 4 & \texttt{l} 或 \texttt{d} & Double word（32 位双字/长字） \\
+\texttt{long} / 指针（\texttt{char *}） & 8 & \texttt{q} & Quad word（64 位四字） \\
+\texttt{float} & 4 & \texttt{s} & Single precision（单精度浮点） \\
+\texttt{double} & 8 & \texttt{d} & Double precision（双精度浮点） \\
+\texttt{long double} & 16（有效 10） & \texttt{t} & Extended precision（x87 扩展精度） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+当需要把窄整数扩展存入宽寄存器时，x86-64 提供带双后缀的扩展传送指令：\texttt{movz} 执行\textbf{零扩展}（高位补 0，面向无符号数），如 \texttt{movzbl \%al, \%edx} 将 8 位字节零扩展至 32 位；\texttt{movs} 执行\textbf{符号扩展}（复制最高符号位填满高位，面向补码有符号数），如 \texttt{movslq \%eax, \%rdx} 将 32 位整数符号扩展至 64 位（图~\ref{fig:ext_suffix}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_14_extension_suffixes.jpg}
+\caption{零扩展 movzbl 与符号扩展 movslq 双后缀语法及 32 位运算隐式清零高 32 位警示\vtag}
+\label{fig:ext_suffix}
+\end{figure}
+\srcnote{00:31:45--00:32:00}
+
+\begin{warningbox}{极易忽略的硬件规则：32 位写入隐式零扩展至 64 位}
+在 x86-64 处理器中，\textbf{凡是对 32 位子寄存器（如 \texttt{\%eax}、\texttt{\%edx}）产生写入结果的指令，硬件都会自动将对应 64 位寄存器（\texttt{\%rax}、\texttt{\%rdx}）的高 32 位清零（隐式零扩展）}！与之形成鲜明对比的是，8 位与 16 位写入指令（如写入 \texttt{\%al} 或 \texttt{\%ax}）\textbf{不会}修改高位字节。这就是为什么编译器常用 \texttt{xorl \%eax, \%eax}（编码更短！）就能把整个 64 位 \texttt{\%rax} 彻底清零的原因。
+\end{warningbox}
+
+\subsection{RFLAGS 状态标志位与条件码的减法本质}
+
+在 x86-64 汇编中，条件跳转（如 \texttt{jne .LBB7\_1}）并不像高级语言那样在指令内部直接写出两个待比较的变量，而是隐式读取前序算术或比较指令留在 \textbf{\texttt{RFLAGS} 状态寄存器}里的标志位（图~\ref{fig:rflags}）。几乎所有整数 ALU 指令在更新目标寄存器的同时都会顺带刷新 \texttt{RFLAGS}，其中最关键的四枚标志位是：
+\begin{itemize}
+    \item \textbf{\texttt{CF}（Carry Flag，位 0）}：最近一次 ALU 运算在最高位产生了无符号进位或借位；
+    \item \textbf{\texttt{ZF}（Zero Flag，位 6）}：最近一次 ALU 运算结果恰好为 0；
+    \item \textbf{\texttt{SF}（Sign Flag，位 7）}：最近一次 ALU 运算结果的最高符号位为 1（补码为负）；
+    \item \textbf{\texttt{OF}（Overflow Flag，位 11）}：最近一次 ALU 运算发生了有符号算术溢出。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_15_rflags_register.jpg}
+\caption{RFLAGS 状态寄存器位布局（CF/ZF/SF/OF 高亮）与算术指令隐式置位说明\vtag}
+\label{fig:rflags}
+\end{figure}
+\srcnote{00:34:15--00:34:30}
+
+条件跳转（\texttt{j<cc>}）与条件传送（\texttt{cmov<cc>}）后缀中的条件码（如 \texttt{a}/\texttt{ae} 表示无符号高于/高于等于，\texttt{ge} 表示有符号大于等于 \texttt{SF = OF}，\texttt{e}/\texttt{ne} 表示相等/不等），本质上都是对这四枚标志位的布尔谓词检查（图~\ref{fig:cond_codes}）。讲者在课堂上提出了一个一针见血的思考题：为什么判断“相等（\texttt{e}）”与“不等（\texttt{ne}）”检测的是零标志位 \texttt{ZF}？答案在于硬件底层实现比较指令 \texttt{cmp} 的统一机制——\textbf{硬件通过执行整数减法并丢弃差值、仅保留 \texttt{RFLAGS} 标志位来比较两个整数}：
+\begin{equation}
+\label{eq:sub_compare}
+\mathrm{cmp}\ A,\ B \;\Longrightarrow\; \text{计算 } (B - A)\text{ 并置位 }\mathrm{RFLAGS}, \qquad (A = B) \iff (\mathrm{ZF} = 1)
+\end{equation}
+\begin{itemize}
+    \item 其中 $A, B$ 表示待比较的两个整数操作数（AT\&T 语法下计算 $B - A$）；
+    \item $\mathrm{ZF}$ 表示 \texttt{RFLAGS} 中的零标志位，当且仅当两数之差为零时 $\mathrm{ZF} = 1$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_16_condition_codes.jpg}
+\caption{条件跳转与条件传送八大条件码速查表及硬件减法比较原理问答\vtag}
+\label{fig:cond_codes}
+\end{figure}
+\srcnote{00:36:45--00:37:00}
+
+\subsection{本章小结}
+
+操作码的三大分类与宽度后缀构成了读懂单条指令的主干，而“32 位写入自动清零高 32 位”是理解编译器精简编码的关键微架构约定。通过 \texttt{RFLAGS} 的 \texttt{CF}/\texttt{ZF}/\texttt{SF}/\texttt{OF} 四枚标志位与硬件减法比较机制，原本看似割裂的算术指令与条件跳转被严密地衔接起来。
+
+% =====================================================================
+\section{寻址模式、跳转指令与编译器汇编惯用法}
+\label{sec:addressing_idioms}
+% =====================================================================
+
+x86-64 汇编之所以在数组遍历与结构体访问中显得高度紧凑，很大程度上归功于其丰富而强大的\textbf{寻址模式（Addressing Modes）}；与此同时，现代编译器在生成高效机器码时会频繁采用若干乍看违背直觉的\textbf{汇编惯用法（Idioms）}。掌握这两块内容，读懂真实反汇编代码的最后一道语义障碍便迎刃而解。
+
+\subsection{直接寻址、间接寻址与基址-变址-比例-位移寻址}
+
+x86-64 首先支持三种\textbf{直接寻址模式}（图~\ref{fig:direct_addr}）：立即数寻址（如 \texttt{movq \$172, \%rdi} 直接装入常量 172）、寄存器直接寻址（如 \texttt{movq \%rcx, \%rdi}）以及直接内存地址寻址（如 \texttt{movq 0x172, \%rdi} 从常量地址 \texttt{0x172} 读入 64 位值）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_17_direct_addressing.jpg}
+\caption{x86-64 三种直接寻址模式（立即数、寄存器直接与常量直接内存地址）示例\vtag}
+\label{fig:direct_addr}
+\end{figure}
+\srcnote{00:38:15--00:38:30}
+
+更常用的是通过寄存器动态计算内存地址的\textbf{间接寻址模式}（图~\ref{fig:indirect_addr}）：包括寄存器间接寻址 \texttt{(\%rax)}（将 \texttt{\%rax} 中的值作为指针解引用）、寄存器变址偏移寻址 \texttt{172(\%rax)}（在基址上加常数偏移 172，常用于访问结构体字段或栈帧局部变量），以及 \texttt{RIP} 相对寻址 \texttt{172(\%rip)}（相对当前指令指针偏移定位全局静态数据，支持位置无关代码 PIC）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_18_indirect_addressing.jpg}
+\caption{x86-64 三种间接寻址模式（寄存器间接、常数偏移变址与 RIP 相对寻址）示例\vtag}
+\label{fig:indirect_addr}
+\end{figure}
+\srcnote{00:39:30--00:39:45}
+
+而上述所有间接访存模式，其实都是 x86-64 最通用、堪称“巨无霸”的\textbf{基址-变址-比例-位移（Base-Indexed-Scale-Displacement）}寻址模式的特例（图~\ref{fig:bisd}）。例如指令 \texttt{movq 172(\%rdi, \%rdx, 8), \%rax} 所访问的有效内存地址严格由下式给出：
+\begin{equation}
+\label{eq:bisd_addr}
+\mathrm{Addr} = \mathrm{Base} + \mathrm{Index} \times \mathrm{Scale} + \mathrm{Displacement}, \qquad \mathrm{Scale} \in \{1, 2, 4, 8\}
+\end{equation}
+\begin{itemize}
+    \item 其中 $\mathrm{Base}$ 与 $\mathrm{Index}$ 分别表示两个通用寄存器中存放的基地址与数组下标；
+    \item $\mathrm{Scale} \in \{1, 2, 4, 8\}$ 表示与基本数据类型字节宽对齐的比例因子（缺省为 1）；
+    \item $\mathrm{Displacement}$ 表示 8/16/32 位常数位移（缺省为 0；$\mathrm{Index}$ 缺省亦为 0）。
+\end{itemize}
+
+之所以把这么复杂的地址算术直接塞进单条指令，核心目的是\textbf{为数组与多维数组遍历减负}：原本需要两条加法加一条乘法（或移位）共三条独立算术指令才能算出的数组元素地址，如今被直接压缩并卸载到 CPU 专用的地址生成单元（AGU）流水线中并行完成，既压缩了代码体积又节省了通用 ALU 发射资源。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_19_base_index_scale_disp.jpg}
+\caption{基址-变址-比例-位移通用寻址语法拆解、地址计算公式与缺省值规则\vtag}
+\label{fig:bisd}
+\end{figure}
+\srcnote{00:42:00--00:42:15}
+
+在控制流跳转方面（图~\ref{fig:jumps}），常规 \texttt{jmp} 与条件跳转 \texttt{j<cc>} 接受代码标签（符号名、绝对地址或相对偏移）作为目标；而在实现 \texttt{switch} 跳转表或函数指针调用时，还会见到带星号的\textbf{间接跳转}（如 \texttt{jmp *\%eax}），直接跳转到寄存器内动态存放的目标指令地址。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_20_jump_instructions.jpg}
+\caption{直接标签跳转（相对地址与符号）及寄存器间接跳转 jmp *\%eax 示例\vtag}
+\label{fig:jumps}
+\end{figure}
+\srcnote{00:43:15--00:43:30}
+
+\subsection{编译器高频三大汇编惯用法与真实反汇编读解}
+
+真正打开 \texttt{clang -O3} 生成的汇编文件时，经常会撞见三条让新手一头雾水的编译器高频惯用法：
+
+\begin{enumerate}
+    \item \textbf{用自身异或清零寄存器（图~\ref{fig:idiom_xor}）}：编译器几乎从不用 \texttt{movq \$0, \%rax} 将寄存器置零，而是统一发射：
+    \begin{equation}
+    \label{eq:xor_zero}
+    \mathrm{xor}\ \%r,\ \%r \;\Longrightarrow\; \%r \leftarrow 0
+    \end{equation}
+    \begin{itemize}
+        \item 其中 $\%r$ 表示任意待清零的通用寄存器；任意比特串与自身按位异或恒等于全 0。
+    \end{itemize}
+    除了指令机器码编码比携带 64 位零立即数更短之外，第 7 章还将看到 Haswell 前端硬件专门识别该清零惯用法，甚至无需占用后端 ALU 就能在译码阶段零延迟完成清零并打破旧值数据依赖！
+
+    \item \textbf{用 \texttt{test} 自与检测零值（图~\ref{fig:idiom_test}）}：指令 \texttt{test A, B} 执行按位与但丢弃结果，仅刷新 \texttt{RFLAGS}。因此紧跟在条件跳转或条件传送之前的自身测试等价于高效判零：
+    \begin{equation}
+    \label{eq:test_zero}
+    \mathrm{test}\ \%r,\ \%r \;\Longrightarrow\; (\mathrm{ZF} = 1) \iff (\%r = 0)
+    \end{equation}
+    \begin{itemize}
+        \item 其中 $\%r$ 表示待测寄存器；$(\%r \ \& \ \%r) = \%r$，当且仅当 $\%r = 0$ 时零标志位 $\mathrm{ZF}$ 被置为 1。
+    \end{itemize}
+
+    \item \textbf{多字节 \texttt{nop} / \texttt{data16 nopw} 空操作对齐填充（图~\ref{fig:idiom_nop}）}：在循环入口或函数开头，常会看到一串匪夷所思的 \texttt{data16 data16 nopw \%cs:0x0(\%rax,\%rax,1)}。它在程序语义上\textbf{什么都不做}，唯一目的就是作为长度精准可控的“空白填充垫片”，把紧随其后的热循环或函数起始地址推齐到缓存行或取指窗口边界（如 16/32 字节对齐），以最大化指令预取与译码吞吐。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_21_idiom_xor_zero.jpg}
+\caption{编译器惯用法一：利用 xor \%rax, \%rax 替代立即数传送高效清零寄存器\vtag}
+\label{fig:idiom_xor}
+\end{figure}
+\srcnote{00:45:30--00:45:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_22_idiom_test_zero.jpg}
+\caption{编译器惯用法二：以 test \%rcx, \%rcx 更新零标志位配合 je/cmove 判零\vtag}
+\label{fig:idiom_test}
+\end{figure}
+\srcnote{00:46:30--00:46:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_23_idiom_nop_align.jpg}
+\caption{编译器惯用法三：插入多字节 data16 nopw 空操作将热指令对齐至缓存行边界\vtag}
+\label{fig:idiom_nop}
+\end{figure}
+\srcnote{00:48:30--00:48:45}
+
+将前四章的全部知识合拢，清单~\ref{lst:fib_disasm} 重现了图~\ref{fig:objdump} 中斐波那契递归函数 \texttt{fib} 的真实 AT\&T 反汇编核心片段，读者可借此检验对寄存器、条件码、\texttt{leaq} 地址算术与函数调用的综合识读能力。
+
+\begin{lstlisting}[caption={objdump -S fib 输出的 x86-64 AT\&T 反汇编核心片段（含 C 源码注释）}, label={lst:fib_disasm}]
+_fib:
+; int64_t fib(int64_t n) {
+    pushq  %rbp
+    movq   %rsp, %rbp
+    pushq  %r14
+    pushq  %rbx
+    movq   %rdi, %rbx          # save argument n into %rbx
+; if (n < 2) return n;
+    cmpq   $2, %rbx            # compute %rbx - 2, update RFLAGS
+    jge    _fib+0x15           # jump if n >= 2 (SF == OF)
+    movq   %rbx, %rax          # return value = n
+    jmp    _fib+0x30
+; return (fib(n-1) + fib(n-2));
+    leaq   -1(%rbx), %rdi      # arg1 = n - 1 via address unit
+    callq  _fib                # %rax = fib(n - 1)
+    movq   %rax, %r14          # save fib(n - 1) in %r14
+    addq   $-2, %rbx           # n = n - 2
+    movq   %rbx, %rdi          # arg1 = n - 2
+    callq  _fib                # %rax = fib(n - 2)
+    addq   %r14, %rax          # %rax = fib(n - 1) + fib(n - 2)
+    popq   %rbx
+    popq   %r14
+    popq   %rbp
+    retq
+\end{lstlisting}
+
+\begin{knowledgebox}{巧用 \texttt{leaq} 做算术：清单~\ref{lst:fib_disasm} 中的彩蛋}
+留意清单~\ref{lst:fib_disasm} 中的 \texttt{leaq -1(\%rbx), \%rdi}：\texttt{lea}（Load Effective Address）原意是计算某间接寻址表达式的有效内存地址，但并不真正访问内存。编译器经常借它把“寄存器加常数偏移并写入另一个不同目标寄存器”两步操作合成一条单周期指令，完美绕开了常规 \texttt{subq} 会破坏源寄存器 \texttt{\%rbx} 的限制！
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+基址-变址-比例-位移寻址把数组下标的乘加运算直接吸收进地址生成流水线，而 \texttt{xor} 清零、\texttt{test} 判零与多字节 \texttt{nop} 对齐则是编译器为了缩短编码、打破依赖与迎合硬件取指对齐而留下的经典印记。至此，阅读标量整数 x86-64 汇编的工具箱已全部配齐。
+
+% =====================================================================
+\section{标量浮点与 SIMD 向量硬件（SSE 与 AVX 演进）}
+\label{sec:fp_simd}
+% =====================================================================
+
+从本章起，视野从标量整数跨越到\textbf{浮点数与数据级并行（SIMD 向量硬件）}。现代无论是手机芯片、个人笔记本还是课程基准测试所用的 AWS Intel Haswell 处理器，其绝大部分峰值算力都并非来自标量单元，而是藏在宽向量寄存器与多通道并行算术阵列之中。
+
+\subsection{标量浮点指令集：SSE 取代过时 x87 栈架构}
+
+x86-64 历史上并存两套标量浮点指令集：一是 20 世纪 80 年代遗留下来的 \textbf{x87}，它基于一套怪异的辅助栈机架构，难以编译优化，如今仅保留用于向后兼容与极少数扩展精度（\texttt{long double}）场景；二是现代编译器普遍首选的 \textbf{SSE / AVX} 指令集（图~\ref{fig:sse_scalar}）。SSE 的操作码命名与常规整数指令非常相似（如 \texttt{movsd}、\texttt{mulsd}、\texttt{addsd}），且直接采用规整的 16 个 \texttt{XMM} 寄存器，极其便于现代编译器进行寄存器分配与指令调度。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_24_sse_scalar_fp.jpg}
+\caption{标量浮点计算首选 SSE 指令与 XMM 寄存器而非过时 x87 栈架构的对比与示例\vtag}
+\label{fig:sse_scalar}
+\end{figure}
+\srcnote{00:51:45--00:52:00}
+
+SSE 浮点指令通过\textbf{双字母后缀}紧凑编码数据的“形态”与“精度”（图~\ref{fig:sse_suffix}）：
+\begin{itemize}
+    \item \textbf{首字母}区分标量与向量：\texttt{s} 表示标量（scalar，仅计算单个数），\texttt{p} 表示打包向量（packed，同时计算多个数）；
+    \item \textbf{次字母}区分浮点精度：\texttt{s} 表示单精度（single，32 位 \texttt{float}），\texttt{d} 表示双精度（double，64 位 \texttt{double}）。
+\end{itemize}
+因此，\texttt{ss}/\texttt{sd} 分别对应标量单/双精度浮点，\texttt{ps}/\texttt{pd} 则对应向量单/双精度浮点。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_25_sse_suffixes.jpg}
+\caption{SSE 浮点操作码双字母后缀速查表（s/p 区分标量向量，s/d 区分单双精度）\vtag}
+\label{fig:sse_suffix}
+\end{figure}
+\srcnote{00:52:15--00:52:30}
+
+\subsection{SIMD 向量处理单元：锁步多通道并行执行}
+
+\textbf{单指令多数据（Single-Instruction, Multiple-Data, SIMD）}向量硬件的本质是“一套控制逻辑驱动多条并行算术通道”（图~\ref{fig:simd_unit}）。设向量寄存器物理位宽为 $W_{\mathrm{vec}}$ 比特、单个标量元素位宽为 $b_{\mathrm{elem}}$ 比特，则单条向量指令一次锁步处理的逻辑通道数（vector width）为：
+\begin{equation}
+\label{eq:simd_width}
+k = \frac{W_{\mathrm{vec}}}{b_{\mathrm{elem}}}
+\end{equation}
+\begin{itemize}
+    \item 其中 $k$ 表示单条 SIMD 指令并行执行的向量通道数（vector lanes）；
+    \item $W_{\mathrm{vec}}$ 表示向量寄存器总宽度（SSE 为 128 比特，AVX/AVX2 为 256 比特，AVX-512 为 512 比特）；
+    \item $b_{\mathrm{elem}}$ 表示单个标量元素位宽（如双精度浮点为 64 比特、单精度浮点为 32 比特；以 256 位 AVX 处理双精度浮点为例，$k = 256 / 64 = 4$ 路并行）。
+\end{itemize}
+
+向量运算大多呈\textbf{逐元素（element-wise）}特征：第 $i$ 个通道只与另一向量寄存器的第 $i$ 个通道运算，且全部 $k$ 个通道共享同一组控制信号、同步执行完全相同的操作码。除此之外，现代 SIMD 架构还提供若干跨通道辅助指令，包括子元素插入/提取（insert/extract）、通道置换洗牌（permute/shuffle）以及面向非连续内存的离散聚合与散播（gather/scatter）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_26_simd_vector_unit.jpg}
+\caption{k 路宽 SIMD 向量处理单元结构：向量寄存器与多通道共享控制信号的锁步并行执行\vtag}
+\label{fig:simd_unit}
+\end{figure}
+\srcnote{00:54:00--00:54:15}
+
+\begin{knowledgebox}{内存对齐权衡：现代 Haswell 上的非对齐向量访存}
+早期 SIMD 架构严格要求向量访存地址必须是向量字节宽度的整数倍（否则直接触发硬件异常）。在 Intel Haswell 等现代 x86-64 处理器上，这一硬性限制已大幅放宽；不过 Leiserson 教授在课堂聊天中补充指出，即便硬件允许非对齐向量加载，跨越缓存行边界时仍可能带来轻微性能折损，因此在热循环基准测试中适当做数据填充与对齐依然值得验证。
+\end{knowledgebox}
+
+\subsection{SSE、AVX、AVX2 与 AVX-512 的历史演进与寄存器别名}
+
+与通用寄存器一样，x86-64 的向量扩展也经历了层层叠加的历史演进（表~\ref{tab:simd_evolution} 与图~\ref{fig:sse_vs_avx}）。除了将寄存器宽度从 128 比特翻倍至 256 比特（乃至 AVX-512 的 512 比特），\textbf{AVX 带来了一项极为实用的架构升级——三操作数非破坏性编码}：传统 SSE 如同整数指令只允许两个操作数（必须覆盖其中一个源寄存器），而 AVX 指令（如 \texttt{vaddpd \%ymm0, \%ymm1, \%ymm2}）支持两个独立源寄存器加一个独立目标寄存器，既避免了无谓的寄存器拷贝，还顺理成章引入了三操作数的\textbf{融合乘加（FMA）}指令！
+
+\begin{table}[H]
+\centering
+\caption{x86-64 主流 SIMD 向量指令集演进、位宽与操作数特性对照}
+\label{tab:simd_evolution}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{@{} >{\bfseries}p{1.8cm} c c p{3.0cm} p{5.2cm} @{}}
+\toprule
+指令集 & 寄存器 & 位宽 & 支持数据类型 & 关键架构特征与平台支持 \\
+\midrule
+SSE & \texttt{XMM} & 128 位 & 整数、单/双精度浮点 & 仅支持 2 操作数（破坏源操作数），x86-64 普遍基线 \\
+AVX & \texttt{YMM} & 256 位 & 仅单/双精度浮点 & 引入 3 操作数非破坏编码与 FMA，以 \texttt{v} 前缀标识 \\
+AVX2 & \texttt{YMM} & 256 位 & 补齐 256 位整数运算 & 课程基准机 Intel Haswell 完整支持 \\
+AVX-512 & \texttt{ZMM} & 512 位 & 整数、单/双精度浮点 & 新增向量 \texttt{popcount} 等高级指令；Haswell 不支持 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_27_sse_vs_avx.jpg}
+\caption{SSE（128 位二操作数）与 AVX/AVX2（256 位三操作数非破坏编码 vaddpd）对比\vtag}
+\label{fig:sse_vs_avx}
+\end{figure}
+\srcnote{00:57:45--00:58:00}
+
+在汇编命名识别上（图~\ref{fig:vec_opcodes}），牢记两个高频标记即可快速解码向量指令：\textbf{操作码开头的 \texttt{v} 前缀}专门标识 AVX/AVX2 向量指令（如 \texttt{vaddpd}、\texttt{vpaddq}）；而\textbf{\texttt{p} 标记}（在整数操作码中作前缀如 \texttt{paddq}，在浮点操作码中作后缀如 \texttt{addpd}）始终代表 packed 向量操作。最后，向量寄存器之间同样存在物理别名：\texttt{XMM0}--\texttt{XMM15} 并非独立于 \texttt{YMM} 的另一组寄存器，而是严格映射为 256 位 \texttt{YMM0}--\texttt{YMM15} 的\textbf{低 128 位}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_28_vector_opcodes.jpg}
+\caption{SSE 与 AVX 向量操作码命名规律：v 前缀标识 AVX 系列，p 标示打包向量运算\vtag}
+\label{fig:vec_opcodes}
+\end{figure}
+\srcnote{00:59:45--01:00:00}
+
+\begin{importantbox}{向量汇编速读要诀：前缀 \texttt{v}、标记 \texttt{p} 与 \texttt{XMM}/\texttt{YMM} 别名}
+在反汇编热循环中排查自动向量化是否生效时，只需盯紧三个信号：出现 \texttt{v} 前缀与 \texttt{\%ymm} 寄存器说明已启用 256 位 AVX/AVX2 三操作数非破坏指令（如 \texttt{vaddpd}、\texttt{vfmadd}）；出现 \texttt{p} 标记（\texttt{paddq} 或 \texttt{addpd}）说明在执行多通道打包并行而非标量运算；同时牢记 \texttt{XMM} 并非独立存储，而是物理复用 \texttt{YMM} 的低 128 位。
+\end{importantbox}
+
+\subsection{本章小结}
+
+SSE 与 AVX 将浮点与数据级并行融入规整的向量寄存器文件：通过 \texttt{s/p} 与 \texttt{s/d} 后缀区分标量/向量及精度，借助 $k$ 路锁步通道释放数倍算力，并在 AVX/AVX2 中以 256 位 \texttt{YMM}（与 128 位 \texttt{XMM} 别名重叠）及三操作数编码彻底告别破坏性覆盖，成为高性能计算内核的核心加速引擎。
+
+% =====================================================================
+\section{从经典五级流水线到 Haswell 真实微架构与三大冒险}
+\label{sec:pipeline_hazards}
+% =====================================================================
+
+读懂了指令集架构（软件看到的“契约”）之后，课程后半段正式掀开芯片外壳，剖析现代处理器微架构（硬件实现的“真相”）。这一部分的核心问题是：历经数十年摩尔定律带来的数百万倍晶体管增长，芯片架构师究竟是如何把教科书里简单的五级流水线演变成 Intel Haswell 这样庞大的高性能引擎的？
+
+\subsection{经典五级流水线与 Haswell 14--19 级深流水线}
+
+本科计算机组成课程中经典的五级流水线处理器（图~\ref{fig:five_stage}）将每条指令拆解为五个串联阶段：\textbf{取指（Instruction Fetch, IF）}、\textbf{译码与读寄存器（Instruction Decode, ID）}、\textbf{执行（Execute, EX）}、\textbf{访存（Memory Access, MA）}以及\textbf{写回（Write Back, WB）}。把单条指令切分成更细的阶段虽然略微拉长了单条指令的端到端延迟，却大幅缩短了每个时钟周期的组合逻辑路径，从而显著推高时钟频率；更重要的是，在任意一个时钟周期内，五个阶段同时服务于五条不同指令，首次实现了 5 路\textbf{指令级并行（ILP）}，成倍提升了处理器吞吐量。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_29_five_stage_pipeline.jpg}
+\caption{经典五级流水线处理器结构框图（IF、ID、EX、MA、WB 五阶段职责拆解）\vtag}
+\label{fig:five_stage}
+\end{figure}
+\srcnote{01:02:15--01:02:30}
+
+将目光转向真实世界——图~\ref{fig:haswell_arch} 展示了来自 Real World Tech 的 \textbf{Intel Haswell 真实微架构框图}。尽管整体规模庞大得多，但按颜色区域对照仍能一眼看出与经典五级模型的清晰对应：最左侧紫色区负责取指与分支预测，中上橙黄色区负责译码、微操作发射与调度，蓝色区是高度并行的多通道 ALU/向量执行后端，绿色区则是多级缓存与访存子系统。为了支撑极高主频与复杂乱序调度，Haswell 的流水线深度随指令类型不同长达 \textbf{14 至 19 级}——也就是说，一条指令从进入前端到最终退休（retire）需要跨越近 20 个时钟周期！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_30_haswell_microarch.jpg}
+\caption{Intel Haswell 真实微架构框图（14 至 19 级深流水线与高并行功能模块分布）\vtag}
+\label{fig:haswell_arch}
+\end{figure}
+\srcnote{01:03:30--01:03:45}
+
+\begin{importantbox}{现代处理器演进的两大根本支柱：并行性与局部性}
+面对摩尔定律馈赠的海量晶体管，过去数十年计算机体系结构的所有复杂机制并非零散技巧的堆砌，而是紧紧围绕两大支柱展开：\textbf{一是发掘并行性（Parallelism）}——涵盖指令级并行（ILP）、SIMD 向量化与多核并行，让每个周期同时推进更多工作；\textbf{二是利用局部性（Locality）}——借助多级高速缓存最小化高昂的片外数据搬运。本讲聚焦前者中的指令级并行机制。
+\end{importantbox}
+
+\subsection{理想流水线的破灭：停顿（Stalls）与三大流水线冒险}
+
+在理想时序图里，每个周期都有一条新指令顺滑滑入流水线，稳态吞吐率达到每周期 1 条指令。但在真实程序中，相邻指令之间千丝万缕的关联会迫使后续指令原地等待若干周期，形成\textbf{流水线停顿（Pipeline Stalls）}（图~\ref{fig:stalls}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_31_pipeline_stalls.jpg}
+\caption{真实流水线执行中的停顿气泡（Stalls）现象导致吞吐率偏离理想状态\vtag}
+\label{fig:stalls}
+\end{figure}
+\srcnote{01:06:00--01:06:15}
+
+架构师将引发流水线停顿的全部根源归纳为三大类\textbf{冒险（Hazards）}：
+\begin{enumerate}
+    \item \textbf{结构冒险（Structural hazard）}：两条指令在同一时钟周期争抢同一个硬件功能单元（例如全芯片只有一个 ALU 或除法器时，后续算术指令被迫排队等待）。
+    \item \textbf{控制冒险（Control hazard）}：遇到条件跳转指令时，前端取指阶段必须等待执行阶段算出跳转结果才能确定下一条该取哪里的指令，导致前端断流。
+    \item \textbf{数据冒险（Data hazard）}：后一条指令的操作数依赖于前一条尚未写回结果的指令（包括写后读 RAW、读后写 WAR、写后写 WAW 依赖）。
+\end{enumerate}
+
+\begin{knowledgebox}{架构阅读视角：一切复杂微架构都是为“反停顿”而生}
+理解 Haswell 庞大框图的最佳捷径，是把每一个新增硬件模块都映射回它要消灭的冒险类型：多端口复制功能单元与超标量前端用于击破\textbf{结构冒险}并放大吞吐；分支预测器与推测执行用于跨越\textbf{控制冒险}；而乱序执行（Out-of-Order Execution）与寄存器重命名则是为了绕开\textbf{数据冒险}。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+从 5 级教学模型到 14--19 级真实 Haswell 芯片，流水线深度化推高了主频，却也让停顿代价成倍放大。明确了结构冒险、控制冒险与数据冒险三大瓶颈之后，下一章将逐一拆解 Haswell 化解结构与控制冒险的硬核机制。
+
+% =====================================================================
+\section{化解结构与控制冒险：超标量发射与动态分支预测}
+\label{sec:superscalar_bp}
+% =====================================================================
+
+针对上一章识别出的结构冒险与控制冒险，现代处理器投入了极为精密的硬件预算。本节结合 Intel Haswell 的定量微架构参数，剖析多端口并行功能单元、4 路超标量微操作前端以及准确率超过 95\% 的动态分支预测器如何协同压榨指令级并行度。
+
+\subsection{复杂算术延迟、8 端口并行后端与 4 路超标量前端}
+
+如果全芯片只有一个通用 ALU，最棘手的麻烦来自不同算术指令悬殊的\textbf{执行延迟（Latency）}（表~\ref{tab:op_latencies} 与图~\ref{fig:latencies}）：简单整型加减与位运算仅需 1 周期，整型乘法与浮点加法需 3 周期，浮点乘法与 FMA 需 5 周期，而整型与浮点除法则高达 10 至 20 余周期且为可变延迟！一旦执行除法时锁死整条流水线，性能将惨不忍睹。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_32_complex_op_latencies.jpg}
+\caption{x86-64 不同整数与浮点算术指令的硬件延迟差异（1 周期至可变长周期除法）\vtag}
+\label{fig:latencies}
+\end{figure}
+\srcnote{01:09:45--01:10:00}
+
+\begin{table}[H]
+\centering
+\caption{x86-64 常见整数与浮点算术指令的典型硬件延迟对照}
+\label{tab:op_latencies}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular}{@{} p{3.6cm} p{5.0cm} c @{}}
+\toprule
+运算类别 & 典型 x86-64 指令示例 & 典型延迟（时钟周期） \\
+\midrule
+常规整数算术、逻辑、移位 & \texttt{add}, \texttt{sub}, \texttt{and}, \texttt{or}, \texttt{xor}, \texttt{sar}, \texttt{sal}, \texttt{lea} & 1 \\
+整数乘法 & \texttt{mul}, \texttt{imul} & 3 \\
+整数除法 & \texttt{div}, \texttt{idiv} & 可变（常达 10--20+） \\
+浮点加法 & \texttt{addss}, \texttt{addsd} & 3 \\
+浮点乘法 & \texttt{mulss}, \texttt{mulsd} & 5 \\
+浮点除法 & \texttt{divss}, \texttt{divsd} & 可变（长延迟） \\
+浮点融合乘加（FMA） & \texttt{vfmass}, \texttt{vfmasd} & 5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+化解结构冒险的第一步是\textbf{复制并专用化功能单元，同时对长延迟单元实施内部流水化}：把浮点加法器、浮点乘法器与除法器拆为独立硬件管线。像浮点加/乘这类\textbf{全流水化（fully pipelined）}单元，虽然单条指令延迟为 3 或 5 周期，但每个时钟周期都能接收一条新指令，稳态吞吐率仍高达 1 条/周期；唯独除法器通常仅部分流水化或完全非流水化。在真实 Intel Haswell 后端（图~\ref{fig:haswell_ports}），一个 60 项统一调度器（60 Entry Unified Scheduler）向下挂载了整整 \textbf{8 个并行发射端口（Port 0--7）}，分布着多套整数 ALU、256 位向量 FMA/移位/洗牌单元以及 64 位地址生成单元（AGU）与存储数据端口，并直接对接 32 KB 8 路组相联 L1 数据缓存与 256 KB L2 缓存。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_33_haswell_8_ports.jpg}
+\caption{Intel Haswell 执行后端：60 项统一调度器下挂载 8 个并行发射端口与多套向量功能单元\vtag}
+\label{fig:haswell_ports}
+\end{figure}
+\srcnote{01:12:15--01:12:30}
+
+既然执行后端已经铺开 8 个并行端口，如果前端每个周期还只取指译码 1 条指令，后端绝大多数端口就会陷入“饥饿”。由此催生了三十余年前即走入桌面处理器的核心技术——\textbf{超标量执行（Superscalar Execution）}：让前端每个周期同时取指、译码并发射多条指令。
+
+如图~\ref{fig:haswell_front} 所示，Intel Haswell 前端将变长复杂的 CISC x86-64 指令拆解为类似 RISC 的规整内部微指令——\textbf{微操作（micro-ops, $\mu$ops）}。借助 1 个复杂译码器与 3 个简单译码器（配合 1.5K 容量的 $\mu$op 缓存），Haswell 前端每个周期可向 56 项译码队列与 192 项重排序缓冲区（192 Entry Reorder Buffer, ROB）稳定发射 \textbf{4 条微操作（4 路超标量）}。而且前端内置了针对高频汇编惯用法的特殊硬件捷径——遇到第 4 章见过的 \texttt{xor \%rax, \%rax} 清零模式时，前端译码阶段直接识别并完成零值映射，根本无需消耗后端 ALU 执行端口！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_34_haswell_superscalar.jpg}
+\caption{Haswell 超标量前端：将 x86-64 拆分为微操作实现每周期 4 路发射与 xor 清零前端捷径\vtag}
+\label{fig:haswell_front}
+\end{figure}
+\srcnote{01:14:45--01:15:00}
+
+\subsection{控制冒险、推测执行代价与 2 比特饱和计数器}
+
+转向控制冒险：在 14--19 级深流水线中，前端取指阶段早在执行阶段算出条件跳转结果之前十几拍，就必须决定下一条指令地址。若消极等待（停顿），每个分支都会浪费十余个周期；因此现代处理器全面采用\textbf{推测执行（Speculative Execution）}——在结果出炉前先猜测方向并继续沿预测路径取指执行。一旦猜中，流水线零停顿满速狂奔；但若事后发现猜错，硬件必须立即中止并回滚所有推测计算、清空整条深流水线，在 Intel Haswell 上单次分支误预测的代价高达 \textbf{15 至 20 个时钟周期}（图~\ref{fig:spec_exec}）！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_35_speculative_exec.jpg}
+\caption{控制冒险与推测执行机制：Intel Haswell 单次分支误预测引发 15 至 20 周期回滚惩罚\vtag}
+\label{fig:spec_exec}
+\end{figure}
+\srcnote{01:17:15--01:17:30}
+
+要让推测执行真正划算，就必须把猜测准确率推向极致。为此，处理器取指阶段专门配备了\textbf{动态分支预测器（Branch Predictor）}。历经数十年持续演进，现代分支预测器在真实通用代码上的预测准确率已超过 \textbf{95\%}，而在规则循环密集型代码上甚至高达约 \textbf{99\%}！
+
+理解动态分支预测的入门基石是\textbf{2 比特饱和计数器（2-bit Saturating Counter）}（图~\ref{fig:twobit_bp} 与表~\ref{tab:twobit_counter}）：硬件维护一张以分支指令地址为索引的预测表，每条分支对应一个 2 比特状态机（\texttt{00} 强不跳转、\texttt{01} 弱不跳转、\texttt{10} 弱跳转、\texttt{11} 强跳转）。每当该分支真实执行完毕，若实际跳转则计数器加 1、否则减 1；所谓“饱和（saturating）”指达到上限 \texttt{11} 再加仍保持 \texttt{11}、跌至下限 \texttt{00} 再减仍保持 \texttt{00}，绝不回绕。这种迟滞设计使得循环结束时偶发的一次跳出不会立刻推翻预测器对“强跳转”的长期记忆。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_36_twobit_predictor.jpg}
+\caption{2 比特饱和计数器动态分支预测表、四状态编码与按实际结果增减更新规则\vtag}
+\label{fig:twobit_bp}
+\end{figure}
+\srcnote{01:19:15--01:19:30}
+
+\begin{table}[H]
+\centering
+\caption{2 比特饱和计数器分支预测状态编码与转换语义}
+\label{tab:twobit_counter}
+\renewcommand{\arraystretch}{1.16}
+\begin{tabular}{@{} c p{3.2cm} p{6.8cm} @{}}
+\toprule
+2 比特编码 & 状态名称 & 预测方向与饱和更新行为 \\
+\midrule
+\texttt{11} & 强跳转（Strongly taken） & 预测跳转；实际跳转保持 \texttt{11}（饱和），不跳转降至 \texttt{10} \\
+\texttt{10} & 弱跳转（Weakly taken） & 预测跳转；实际跳转升至 \texttt{11}，不跳转降至 \texttt{01} \\
+\texttt{01} & 弱不跳转（Weakly not taken） & 预测不跳转；实际跳转升至 \texttt{10}，不跳转降至 \texttt{00} \\
+\texttt{00} & 强不跳转（Strongly not taken） & 预测不跳转；实际跳转升至 \texttt{01}，不跳转保持 \texttt{00}（饱和） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{迈向 95\%+ 准确率：历史关联预测器、感知机与 Haswell TAGE}
+
+单纯的 2 比特饱和计数器尚不足以触及 95\% 以上的现代精度。真实芯片采用级联的\textbf{历史感知分支预测器（Branch Prediction with Histories）}：同时记录单条分支的局部历史（local history）与最近多条不同分支的全局关联历史（global history），将历史位串与分支地址组合（如异或哈希）索引多层预测表并投票表决；业界甚至早在二十多年前就引入了轻量级机器学习模型——采用多层感知机（neural perceptron）预测分支方向（AMD 处理器已实用约十年）。
+
+尽管 Intel 并未公开 Haswell 分支预测器的完整内部电路细节，学术界通过精细微基准逆向剖析普遍推断（图~\ref{fig:tage_bp}）：Haswell 配备了用于预测间接跳转目标地址的\textbf{分支目标缓冲区（Branch Target Buffer, BTB）}，并采用了著名的 \textbf{TAGE（Tagged Geometric History Length）}预测器变体——利用按几何级数递增的多组带标签历史表自适应捕获短、中、长程分支关联规律，只要分支不是彻底随机的，就能稳健维持极高预测率。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.76\textwidth]{figures/fig_37_haswell_tage_bp.jpg}
+\caption{Intel Haswell 分支预测机制推断：BTB 间接跳转目标缓存与 TAGE 几何历史预测器\vtag}
+\label{fig:tage_bp}
+\end{figure}
+\srcnote{01:21:00--01:21:15}
+
+\begin{importantbox}{架构参数反推软件优化原则}
+Haswell 的三组关键数字直接解释了前两讲诸多软件优化经验：
+\begin{itemize}
+    \item \textbf{8 发射端口 + 4 路超标量}：只要代码避免无谓的串行数据依赖（如第 3 讲反例“异或交换”），处理器每周期即可并行推进多达 4 条微操作；
+    \item \textbf{全流水化 FMA（5 周期延迟、1/周期吞吐）}：配合 256 位 AVX2，循环展开与多累加器打破延迟链后可同时在流水线中填满多组向量乘加；
+    \item \textbf{15--20 周期误预测惩罚 vs. 95\%--99\% 预测率}：高可预测循环分支几乎免费，只有真正不可预测的数据相关随机分支才值得用 \texttt{cmov} 或无分支位技巧消除。
+\end{itemize}
+\end{importantbox}
+
+\subsection{本章小结}
+
+面对长延迟复杂算术与深流水线控制冒险，Intel Haswell 通过 60 项调度器驱动的 8 端口并行后端、每周期 4 微操作的超标量前端（含 \texttt{xor} 清零捷径）以及由 2 比特饱和计数器演进而来的 TAGE 动态分支预测器，在真实代码上实现了 95\% 以上的分支命中率与极高指令级吞吐。
+
+% =====================================================================
+\section{总结与延伸}
+\label{sec:conclusion}
+% =====================================================================
+
+至此，MIT 6.172 第四讲从高级语言源码出发，完整穿越了四阶段编译流水线、x86-64 标量与 SIMD 向量指令集，最终抵达 Intel Haswell 超标量微架构的核心内部。受课堂时间所限，讲者提到原本还准备了关于化解第三类冒险（数据冒险）的\textbf{乱序执行（Out-of-Order Execution）}幻灯片作为课后延伸阅读材料（呼应 Haswell 前端图中的 192 项重排序缓冲区 ROB 与 60 项统一调度器）。
+
+\subsection{全讲知识主线回顾}
+
+\begin{enumerate}
+    \item \textbf{编译与反汇编工具链}：借助 \texttt{clang -E/-S/-c} 观察预处理、编译、汇编与链接四阶段产物，用 \texttt{objdump -S}（配合 \texttt{-g}）将二进制反汇编与 C 源码交错对照，是验证优化是否落地的唯一客观手段。
+    \item \textbf{x86-64 汇编速读骨架}：牢记 AT\&T 语法“带 \texttt{\%}/\texttt{\$} 前缀、目标操作数在右”；掌握 16 个通用寄存器的 64/32/16/8 位别名与“32 位写入隐式清零高 32 位”规则；理解 \texttt{RFLAGS} 标志位与减法比较机制；识别基址-变址-比例-位移寻址及 \texttt{xor} 清零、\texttt{test} 判零、多字节 \texttt{nop} 对齐三大编译器惯用法。
+    \item \textbf{SIMD 向量并行体系}：读懂 SSE（128 位 \texttt{XMM}、二操作数）向 AVX/AVX2（256 位 \texttt{YMM}、三操作数非破坏、\texttt{v} 前缀、FMA）乃至 AVX-512（512 位）的演进脉络，理解 \texttt{XMM} 与 \texttt{YMM} 低 128 位的物理别名关系。
+    \item \textbf{Haswell 超标量微架构心智模型}：14--19 级深流水线、8 端口并行功能单元、4 $\mu$ops/周期超标量译码前端、15--20 周期分支误预测惩罚与 95\%--99\% 准确率的 TAGE 动态分支预测器，共同构成了评估一切底层 C 代码性能表现的硬件标尺。
+\end{enumerate}
+
+\begin{importantbox}{承上启下：打通第 3 讲位技巧与第 5 讲编译器剖析的桥梁}
+本讲在整门 MIT 6.172 课程中扮演着承前启后的枢纽角色：
+\begin{itemize}
+    \item \textbf{回望第 2、3 讲}：第 2 讲中“减少工作量不必然更快”、第 3 讲中“异或交换破坏 ILP”以及“无分支归并反被 \texttt{clang -O3} 生成的 \texttt{cmov} 反超”，在本讲的 8 端口超标量后端与 15--20 周期误预测惩罚下全部获得了坚实的硬件物理解释。
+    \item \textbf{衔接第 5 讲（C 语言到汇编与编译器能力边界）}：掌握了今日的 x86-64 读图语法后，下一讲即可直接深入观察编译器如何将 C 函数调用栈帧、循环、结构体与指针翻译为具体指令序列，并看清“编译器能做什么、又为何常常束手无策”。
+\end{itemize}
+\end{importantbox}
+
+\subsection{课后延伸预告：乱序执行如何化解数据冒险}
+
+本讲在课堂内系统拆解了结构冒险（多端口并行功能单元 + 4 路超标量微操作前端）与控制冒险（推测执行 + TAGE 动态分支预测），而第三类瓶颈——\textbf{数据冒险（Data Hazards）}——则依赖现代高端处理器的最后一块核心拼图：\textbf{乱序执行（Out-of-Order Execution, OoO）}。正如第 7 章 Haswell 框图所示，前端每周期发射的微操作先进入容量高达 192 项的\textbf{重排序缓冲区（ROB）}和 60 项统一调度器；在硬件保证对外呈现严格程序顺序退休（in-order retire）的前提下，后端允许操作数已就绪的后续指令越过正在等待长延迟除法或缓存缺失的前序指令提前执行，同时配合硬件寄存器重命名消除假依赖（WAR/WAW）。理解乱序执行窗口（ROB 容量）的存在，也能帮助性能工程师在编写循环展开与多累加器代码时，准确估量硬件能够自动掩盖多长的指令依赖链。
+
+\subsection{延伸实践与查阅建议}
+
+\begin{knowledgebox}{推荐动手实验与微架构进阶资源}
+\begin{enumerate}
+    \item \textbf{亲自反汇编对照}：任选前两讲中的 C 函数（如 \texttt{merge} 或 \texttt{spmv}），分别用 \texttt{clang -O0 -g} 与 \texttt{clang -O3 -g} 编译后运行 \texttt{objdump -S}，重点寻找本讲出现的 \texttt{xorl \%eax, \%eax}、\texttt{test}、\texttt{leaq}、\texttt{cmov}、\texttt{vaddpd}/\texttt{vfmadd} 以及循环入口的多字节 \texttt{nop} 对齐填充。
+    \item \textbf{补齐乱序执行与微架构深读}：结合课后发布的乱序执行（Out-of-Order Execution）补充幻灯片理解 192 项 ROB 如何按程序序退休、同时在内部乱序发射消除假依赖；并可按讲者推荐查阅 \textit{Real World Tech}（\texttt{realworldtech.com}）对 Intel Haswell 及新一代微架构的深度图解剖析。
+\end{enumerate}
+\end{knowledgebox}
+
+\end{document}
