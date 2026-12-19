@@ -1,0 +1,1018 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：位运算技巧（Bit Hacks）}
+\newcommand{\notesubtitle}{Lecture 03: Bit Hacks}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（讲者：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-09-08（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:43:46（6226 秒，含课后 DIGI-COMP II 实机演示）}
+\newcommand{\videourl}{https://www.youtube.com/watch?v=Vv75_iklq2I}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：
+\ifdefempty{\videourl}{
+未填写
+}{
+\href{\videourl}{\nolinkurl{\videourl}}
+}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{二进制、补码与十六进制整数表示}
+\label{sec:binary_repr}
+% =====================================================================
+
+位运算技巧（Bit Hacks）之所以能在不改变渐近算法框架的情况下榨取出惊人的常数级甚至对数级加速，根源于计算机底层以离散二进制比特组织一切数据。麻省理工学院 Charles E. Leiserson 教授在 6.172 第三讲中，先从看似基础却暗藏深意的整数表示出发，打通补码恒等式与十六进制半字节映射，为后续从单比特掩码到德布鲁因序列、并行分治置位计数乃至极速 $n$ 皇后回溯的一系列位技巧奠定坚实根基。
+
+\subsection{从 BCD 到二进制：算法效率决定表示标准}
+
+早期计算机并非天然采用纯二进制。Leiserson 教授回忆自己年轻时接触的第一台计算机使用的是\textbf{二-十进制编码（Binary-Coded Decimal, BCD）}，即用 4 个比特单独编码每一个十进制数字。然而现代计算机几乎全部统一到了纯二进制表示，只在输入输出边界与人类习惯的十进制互转。推动这一统一的根本原因正是\textbf{算法效率}——正如历史上阿拉伯十进制位置记数法凭借乘法与除法算法的压倒性简便性彻底淘汰了罗马数字，纯二进制让硬件加减乘除电路变得最为简洁统一。
+
+考虑一个宽度为 $w$ 比特的计算机机器字（word）。现代处理器的字宽通常是 32 位或 64 位（均为 2 的幂次），但历史上并非总是如此——讲者大学时期使用的第一台计算机采用的就是 36 位机器字。按照行业惯例，最低有效位（LSB）编号为 $0$ 并置于最右侧，最高有效位（MSB）编号为 $w - 1$ 并置于最左侧。记机器字为 $x = \langle x_{w-1} x_{w-2} \dots x_0 \rangle$，其作为\textbf{无符号整数（unsigned integer）}时的数值由各位加权求和给出：
+\begin{equation}
+\label{eq:unsigned}
+x = \sum_{k=0}^{w-1} x_k 2^{k}
+\end{equation}
+\begin{itemize}
+    \item 其中 $x$ 表示该 $w$ 位机器字所代表的无符号整数值；
+    \item $x_k \in \{0, 1\}$ 表示从右向左第 $k$ 位上的二进制比特值；
+    \item $2^k$ 表示第 $k$ 位对应的二进制位权。
+\end{itemize}
+
+在 C 语言及相关扩展语法中，字面量前缀 \texttt{0b} 用来标识二进制常量。例如 8 位字 \texttt{0b10101100} 按无符号整数解读时，恰好等于 $4 + 8 + 32 + 128 = 172$（讲者打趣道自己对 172 这个数字格外有感情，因为它恰与课程号 6.172 呼应）。
+
+\subsection{二进制补码：统一硬件算术电路的精妙设计}
+
+要在机器字中同时表示正数与负数，计算机并没有采用人类直觉的“原码（符号位加绝对值）”，而是全行业统一采用了\textbf{二进制补码（Two's Complement）}。其数学定义与无符号表示几乎完全一致，唯一的区别在于最高位（符号位 $x_{w-1}$）的位权取负号：
+\begin{equation}
+\label{eq:twos_comp}
+x = \left(\sum_{k=0}^{w-2} x_k 2^{k}\right) - x_{w-1} 2^{w-1}
+\end{equation}
+\begin{itemize}
+    \item 其中 $x$ 表示按补码解读的有符号整数值；
+    \item $x_{w-1} \in \{0, 1\}$ 表示最高有效位（符号位），一旦置 1 即减去 $2^{w-1}$；
+    \item $x_k \in \{0, 1\}$（$0 \le k \le w - 2$）表示其余低位的二进制比特值。
+\end{itemize}
+
+同样一个 8 位比特串 \texttt{0b10101100}，若按有符号补码解读，其值变为 $4 + 8 + 32 - 128 = -84$。同一组 0/1 比特究竟表示无符号数 172、有符号数 $-84$、浮点数还是图像像素，完全取决于软件赋予它的语义解释。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_01_binary_twos_complement.jpg}
+\caption{二进制整数表示对比：无符号加权公式与补码负权符号位及 8 位字 172 与负 84 实例\vtag}
+\end{figure}
+\srcnote{00:05:45--00:06:00}
+
+补码之所以一统天下，核心原因仍是\textbf{硬件算法统一}：在没有发生溢出的前提下，补码有符号整数的加法与减法在硬件电路上与无符号整数完全相同，CPU 根本无需为有符号数和无符号数分别制造两套加减法器。不过，补码的表示范围存在天然的\textbf{不对称性}：对于 8 位有符号整数，最大正数是 127（\texttt{0b01111111}），最小负数却是 $-128$（\texttt{0b10000000}）。如果程序员试图对最小负数 $-128$ 执行取反运算，由于 $+128$ 超出 8 位有符号上界而发生溢出，结果仍会回绕得到 $-128$ 本身——这一边界陷阱在所有字宽（包括 32 位和 64 位）上都成立。
+
+\subsection{全 1 比特串、反码与补码恒等式}
+
+由式~\eqref{eq:twos_comp} 可以直接推导出补码中最常用的一条性质：全 0 机器字等于 $0$，而\textbf{全 1 机器字 \texttt{0b11...1} 恒等于 $-1$}。具体推导依赖几何级数求和：
+\begin{equation}
+\label{eq:all_ones}
+x = \left(\sum_{k=0}^{w-2} 2^{k}\right) - 2^{w-1} = \left(2^{w-1} - 1\right) - 2^{w-1} = -1
+\end{equation}
+\begin{itemize}
+    \item 其中 $w$ 表示机器字宽（比特数）；
+    \item $\sum_{k=0}^{w-2} 2^k = 2^{w-1} - 1$ 表示低 $w-1$ 位全为 1 时的几何级数和；
+    \item $-2^{w-1}$ 表示最高符号位为 1 贡献的负位权，二者相抵后恰余 $-1$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_02_all_ones_minus_one.jpg}
+\caption{补码全 1 比特串恒等于负 1 的几何级数闭式推导过程\vtag}
+\end{figure}
+\srcnote{00:08:15--00:08:30}
+
+将“全 1 等于 $-1$”与按位取反（一的补码 / 反码，记作 $\sim x$）结合起来，便能得到整讲多条高阶位技巧的数学基石。由于在每一个比特位上，$x$ 与 $\sim x$ 必然恰好一个是 0、一个是 1，相加时不会产生任何进位，因此 $\sim x + x$ 的结果必然是全 1 比特串，即 $-1$。两边同加 $1 - x$ 即得\textbf{补码取反恒等式}：
+\begin{equation}
+\label{eq:comp_identity}
+\sim x + x = -1 \implies -x = (\sim x) + 1
+\end{equation}
+\begin{itemize}
+    \item 其中 $x$ 表示任意 $w$ 位补码整数；
+    \item $\sim x$ 表示将 $x$ 的每一位 0 与 1 全部翻转所得的反码；
+    \item $-x$ 表示 $x$ 的算术相反数（补码取反）。
+\end{itemize}
+
+从位级形态仔细观察式~\eqref{eq:comp_identity} 会发现一个极其有用的结构规律：当我们给 $\sim x$ 加 1 时，低位连续的 1 会不断向左进位并翻回 0，直到撞上原数 $x$ 的\textbf{最低有效 1 比特（least-significant 1）}所在位置（该位在 $\sim x$ 中为 0），进位在此吸收并停止传播。因此，\textbf{$-x$ 在高于最低有效 1 的所有高位上与 $\sim x$ 完全相同（即与 $x$ 逐位相反），而在最低有效 1 及其右侧的全部低位上与 $x$ 完全一致（一个 1 后跟全 0）}。这一洞察正是后文 \texttt{x \& (-x)} 技巧的直接来源。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_03_complementary_identity.jpg}
+\caption{反码与补码恒等式推导及原数、反码与相反数在最低有效 1 处的位形态对照\vtag}
+\end{figure}
+\srcnote{00:11:30--00:11:45}
+
+讲者还借机介绍了陈列于 MIT Stata Center（CSAIL 入口处）的大型机械二进制计算机 \textbf{DIGI-COMP II}——它是工程师 Jack Godfrey 于 20 世纪 60 年代发明的塑料弹珠教学玩具的台球放大复刻版。这台纯机械滚球装置通过翻转拨片实现二进制计数、加减法、重复加乘（融合乘加 FMA）甚至除法，其补码取反机构正是严格按照“先令所有位翻转求反码，再滚入一球加 1”的物理流程实现的（讲者在课后还用自己办公室里的小型复刻机做了现场实机演示）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_04_digicomp_ii.jpg}
+\caption{陈列于 MIT Stata Center 的机械计算机 DIGI-COMP II 实物图与补码运算简介\vtag}
+\end{figure}
+\srcnote{00:12:15--00:12:30}
+
+\subsection{十六进制与半字节映射}
+
+尽管机器内部使用二进制，但直接读写 64 位 0/1 串既冗长又易错。系统编程普遍采用\textbf{十六进制（Hexadecimal，基数 16）}作为二进制的紧凑书写格式：数字 \texttt{0}--\texttt{9} 表示十进制 0 到 9，字母 \texttt{A}--\texttt{F} 表示 10 到 15，在 C 语言中以\textbf{前缀 \texttt{0x} 表示}十六进制字面量（如幻灯片上趣味常量 \texttt{0xDEC1DE2C0DE4F00D}，谐音“decide to code for food”）。
+
+十六进制与二进制之间几乎零心算成本的互转源于 $16 = 2^4$：每 1 个十六进制字符恰好一一对应 4 个连续二进制比特。在计算机术语中，8 比特称为一个字节（byte），而这半个字节即 4 比特称为一个\textbf{半字节（nibble）}。将十六进制转二进制只需按表把每个字符替换为对应 4 比特并首尾拼接；反向转换则每 4 比特分组映射即可。Leiserson 教授还分享了自己的一桩趣闻：他从小热爱 2 的幂次，结果巧合的是他在 MIT Stata 中心的办公室房间号恰为 \texttt{32-G768}，而 $32768 = 2^{15}$，让他成为全 MIT 唯一拥有 2 的幂次办公室门牌的计算机科学家。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_05_hex_binary_table.jpg}
+\caption{十进制、四位二进制半字节与十六进制对照表及 0xDEC1DE2C0DE4F00D 逐位展开\vtag}
+\end{figure}
+\srcnote{00:17:00--00:17:15}
+
+\begin{knowledgebox}{术语溯源：半字节（Nibble）与“Two Bits”典故}
+课堂互动中，讲者顺带科普了两个有趣的计算机文化词源：4 个比特恰好是 8 比特字节（byte）的一半，因此在计算机历史上被称为\textbf{半字节（nibble）}——与十六进制的单个字符完美对齐；而在美国日常文化中，2 比特（two bits）常用来指代 25 美分（一美元的四分之一），其源头可追溯至早期流通的西班牙八里亚尔金币（pieces of eight）——人们将金币切分为 8 份（8 bits）作为小面额货币，取其中两份（two bits）恰好就是四分之一美元。
+\end{knowledgebox}
+
+\begin{importantbox}{补码与进制核心结论}
+\begin{enumerate}
+    \item 补码通过仅将最高位权值取负，使有符号与无符号加减法共享同一套硬件电路，但带来最小负数 $-2^{w-1}$ 取反溢出的不对称边界。
+    \item 全 1 机器字恒为 $-1$，由此导出的 $-x = (\sim x) + 1$ 决定了 $-x$ 在最低有效 1 之上与 $x$ 逐位取反、在该位及之下与 $x$ 完全一致。
+    \item 前缀 \texttt{0b} 与 \texttt{0x} 分别对应二进制与十六进制常量；每 1 位十六进制精准映射 1 个 4 比特半字节（nibble）。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章夯实了全部位运算技巧的底层数学语言：无符号与补码整数公式解释了同一比特串的双重含义与硬件电路统一的原因；由全 1 等于 $-1$ 导出的补码取反规律揭示了最低有效 1 在二进制算术中的特殊锚点地位；十六进制与半字节的 4 比特对应关系则提供了高效构造与阅读位掩码的记法工具。
+
+% =====================================================================
+\section{C 语言按位运算与基础位技巧}
+\label{sec:elem_bithacks}
+% =====================================================================
+
+掌握了整数的位级表示后，课程正式切入 C 语言的按位运算符以及日常系统编程中最常使用的五类基础位技巧：单比特置位、单比特清零、单比特翻转、位域提取以及安全位域写入。这些操作看似简短，但在移位未定义行为与高位污染防护上暗藏极易踩中的工程陷阱。
+
+\subsection{C 语言六大按位运算符与移位未定义行为}
+
+C 语言提供了六种直接作用于整数机器字每一比特的按位运算符（表~\ref{tab:c_bitwise}）。必须严格区分按位与/或（\texttt{\&}、\texttt{|}）和逻辑与/或（\texttt{\&\&}、\texttt{||}）：前者对两操作数的每个对应比特并行计算，无短路特性；后者仅把操作数视为布尔真假值（0 为假、非 0 为真）且遵循从左到右短路求值。左移 \texttt{<<} 在右侧低位补 0，右移 \texttt{>>}（无符号数）在左侧高位补 0，移出字宽边界的比特则会“掉进传说中的比特桶（bit bucket）”而直接丢弃。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_06_c_bitwise_operators.jpg}
+\caption{C 语言六大按位运算符语义清单及基于 8 位字 A、B 的逐位运算演练\vtag}
+\end{figure}
+\srcnote{00:19:45--00:20:00}
+
+\begin{table}[H]
+\centering
+\caption{C 语言六大按位运算符语义、易混点与工程注意事项}
+\label{tab:c_bitwise}
+\renewcommand{\arraystretch}{1.2}
+\begin{tabular}{@{} c p{2.4cm} p{4.6cm} p{5.2cm} @{}}
+\toprule
+运算符 & 名称 & 逐位行为说明 & 易混点与注意事项 \\
+\midrule
+\texttt{\&} & 按位与（AND） & 两位同为 1 时输出 1，否则输出 0 & 区别于短路逻辑与 \texttt{\&\&}；常用于掩码清零与过滤 \\
+\texttt{|} & 按位或（OR） & 两位任一为 1 时输出 1，否则输出 0 & 区别于短路逻辑或 \texttt{||}；常用于掩码置位与合并 \\
+\texttt{\textasciicircum} & 按位异或（XOR） & 两位不同时输出 1，相同时输出 0 & 具有自逆性，常用于比特翻转、差分掩码与加密校验 \\
+\texttt{\textasciitilde} & 按位取反（NOT） & 单目运算，将 0 变 1、1 变 0 & 生成反码；常用于构造反掩码 \texttt{\textasciitilde mask} \\
+\texttt{<<} & 左移 & 整体左移，右侧补 0，高位丢弃 & 对有符号负数左移属 C 标准未定义行为（UB） \\
+\texttt{>>} & 右移 & 整体右移，无符号数左侧补 0，低位丢弃 & 对有符号负数右移具实现相关性/未定义风险 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warningbox}{C 语言移位铁律：绝不对有符号负数直接移位}
+C 语言标准规定，对有符号负数执行移位操作属于\textbf{未定义行为（Undefined Behavior, UB）}（或右移依赖实现定义的算术/逻辑移位）。一旦代码触发未定义行为，现代优化编译器即获得“任意假设与激进删改代码”的许可，极易引发难以排查的幽灵缺陷。因此，凡是需要对有符号整型执行位移动作，\textbf{务必先显式强制转换为无符号整型（如 \texttt{uint32\_t} 或 \texttt{uint64\_t}）再移位}。
+\end{warningbox}
+
+\subsection{单比特操纵：置位、清零与翻转}
+
+针对机器字 $x$ 中的单个第 $k$ 比特（从右向左 0 起始编号），所有基础操控都遵循“\textbf{构造单比特掩码（mask）+ 按位布尔运算}”的统一模式，其中掩码 \texttt{1 << k} 仅在第 $k$ 位为 1、其余位全为 0：
+
+\begin{itemize}
+    \item \textbf{置位第 $k$ 位（Set）}：执行 \texttt{x | (1 << k)}。由按位或真值表可知，掩码为 0 的所有位置保持 $x$ 原比特不变，掩码为 1 的第 $k$ 位无论原值为何均强制置为 1（图~\ref{fig:set_bit}）。
+    \item \textbf{清零第 $k$ 位（Clear）}：执行 \texttt{x \& \textasciitilde(1 << k)}。先对单比特掩码按位取反得到“仅第 $k$ 位为 0、其余全为 1”的反掩码；再与 $x$ 按位与，掩码为 1 的位置原样保留，第 $k$ 位被强制清零（图~\ref{fig:clear_bit}）。
+    \item \textbf{翻转第 $k$ 位（Toggle）}：执行 \texttt{x \textasciicircum{} (1 << k)}。由按位异或真值表可知，与 0 异或保持原值不变，与 1 异或则 0 变 1、1 变 0，精准翻转第 $k$ 位（图~\ref{fig:toggle_bit}）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_07_set_kth_bit.jpg}
+\caption{置位第 k 比特示例：构造掩码 1 << 7 并结合按位或真值表强制写 1\vtag}
+\label{fig:set_bit}
+\end{figure}
+\srcnote{00:22:15--00:22:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_08_clear_kth_bit.jpg}
+\caption{清零第 k 比特示例：对掩码取反得到反掩码并与原字按位与清除目标位\vtag}
+\label{fig:clear_bit}
+\end{figure}
+\srcnote{00:23:45--00:24:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_09_toggle_kth_bit.jpg}
+\caption{翻转第 k 比特示例：借助异或与 1 取反、与 0 保值的特性原地切换比特状态\vtag}
+\label{fig:toggle_bit}
+\end{figure}
+\srcnote{00:24:45--00:25:00}
+
+\subsection{位域提取与安全写入：防范高位污染的健壮性原则}
+
+当需要操作的不再是单个比特，而是机器字中一段连续的比特区段即\textbf{位域（bit field）}时，依然沿用掩码与移位组合，但多了一层工程安全边界考量。
+
+\textbf{提取位域}的模式非常直接：\texttt{(x \& mask) >> shift}。先用仅在目标位域置 1 的 \texttt{mask} 与 $x$ 按位与，抹掉位域之外的全部无关比特，再整体右移 \texttt{shift} 位将其对齐至最低位，以便当作独立整数使用（图~\ref{fig:extract_bf}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_10_extract_bitfield.jpg}
+\caption{提取位域标准范式：先与目标区段掩码按位与再右移对齐为独立整数\vtag}
+\label{fig:extract_bf}
+\end{figure}
+\srcnote{00:25:45--00:26:00}
+
+\textbf{写入位域}则是要将变量 $y$ 低位中的数值填入 $x$ 的目标位域并保留 $x$ 的其他位。一种看似简洁的直觉写法是 \texttt{(x \& \textasciitilde mask) | (y << shift)}——先用反掩码把 $x$ 的目标区段清零，再把 $y$ 左移到对应位置后按位或进去。然而，Leiserson 教授专门用图~\ref{fig:set_bf_danger} 警示这是一种\textbf{危险且脆弱的写法}：万一调用者传入的 $y$ 在有效位域宽度之外意外残留了高位 1（图中标红的洋红比特），\texttt{y << shift} 后按位或就会把这些多余的高位 1 直接写进 $x$ 相邻的字段中，悄无声息地破坏其他数据！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_11_set_bitfield_dangerous.jpg}
+\caption{危险的位域写入反例：未对移位后的 y 施加掩码过滤导致多余高位污染 x 邻近字段\vtag}
+\label{fig:set_bf_danger}
+\end{figure}
+\srcnote{00:27:00--00:27:15}
+
+符合“先健壮正确、后定位优化”原则的安全写入公式，应当在将移位后的 $y$ 合并进 $x$ 之前，再对它与 \texttt{mask} 做一次按位与截断：
+\begin{equation}
+\label{eq:set_bitfield_safe}
+x_{\mathrm{new}} = (x \ \& \ \sim m) \;\big|\; ((y \ll s) \ \& \ m)
+\end{equation}
+\begin{itemize}
+    \item 其中 $x$ 表示待修改的原始机器字，$x_{\mathrm{new}}$ 表示写入目标位域后的新字；
+    \item $m$（即代码中的 \texttt{mask}）表示仅在目标位域全为 1、其余位全为 0 的掩码；
+    \item $y$ 表示待写入的新字段值，$s$（即 \texttt{shift}）表示目标位域距最低位的偏移量；外层 \texttt{\& m} 严格封锁了 $y$ 高位越界污染的可能。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_12_set_bitfield_safe.jpg}
+\caption{安全的位域写入范式：对左移后的 y 追加按位与掩码屏蔽越界高位\vtag}
+\end{figure}
+\srcnote{00:27:30--00:27:45}
+
+\begin{knowledgebox}{课堂问答：手工用 \texttt{x << 1} 替代 \texttt{2 * x} 还能提速吗？}
+有学生在课上提问，像用 \texttt{x << 1} 代替 \texttt{2 * x} 这类经典位替换是否真的比普通乘法更快。讲者明确回答：\textbf{现代编译器早已自动识别乘以 2 的幂次并生成移位指令}，甚至对乘以任意其他编译期常量（如乘以 3、5、10 等）都有极其精妙的移位加减指令合成算法。因此，不应为了微不足道的常量乘法牺牲源码可读性，而应把位技巧精力留给编译器无法自动推导的结构性变换。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+C 语言六大按位运算符构成了位级操控的最小完备指令集。单比特置位、清零与翻转均围绕“移位掩码 + 布尔运算”展开；位域写入则深刻诠释了鲁棒性优先原则——多加一次 \texttt{\& mask} 即可根除高位残留比特引发的隐蔽数据污染。同时，牢记将有符号数转为无符号数再移位，是避免 C 未定义行为的底线规范。
+
+% =====================================================================
+\section{异或无临时变量交换与指令级并行陷阱}
+\label{sec:xor_swap}
+% =====================================================================
+
+在基础掩码技巧之后，课程展示了一个流传极广、极具智力美感的位技巧——不用临时变量、仅靠三条异或语句交换两个整数。然而，Leiserson 教授借这个著名技巧给所有性能工程师上了一堂极其清醒的微架构课：\textbf{巧妙的位技巧并不自动等于高性能代码}。
+
+\subsection{常规临时变量交换与无临时变量异或交换}
+
+交换两个变量 $x$ 与 $y$ 的常规方法就如同在公寓里互换书桌与沙发：先借助临时变量 \texttt{t} 暂存 $x$（\texttt{t = x;}），再用 $y$ 覆盖 $x$（\texttt{x = y;}），最后把 \texttt{t} 写回 $y$（\texttt{y = t;}）。图~\ref{fig:ord_swap} 展示了三步赋值过程中 $x$、$y$、\texttt{t} 各自比特状态的时间演进。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_13_ordinary_swap.jpg}
+\caption{常规临时变量交换两整数的三步赋值流程与状态表\vtag}
+\label{fig:ord_swap}
+\end{figure}
+\srcnote{00:30:00--00:30:15}
+
+若想省去临时变量 \texttt{t}，仅用异或运算符 \texttt{\textasciicircum} 即可写出神奇的三行代码：\texttt{x = x \textasciicircum{} y; y = x \textasciicircum{} y; x = x \textasciicircum{} y;}。该技巧之所以在任意比特组合下恒成立，核心代数性质在于\textbf{异或运算是其自身的逆运算（XOR is its own inverse）}：
+\begin{equation}
+\label{eq:xor_inverse}
+(x \oplus y) \oplus y = x, \qquad (x \oplus y) \oplus x = y
+\end{equation}
+\begin{itemize}
+    \item 其中 $x, y$ 表示待交换的两个同宽整型机器字；
+    \item $\oplus$ 表示按位异或运算（C 语言中的 \texttt{\textasciicircum}），满足结合律、交换律以及 $y \oplus y = 0$、$x \oplus 0 = x$。
+\end{itemize}
+
+从信息论视角理解这一过程尤为直观：第一步 \texttt{x = x \textasciicircum{} y} 计算出一个\textbf{差分掩码（difference mask）}——凡是原 $x$ 与原 $y$ 不同的比特位为 1，相同的位为 0。尽管原 $x$ 被覆盖了，但只要手里还留着 $y$ 和这张差分掩码，信息就没有发生任何丢失。第二步 \texttt{y = x \textasciicircum{} y} 相当于按照差分掩码把 $y$ 中与原 $x$ 不同的位全部翻转，于是 $y$ 精确还原为原 $x$。第三步 \texttt{x = x \textasciicircum{} y} 再用同一张差分掩码翻转此刻已等于原 $x$ 的新 $y$，恰好又得到原 $y$ 并存入 $x$。
+
+结合图~\ref{fig:xor_swap} 中的 8 位具体数值可以一步步验算：初始给定 $x = \texttt{10111101}$、$y = \texttt{00101110}$。第一步逐位异或得到差分掩码 $x_1 = \texttt{10010011}$（第 7、4、1、0 位为 1，其余相同位为 0）；第二步用 $x_1$ 与 $y = \texttt{00101110}$ 异或，精准翻转上述四个不同位，立即恢复出 $y_2 = \texttt{10111101}$（即原 $x$）；第三步再用 $x_1$ 与 $y_2$ 异或，同样翻转这四个位，立刻得出 $x_3 = \texttt{00101110}$（即原 $y$）。整个过程不依赖任何进位传播，每一比特彼此完全独立。
+
+\begin{knowledgebox}{思想迁移：为何即便不用于日常交换仍要吃透异或差分掩码？}
+虽然异或交换在现代通用 CPU 上跑不过常规临时变量交换，但“用异或构造差分掩码、再按掩码选择性翻转目标位”这一核心手法极具复用价值。第 4 章的无分支最小值表达式 \texttt{y \textasciicircum{} ((x \textasciicircum{} y) \& -(x < y))} 正是把差分掩码 \texttt{x \textasciicircum{} y} 与条件开关相与：开关打开时把 $y$ 翻成 $x$，开关关闭时保留 $y$。同一思路在 RAID 磁盘奇偶校验、无锁数据结构指针编码与纠错码中同样随处可见。
+\end{knowledgebox}
+
+\subsection{微架构剖析：为何异或交换反而是糟糕的性能技巧}
+
+尽管异或交换看上去省掉了一个临时变量，Leiserson 教授却在幻灯片上直接给它的性能打出了一个醒目的“大拇指向下”差评（图~\ref{fig:xor_swap}）。根源在于现代超标量处理器的\textbf{指令级并行（Instruction-Level Parallelism, ILP）}机制。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_14_xor_swap_ilp.jpg}
+\caption{无临时变量异或交换的代数逆元证明及其破坏指令级并行（ILP）的性能差评\vtag}
+\label{fig:xor_swap}
+\end{figure}
+\srcnote{00:35:30--00:35:45}
+
+\begin{warningbox}{性能反噬警示：串行数据依赖链摧毁 ILP}
+在异或交换的三条指令中，第二条依赖第一条写出的新 \texttt{x}，第三条又依赖第二条写出的新 \texttt{y}，形成了一条长度为 3 的\textbf{严格串行数据依赖链}，处理器无法并行发射任何两条指令，必须老老实实逐拍等待。反观常规的临时变量交换，现代处理器与编译器能够并行地把 \texttt{x} 和 \texttt{y} 从内存同时加载到两个寄存器，再并行地交叉写回对方内存地址（或直接通过寄存器重命名零周期完成），实际执行深度更短、速度更快！此外，若 \texttt{x} 与 \texttt{y} 指向同一内存地址（别名情形 \texttt{\&x == \&y}），异或交换还会把原值直接清零导致逻辑错误。
+\end{warningbox}
+
+\subsection{本章小结}
+
+异或交换利用异或自逆性与差分掩码实现了零额外存储的原地信息置换，虽然因为制造了严格串行依赖链、破坏处理器指令级并行而不适合作为常规交换的性能优化手段，但它揭示的“差分掩码 + 异或自逆恢复”思想将在下一章的无分支最小值技巧中大放异彩。
+
+% =====================================================================
+\section{无分支位技巧：最小值、归并与模加法}
+\label{sec:branchless}
+% =====================================================================
+
+如果说异或交换展示了数据依赖对流水线的制约，那么本节要解决的则是现代深流水线处理器中另一大杀手——\textbf{不可预测的条件分支（unpredictable branches）}。课程围绕最小值计算、有序数组归并与模加法三个经典问题，演示如何借助补码掩码彻底消除分支，并结合 \texttt{clang -O3} 的实测结论深入探讨“手写无分支代码 vs. 现代编译器自动生成条件传送指令”的真实工程边界。
+
+\subsection{深流水线、分支预测惩罚与 Meltdown/Spectre 警示}
+
+求两个整数 $x$ 与 $y$ 的最小值，在 C 语言中无论写成 \texttt{if (x < y) r = x; else r = y;} 还是三元表达式 \texttt{r = (x < y) ? x : y;}，在传统编译路径下都会先比较 $x < y$，再根据结果执行条件跳转分支。比较指令本身非常廉价，真正昂贵的是\textbf{分支跳转}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_15_min_branch_pipeline.jpg}
+\caption{两整数取最小值的常规分支写法与分支预测失误清空深流水线的性能代价\vtag}
+\end{figure}
+\srcnote{00:38:30--00:38:45}
+
+现代处理器通常拥有超过十余级（over a dozen stages）的深流水线，为了在等待比较结果出炉时不让流水线空转，硬件会猜测控制流走向并提前沿猜测路径开展\textbf{推测执行（Speculative Execution）}。若分支高度可预测（几乎总走同一侧），分支仅耗时约 1 个时钟周期；但一旦分支\textbf{不可预测}（例如比较两个随机整数的大小）而发生预测失误，处理器必须紧急刹车、\textbf{清空整条流水线}并丢弃所有推测计算的半成品，单次误预测惩罚往往高达 20 个以上时钟周期！
+
+讲者还借此插播了一段影响深远的体系结构安全史——2018 年曝光的 \textbf{Meltdown 与 Spectre} 漏洞（几乎波及近二十年来所有主流处理器）。处理器在撤销错误推测执行时虽然严谨地回滚了寄存器等核心架构状态，却未能抹除推测访存对\textbf{缓存系统（Cache）}留下的痕迹，攻击者得以通过缓存计时侧信道窃取密码与隐私数据。这表明，不可预测的分支既伤害运行性能，又在底层埋下了推测执行侧信道的安全隐患。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_16_meltdown_spectre.jpg}
+\caption{推测执行缓存侧信道漏洞 Meltdown 与 Spectre 报道截图及其对不可预测分支的警示\vtag}
+\end{figure}
+\srcnote{00:39:45--00:40:00}
+
+\subsection{无分支最小值：布尔值取负构造全 1/全 0 掩码}
+
+如何完全不借助 \texttt{if} 或 \texttt{?:}，仅靠算术与位运算算出两整数的最小值？答案融合了第 1 章的补码全 1 性质与第 3 章的异或自逆恒等式：
+\begin{equation}
+\label{eq:branchless_min}
+r = y \oplus \big((x \oplus y) \ \& \ -(x < y)\big)
+\end{equation}
+\begin{itemize}
+    \item 其中 $x, y$ 表示待比较的两个整数，$r$ 表示二者中的较小值；
+    \item 关系表达式 $(x < y)$ 在 C 语言中不产生控制流分支，仅直接产出整数 $1$（真）或 $0$（假）；
+    \item $-(x < y)$ 在 $x < y$ 时生成 $-1$（补码全 1 掩码），与 $x \oplus y$ 按位与后原样保留 $x \oplus y$，再与 $y$ 异或即得 $y \oplus (x \oplus y) = x$；而在 $x \ge y$ 时生成 $-0 = 0$（全 0 掩码），按位与得 $0$，再与 $y$ 异或即得 $y \oplus 0 = y$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_17_branchless_min.jpg}
+\caption{无分支最小值位技巧表达式及基于 C 布尔整数语义的两种情形严密证明\vtag}
+\end{figure}
+\srcnote{00:43:15--00:43:30}
+
+\subsection{有序数组归并：restrict、分支预测分析与编译器反超}
+
+将无分支技巧推进到实战场景——归并排序中的核心子程序 \texttt{merge}，负责将长度分别为 \texttt{na}、\texttt{nb} 的两个有序数组 \texttt{A}、\texttt{B} 合并进输出数组 \texttt{C}。讲义源码（图~\ref{fig:merge_restrict}）中有两处值得留意的 C 语言细节：一是形参上的 \texttt{\_\_restrict} 关键字，它向编译器承诺指针 \texttt{A}、\texttt{B}、\texttt{C} 指向互不重叠的内存区域（无别名 aliasing），从而释放编译器进行更激进的重排与向量化优化；二是由于现代机器按字节寻址，对指向 64 位整数的指针执行 \texttt{++} 时，底层地址实际递增的是 8 字节而非 1 字节。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_18_merge_restrict.jpg}
+\caption{有序数组归并函数 pointer 实现与 \_\_restrict 指针非别名关键字契约说明\vtag}
+\label{fig:merge_restrict}
+\end{figure}
+\srcnote{00:44:45--00:45:00}
+
+逐一审视 \texttt{merge} 函数内部的四处分支（图~\ref{fig:merge_branches} 与表~\ref{tab:merge_branches}），可以清晰分辨出真正值得动刀的性能瓶颈：三个 \texttt{while} 循环条件在几乎每一轮都保持为真、仅在退出循环的最后一次才翻转为假，因此高度可预测；唯独主循环内部的 \texttt{if (*A <= *B)} 取决于两路输入元素的随机大小交错，硬件根本无从预测，而且它正好处于执行次数最多的核心热循环内！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{figures/fig_19_merge_branch_predict.jpg}
+\caption{归并函数内四处控制流分支的硬件可预测性逐项诊断结果表\vtag}
+\label{fig:merge_branches}
+\end{figure}
+\srcnote{00:49:30--00:49:45}
+
+\begin{table}[H]
+\centering
+\caption{有序数组归并函数四处分支的可预测性与优化优先级诊断}
+\label{tab:merge_branches}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{@{} c p{4.2cm} c p{5.8cm} @{}}
+\toprule
+分支编号 & 对应代码条件 & 可预测？ & 硬件预测行为解释 \\
+\midrule
+1 & \texttt{while (nb > 0)} & 是（Yes） & 尾部拷贝循环除最后退出一次外恒为真 \\
+2 & \texttt{while (na > 0)} & 是（Yes） & 尾部拷贝循环除最后退出一次外恒为真 \\
+3 & \texttt{if (*A <= *B)} & \textbf{否（No）} & 位于主循环核心，取决于输入数值交错分布，误预测代价高 \\
+4 & \texttt{while (na > 0 \&\& nb > 0)} & 是（Yes） & 主循环除任一数组耗尽退出时外恒为真 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+利用无分支最小值技巧，可以将主循环中不可预测的分支 3 彻底消除（清单~\ref{lst:branchless_merge}）：先以 \texttt{long cmp = (*A <= *B);} 取得 0/1 比较结果，再用位掩码算出当前较小元素写入 \texttt{*C++}，随后利用 \texttt{A += cmp; na -= cmp;} 与 \texttt{B += !cmp; nb -= !cmp;} 无分支地推进对应指针与计数器（其中 \texttt{!} 为逻辑非运算符，课堂俗称 bang）。
+
+\begin{lstlisting}[language=C, caption={消除主循环不可预测分支的无分支归并实现}, label={lst:branchless_merge}]
+static void merge(int64_t * __restrict C,
+                  int64_t * __restrict A,
+                  int64_t * __restrict B,
+                  size_t na, size_t nb) {
+    while (na > 0 && nb > 0) {
+        long cmp = (*A <= *B);
+        long min = *B ^ ((*B ^ *A) & (-cmp));
+        *C++ = min;
+        A += cmp;  na -= cmp;
+        B += !cmp; nb -= !cmp;
+    }
+    while (na > 0) { *C++ = *A++; na--; }
+    while (nb > 0) { *C++ = *B++; nb--; }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_20_merge_branchless_clang.jpg}
+\caption{无分支归并代码及 clang -O3 下手写无分支反而不如编译器自动优化的实测警示\vtag}
+\end{figure}
+\srcnote{00:51:45--00:52:00}
+
+然而，Leiserson 教授紧接着抛出了一个极富启发性的反转：大约十多年前，这份手写无分支归并确实能比原始分支版本快约 20\%；但到了今天，在现代机器上配合 \texttt{clang -O3} 编译时，\textbf{手写无分支版本反而通常比原始分支版本更慢}！原因在于现代编译器已经足够聪明，能够自动把简洁的 \texttt{if (*A <= *B)} 翻译为硬件专用的\textbf{条件传送指令（conditional move, \texttt{cmov}）}，既消除了分支又大幅减少指令数；相反，晦涩的手工位掩码反而会干扰编译器的模式识别，也增加了源码阅读障碍。
+
+既然现代编译器连无分支归并都能自动搞定，那为什么我们还要学习位运算技巧？讲者总结了图~\ref{fig:why_bithacks} 中的五大理由（并在课堂上幽默地补了第六条——马上到来的 Project 1 会直接用到它们！）：第一，看懂编译器生成的汇编代码与中间表示（IR）究竟做了什么；第二，当编译器因别名或复杂度顾虑未能自动优化时，能亲手补位；第三，单字位技巧能自然推广到 SIMD 向量寄存器上的位、字节与字级并行技巧；第四，这类思想在密码学、图形学与组合搜索等其他领域反复出现；第五，探索位技巧本身充满智力乐趣。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_21_why_learn_bithacks.jpg}
+\caption{现代编译器日益强大背景下仍需系统学习位运算技巧的五大工程理由\vtag}
+\label{fig:why_bithacks}
+\end{figure}
+\srcnote{00:52:45--00:53:00}
+
+\subsection{模加法：避开昂贵除法与编译器等价性验证}
+
+本节最后一个分支消除案例是\textbf{模加法}：已知 $0 \le x < n$ 且 $0 \le y < n$，计算 $r = (x + y) \bmod n$。直接写 \texttt{r = (x + y) \% n;} 在 $n$ 非编译期常量时会触发整数除法指令，而整数除法的延迟通常是整数乘法的 2 至 4 倍。讲者还以应用数学家的身份吐槽了 C 语言 \texttt{\%} 运算符的设计缺陷：它实现的是\textbf{求余（remainder）}而非数学模运算——当被除数为负而 $n$ 为正时，\texttt{\%} 会返回负数而非最小非负剩余，极易埋下隐蔽 Bug。
+
+在非负有界前提 $0 \le x, y < n$ 下，和 $z = x + y$ 至多为 $2n - 2$，因此根本无需除法：只需一次条件减法 \texttt{r = (z < n) ? z : z - n;}。若想进一步消除三元条件中的不可预测分支，可套用与无分支最小值完全相同的掩码思路：
+\begin{equation}
+\label{eq:mod_add_branchless}
+z = x + y, \qquad r = z - \big(n \ \& \ -(z \ge n)\big)
+\end{equation}
+\begin{itemize}
+    \item 其中 $x, y$ 表示满足 $0 \le x < n$ 与 $0 \le y < n$ 的非负整数，$n$ 表示模数；
+    \item $z = x + y$ 表示原始和，逻辑比较 $(z \ge n)$ 产出 $1$ 或 $0$；
+    \item 当 $z \ge n$ 时 $-(z \ge n) = -1$（全 1 掩码），表达式退化为 $z - n$；当 $z < n$ 时掩码为 $0$，表达式直接返回 $z$。
+\end{itemize}
+
+同样地，讲者实际编译对比后发现：现代编译器对条件减法版本与式~\eqref{eq:mod_add_branchless} 的无分支版本最终生成了完全一致的机器码。这再次印证了“保持源码清晰、依托编译器与汇编检查做决策”的现代性能工程准则。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_22_modular_addition.jpg}
+\caption{模加法三种实现演进：取余除法、三元条件减法与无分支位掩码减法对照\vtag}
+\end{figure}
+\srcnote{00:55:15--00:55:30}
+
+\begin{warningbox}{语义警示：C 语言 \texttt{\%} 求余不等于数学模运算}
+Leiserson 教授特别指出，在绝大多数 C 家族语言中，\texttt{\%} 实际上是向零截断的\textbf{求余运算符}而非数论中的最小非负剩余：当 $x + y < 0$ 而 $n > 0$ 时，\texttt{(x + y) \% n} 会产出负数，直接用作哈希表或循环缓冲区下标将导致数组负下标越界！因此，只有在确认输入严格非负（或显式加上 $n$ 再取余）的前提下，才能安全地将 \texttt{\%} 视作模运算。
+\end{warningbox}
+
+\subsection{本章小结}
+
+面对深流水线处理器高达 20 周期以上的分支误预测惩罚，利用 C 布尔比较结果（0/1）取负生成全 0/全 1 掩码，可以将不可预测分支转化为纯数据流指令。但实测表明，对简单最小值、归并与模加法，现代优化编译器（如 \texttt{clang -O3}）已能通过条件传送指令做到同等甚至更优；理解无分支技巧的真正价值在于读懂编译器输出、在编译器失效处精准介入，并将思路迁移至向量化与复杂领域。
+
+% =====================================================================
+\section{2 的幂次技巧、最低位 1 与德布鲁因序列}
+\label{sec:powers_debruijn}
+% =====================================================================
+
+如果说前面的无分支技巧正逐步被现代编译器接管，那么围绕“2 的幂次”展开的三项位技巧——向上取整至 2 的幂次、提取最低有效 1 比特以及基于\textbf{德布鲁因序列（De Bruijn sequence）}的尾随零计数——则充分展现了纯组合数学与二进制算术交汇时的惊人威力。
+
+\subsection{向上取整至 2 的幂次：减 1 后的位泛洪算法}
+
+在内存分配器对齐、哈希表扩容与动态缓冲区管理中，经常需要将给定正整数 $n$ 向上取整到不小于 $n$ 的最小 2 的幂次，数学上记作：
+\begin{equation}
+\label{eq:round_up_pow2}
+P(n) = 2^{\lceil \lg n \rceil}
+\end{equation}
+\begin{itemize}
+    \item 其中 $n$ 表示待向上取整的正整数（以 64 位无符号整数 \texttt{uint64\_t} 存储）；
+    \item $\lg n = \log_2 n$ 表示以 2 为底的对数，$\lceil \cdot \rceil$ 表示向上取整函数；
+    \item $P(n)$ 表示满足 $P(n) \ge n$ 的最小 2 的幂次。
+\end{itemize}
+
+用循环逐位左移寻找该值既缓慢又自带分支。位技巧的解法极为优雅：先对 $n$ 执行一次 \texttt{--n}，随后依次将 $n$ 右移 $1, 2, 4, 8, 16, 32$ 位并与自身按位或，最后执行一次 \texttt{++n} 即可直接得到精确答案（图~\ref{fig:round_up} 与清单~\ref{lst:pow2_debruijn}）。
+
+这一算法背后的直觉被称为\textbf{位泛洪（bit flooding）}：
+\begin{enumerate}
+    \item \textbf{为何必须先执行 \texttt{--n}？}这是为了妥善处理边界情形——如果输入 $n$ 本身恰好就是 2 的幂次（例如 $n = 2^m$），它原本只在第 $m$ 位有一个 1；若直接泛洪再加 1，就会错算成 $2^{m+1}$。先减 1 之后，无论 $n$ 原本是否为精确幂次，新数值的最高有效 1 都精确落在第 $\lceil \lg n \rceil - 1$ 位！
+    \item \textbf{逐倍右移按位或}：右移 1 位并按位或后，最高有效 1 及其右侧 1 位共连续 2 位变成 1；再右移 2 位按位或，连续 4 位变成 1；继续右移 4、8、16、32 位按位或，仅需 $\lg 64 = 6$ 步就能将最高有效 1 右侧的全部低位彻底填满为 1，得到 $2^{\lceil \lg n \rceil} - 1$。
+    \item \textbf{末步 \texttt{++n}}：对全 1 低位加 1 触发一路向左的进位，瞬间进位至第 $\lceil \lg n \rceil$ 位并将低位全归零，精准输出 $2^{\lceil \lg n \rceil}$。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_23_round_up_pow2.jpg}
+\caption{向上取整至 2 的幂次：先减 1 处理精确幂边界再经 6 步逐倍右移按位或泛洪加 1\vtag}
+\label{fig:round_up}
+\end{figure}
+\srcnote{00:59:00--00:59:15}
+
+\subsection{提取最低有效 1 比特掩码：\texttt{x \& (-x)}}
+
+给定一个非零机器字 $x$，如何用一条极其简短的表达式构造出一个“仅在 $x$ 最低有效 1（least-significant 1）所在位置为 1、其余位全为 0”的掩码？答案正是 Leiserson 教授最钟爱的位技巧之一——把 $x$ 与其补码相反数 $-x$ 做按位与：
+\begin{equation}
+\label{eq:lsb_mask}
+r = x \ \& \ (-x)
+\end{equation}
+\begin{itemize}
+    \item 其中 $x$ 表示任意非零补码整数；
+    \item $-x = (\sim x) + 1$ 表示 $x$ 的算术相反数；
+    \item $r$ 表示一个恰好等于 2 的幂次的单比特掩码，其唯一置 1 位即 $x$ 的最低有效 1 所在位置。
+\end{itemize}
+
+回顾第 1 章式~\eqref{eq:comp_identity} 揭示的补码结构规律，式~\eqref{eq:lsb_mask} 的正确性便一目了然：在高于最低有效 1 的所有高位上，$-x$ 与 $x$ 逐位相反，按位与必得 0；在低于最低有效 1 的所有低位上，$-x$ 与 $x$ 均为 0，按位与仍得 0；唯独在最低有效 1 这一列，$-x$ 与 $x$ 同为 1，按位与得以唯一幸存！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_24_least_significant_1.jpg}
+\caption{提取最低有效 1 比特掩码 x \& (-x) 的位级对齐示例与补码取反原理解析\vtag}
+\end{figure}
+\srcnote{01:00:45--01:01:00}
+
+\subsection{德布鲁因序列：常数时间计算尾随零（2 的幂次对数）}
+
+拿到单比特掩码 $r = x \ \& \ (-x)$（它是某个 2 的幂次 $2^j$）后，自然引出下一个问题：如何快速求得该唯一 1 比特所在的下标 $j = \lg r$？这等价于统计二进制数末尾连续 0 的个数，即\textbf{尾随零计数（Count Trailing Zeros, CTZ）}。
+
+图~\ref{fig:debruijn_code} 展示了一段乍看之下宛如黑魔法的代码：只需把 64 位 2 的幂次 $x$ 乘以一个看似随机的 64 位十六进制魔数 \texttt{deBruijn = 0x022fdd63cc95386d}，将乘积右移 58 位（$64 - 6 = 58$），再用得到的 6 比特无符号数去索引一张 64 项静态查表数组 \texttt{convert[64]}，仅凭一次乘法、一次移位和一次查表就能在常数时间内直接读出 $\lg x$！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_25_ctz_debruijn_code.jpg}
+\caption{64 位德布鲁因魔数乘以 2 的幂次后右移 58 位索引 64 项查表实现常数时间尾随零计数\vtag}
+\label{fig:debruijn_code}
+\end{figure}
+\srcnote{01:01:30--01:01:45}
+
+这并非玄学，而是建立在组合数学中著名的\textbf{德布鲁因序列（De Bruijn sequence）}之上：一个长度为 $2^k$ 的二元德布鲁因序列 $s$ 是一个循环 0/1 串，它满足\textbf{全部 $2^k$ 个长度为 $k$ 的不同 0/1 子串都在 $s$ 中恰好出现且仅出现一次}。以 $k = 3$（字宽 $2^3 = 8$）为例，8 比特串 \texttt{0b00011101} 就是一个德布鲁因序列：从第 0 位到第 7 位依次循环截取连续 3 比特窗口，得到的 8 个子串（\texttt{000, 001, 011, 111, 110, 101, 010, 100}）互不重复、恰好遍历 0 到 7 的所有 3 比特编码！
+
+利用这一完美双射性质，将序列 $s$ 乘以 $x = 2^j$ 等价于把 $s$ 左移 $j$ 位（由于德布鲁因序列开头恰好排布了 $k$ 个前导 0，常规左移在低位补 0 与循环左移在最后几位上完全吻合，不会破坏唯一性）。随后右移 $2^k - k$ 位提取最高 $k$ 比特，便可作为无冲突的完美哈希下标查表还原出移位量 $j$：
+\begin{equation}
+\label{eq:debruijn_shift}
+\lg x = \mathrm{convert}\Big[\big(x \cdot s_{\mathrm{deBruijn}}\big) \gg (2^k - k)\Big]
+\end{equation}
+\begin{itemize}
+    \item 其中 $x = 2^j$ 表示待求对数（尾随零个数）的 $2^k$ 位 2 的幂次；
+    \item $s_{\mathrm{deBruijn}}$ 表示长度为 $2^k$ 的德布鲁因常量（$k = 6$ 对应 64 位，$2^k - k = 58$；$k = 3$ 对应 8 位，$2^k - k = 5$）；
+    \item $\mathrm{convert}[\cdot]$ 表示将唯一的高 $k$ 比特子串映射回对应移位下标 $j$ 的静态转换表。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_26_debruijn_k3_proof.jpg}
+\caption{德布鲁因序列定义、k=3（8 比特）循环子串完美哈希演示及硬件内建指令 \_\_builtin\_ctz\vtag}
+\end{figure}
+\srcnote{01:06:15--01:06:30}
+
+\begin{importantbox}{细节解惑：为何常规左移能无缝替代循环左移？}
+德布鲁因序列的定义要求子串在\textbf{循环移位}意义下唯一，而硬件乘法 $x \cdot s_{\mathrm{deBruijn}}$（其中 $x = 2^j$）执行的是低位补 0 的\textbf{普通左移}。之所以不会出错，秘诀在于所选德布鲁因常量 $s_{\mathrm{deBruijn}}$ 的最高 $k$ 位恰好安排为全 0（例如 $k = 3$ 时的 \texttt{00011101} 与 64 位常量 \texttt{0x022fdd63cc95386d} 开头均为 6 个前导 0）：因此当最后几次移位把开头前导 0 卷绕到低位时，循环左移卷入的本来就全是 0，与普通左移低位补 0 严丝合缝！
+\end{importantbox}
+
+清单~\ref{lst:pow2_debruijn} 汇总了向上取整至 2 的幂次与基于德布鲁因序列求最低有效 1 下标的完整 C 代码。
+
+\begin{lstlisting}[language=C, caption={向上取整至 2 的幂次与 64 位德布鲁因尾随零计数实现}, label={lst:pow2_debruijn}]
+uint64_t round_up_pow2(uint64_t n) {
+    --n;
+    n |= n >> 1;
+    n |= n >> 2;
+    n |= n >> 4;
+    n |= n >> 8;
+    n |= n >> 16;
+    n |= n >> 32;
+    return ++n;
+}
+
+int ctz64_debruijn(uint64_t x) {
+    const uint64_t deBruijn = 0x022fdd63cc95386dULL;
+    static const int convert[64] = {
+         0,  1,  2, 53,  3,  7, 54, 27,  4, 38, 41,  8, 34, 55, 48, 28,
+        62,  5, 39, 46, 44, 42, 22,  9, 24, 35, 59, 56, 49, 18, 29, 11,
+        63, 52,  6, 26, 37, 40, 33, 47, 61, 45, 43, 21, 23, 58, 17, 10,
+        51, 25, 36, 32, 60, 20, 57, 16, 50, 31, 19, 15, 30, 14, 13, 12
+    };
+    uint64_t lsb = x & (-x);
+    return convert[(lsb * deBruijn) >> 58];
+}
+\end{lstlisting}
+
+\begin{knowledgebox}{工程现实：硬件内建指令 \texttt{\_\_builtin\_ctz} 与嵌入式适用场景}
+尽管德布鲁因乘法查表已经极其迅速，绝大多数现代通用处理器（x86/ARM）都在硬件层面直接提供了专门的尾随零计数指令，在 GCC/Clang 中可通过编译器内建函数 \texttt{\_\_builtin\_ctz(x)}（以及 64 位版本 \texttt{\_\_builtin\_ctzll(x)}）直接调用，速度远胜手工软件技巧。但当工程师面对缺乏此类专用指令的精简嵌入式微控制器，或在构建无硬件支持的特殊位宽查表哈希时，德布鲁因序列依然是无可替代的利器。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章展示了二进制算术与组合数学结合的三颗明珠：向上取整至 2 的幂次通过“先减 1 再 6 步泛洪加 1”将循环压缩为固定 8 条直线算术指令；\texttt{x \& (-x)} 借助补码特性一步孤立最低有效 1；德布鲁因序列则以一次乘法、一次右移 58 位与一次 64 项查表实现了 $O(1)$ 尾随零求解，并在现代通用 CPU 上与硬件内建指令 \texttt{\_\_builtin\_ctz} 形成软件与硬件的互补对照。
+
+% =====================================================================
+\section{置位计数（Popcount）：稀疏清零、查表与并行分治}
+\label{sec:popcount}
+% =====================================================================
+
+统计一个机器字 $x$ 中包含多少个 1 比特，被称为\textbf{置位计数（Population Count, Popcount）}，在信息检索、位图索引、密码学与棋类引擎中出现频率极高。Leiserson 教授跳过逐比特扫描的朴素循环，循序渐进地呈现了三种不断突破复杂度与硬件瓶颈的算法：稀疏清零法、字节查表法以及 $\Theta(\lg w)$ 字内并行分治法，并借查表法首次引入了计算机多级存储延迟层次的定量认知。
+
+\subsection{方法一：反复清除最低有效 1（稀疏场景利器）}
+
+如果一个 64 位字中只有寥寥几个 1，逐位检查全部 64 位显然做了大量无用功。借鉴与 \texttt{x \& (-x)} 同源的补码借位思想，将 $x$ 减去 1 后，最低有效 1 会借位翻转为 0、其右侧所有 0 翻转为 1，而其左侧所有高位保持原样。因此，将 $x$ 与 $x - 1$ 按位与即可精准清除当前的最低有效 1：
+\begin{equation}
+\label{eq:kernighan_clear}
+x \leftarrow x \ \& \ (x - 1)
+\end{equation}
+\begin{itemize}
+    \item 其中 $x$ 表示当前剩余的待计数机器字；
+    \item $x - 1$ 在 $x$ 最低有效 1 处变为 0、低位全变为 1、高位不变；
+    \item 每执行一次式~\eqref{eq:kernighan_clear} 恰清除一个 1 比特，循环直至 $x = 0$，总迭代次数精确等于 $x$ 中 1 的个数。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_27_popcount_kernighan.jpg}
+\caption{Popcount 方法一：通过 x \&= x - 1 逐次清除最低有效 1 及其稠密输入退化分析\vtag}
+\end{figure}
+\srcnote{01:08:15--01:08:30}
+
+当输入字非常稀疏（只含少量 1）时，该算法极为快捷；但对于随机稠密字（平均一半比特为 1），最坏时间复杂度依然与字宽 $w$ 成正比，未能打破 $O(w)$ 的渐近瓶颈。
+
+\subsection{方法二：256 项字节查表法与多级存储延迟瓶颈}
+
+第二种思路借鉴了第 2 讲的\textbf{预计算与编译期初始化}规则：提前构造一张长度为 256 的静态常量表 \texttt{count[256]}，其中第 $i$ 项记录单字节值 $i \in [0, 255]$ 所含的 1 的个数（0 有 0 个 1，1 有 1 个 1，……，255 有 8 个 1）。运行时每次用 \texttt{x \& 0xFF} 取出最低 8 比特查表累加，再将 $x$ 右移 8 位，只需至多 $w/8$ 次迭代即可处理完整个机器字。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_28_popcount_table_latency.jpg}
+\caption{Popcount 方法二：256 字节查表实现与寄存器至主存 DRAM 的典型访存延迟层级\vtag}
+\end{figure}
+\srcnote{01:10:15--01:10:30}
+
+自然会有人追问：既然 8 比特（256 项）查表能把循环次数缩小 8 倍，那为什么不干脆建一张 16 比特（65536 项）甚至 32 比特的大表，一次查表就出答案？答案直指现代计算机的\textbf{存储层次延迟（Memory Hierarchy Latencies）}！表~\ref{tab:mem_latency} 汇总了讲义给出的各级存储典型访问延迟：现代 CPU 一级数据缓存（L1 Cache）通常仅有约 32K 字节（32 KB），查表数组一旦扩大，就会迅速挤爆 L1 缓存、溢向 L2/L3 甚至耗时高达 200 个时钟周期的主存 DRAM，访存延迟的暴涨将彻底吞噬减少迭代次数带来的收益。
+
+\begin{table}[H]
+\centering
+\caption{现代处理器各级存储层次的典型访问延迟（按 64 字节缓存行计）}
+\label{tab:mem_latency}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{@{} >{\bfseries}p{3.0cm} c p{7.6cm} @{}}
+\toprule
+存储层级 & 典型延迟（时钟周期） & 性能工程含义（结合讲者课堂数据） \\
+\midrule
+寄存器（Register） & 1 & 处理器每周期可同时读取多个寄存器，无访存瓶颈 \\
+L1 缓存（L1-cache） & 4（约 4--5） & 典型数据缓存容量仅约 32K 字节，大查找表极易溢出 \\
+L2 缓存（L2-cache） & 10（约 10--12） & 容量更大，但延迟已达寄存器操作的十倍量级 \\
+L3 缓存（L3-cache） & 40（约 30--50） & 多核共享末级缓存，跨核访问代价显著上升 \\
+主存（DRAM） & 200（最低约 150） & 一旦发生末级缓存缺失，单次访存即耗费上百时钟周期 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{方法三：字内并行分治（SWAR）与硬件内建指令}
+
+有没有一种方法既完全不查内存（全部留在 1 周期寄存器内完成），又能从渐近意义上把时间复杂度从 $O(w)$ 压低到对数级？答案正是经典的\textbf{字内并行分治（Parallel Divide-and-Conquer / SWAR）}算法！其核心时间复杂度为：
+\begin{equation}
+\label{eq:swar_complexity}
+T_{\mathrm{SWAR}}(w) = \Theta(\lg w)
+\end{equation}
+\begin{itemize}
+    \item 其中 $w$ 表示机器字宽（例如 32 位需 5 步，64 位需 6 步）；
+    \item $T_{\mathrm{SWAR}}(w)$ 表示全程在寄存器内通过移位、掩码与加法完成置位计数的时间复杂度。
+\end{itemize}
+
+算法的精妙之处在于把一个 64 位机器字当作并行的多通道向量来分治归约：
+\begin{enumerate}
+    \item 构造 6 个交替掩码 $M_0, M_1, \dots, M_5$，其中 $M_0 = (01)^{32}$ 逐比特交替，$M_1 = (0^2 1^2)^{16}$ 每 2 比特交替，$M_2 = (0^4 1^4)^8$ 每 4 比特交替，直至 $M_5 = 0^{32} 1^{32}$。
+    \item \textbf{第 1 步}：用 \texttt{x \& M0} 取出全部偶数位，用 \texttt{(x >> 1) \& M0} 取出全部奇数位，二者相加。此时机器字被自然划分为 32 个相邻的 2 比特字段，\textbf{每个 2 比特字段内部存放的恰好是原字对应 2 比特的置位计数}（范围 0 到 2，恰好不会溢出 2 比特）。
+    \item \textbf{第 2 至第 6 步}：依次将相邻的 2 比特计数合并为 4 比特计数、4 比特合并为 8 比特计数、8 比特合并为 16 比特计数，直至最终整字归约出一个完整的置位总数！图~\ref{fig:swar_trace} 完整演示了一个 32 位字历经 5 步归约最终精确得出 17 的位级演进。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_29_popcount_swar_trace.jpg}
+\caption{32 位字并行分治 Popcount 逐层归约追踪：经 5 步移位掩码加法精确累加至 17\vtag}
+\label{fig:swar_trace}
+\end{figure}
+\srcnote{01:14:30--01:14:45}
+
+仔细观察清单~\ref{lst:popcount_swar} 与图~\ref{fig:swar_code} 会发现一个极为巧妙的常数优化细节：前两步必须对移位前后两项分别先与掩码按位与再相加（避免相邻 2 比特或 4 比特字段相加时产生进位污染高位字段）；但从第 3 步（8 比特字节归约）起，单个 4 比特字段的最大计数仅为 4，两项相加最大为 8，远小于 8 比特字段的容量上限 255，绝不可能发生跨字段进位溢出！因此第 3 至第 6 步可以直接先相加再统一与掩码按位与，省去了近一半的掩码与指令。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_30_popcount_swar_code.jpg}
+\caption{64 位字内并行分治 Popcount 完整掩码构造、对数复杂度分析与防溢出化简要点\vtag}
+\label{fig:swar_code}
+\end{figure}
+\srcnote{01:15:30--01:15:45}
+
+\begin{lstlisting}[language=C, caption={64 位字内并行分治（SWAR）置位计数完整实现}, label={lst:popcount_swar}]
+uint64_t popcount64_swar(uint64_t x) {
+    /* Alternating masks: (0^k 1^k) */
+    const uint64_t M5 = ~((~0ULL) << 32); /* 0x00000000FFFFFFFF */
+    const uint64_t M4 = M5 ^ (M5 << 16);  /* 0x0000FFFF0000FFFF */
+    const uint64_t M3 = M4 ^ (M4 <<  8);  /* 0x00FF00FF00FF00FF */
+    const uint64_t M2 = M3 ^ (M3 <<  4);  /* 0x0F0F0F0F0F0F0F0F */
+    const uint64_t M1 = M2 ^ (M2 <<  2);  /* 0x3333333333333333 */
+    const uint64_t M0 = M1 ^ (M1 <<  1);  /* 0x5555555555555555 */
+
+    /* First two stages mask before add to avoid field overflow */
+    x = ((x >>  1) & M0) + (x & M0);
+    x = ((x >>  2) & M1) + (x & M1);
+    /* Remaining stages cannot overflow their field widths */
+    x = ((x >>  4) + x) & M2;
+    x = ((x >>  8) + x) & M3;
+    x = ((x >> 16) + x) & M4;
+    x = ((x >> 32) + x) & M5;
+    return x;
+}
+\end{lstlisting}
+
+与尾随零计数类似，现代主流处理器也已将置位计数固化为单条硬件指令，程序员在 Clang/GCC 中可直接调用内建函数 \texttt{\_\_builtin\_popcount}（传入无符号整型 \texttt{unsigned int x}，以及 64 位版本 \texttt{\_\_builtin\_popcountll}）。讲者也提醒了两项工程细节：部分编译器需要显式开启特定目标指令集开关（如 \texttt{-mpopcnt} 或 \texttt{-march=native}）才会发射真硬件指令，且过度依赖编译器扩展可能略微降低代码可移植性。最后，幻灯片留下一道精巧的自测思考题：如何用一条 \texttt{popcount} 指令快速求出 2 的幂次 $x$ 的对数 $\lg x$？（利用前文补码借位规律不难验证：对于 $x = 2^j$，$x - 1$ 恰好是 $j$ 个连续的 1，因此 \texttt{\_\_builtin\_popcount(x - 1)} 直接就等于 $\lg x$！）
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_31_popcount_builtin.jpg}
+\caption{硬件置位计数内建指令 \_\_builtin\_popcount、编译器开关可移植性警示与对数练习\vtag}
+\end{figure}
+\srcnote{01:16:00--01:16:15}
+
+\begin{importantbox}{Popcount 三重演进启示：从算法减法到硬件层次与字内并行}
+\begin{enumerate}
+    \item \textbf{稀疏清零法}（\texttt{x \&= x - 1}）：贴合输入稀疏特性，但稠密输入退化为 $O(w)$。
+    \item \textbf{256 字节查表法}：以小表换常数倍加速，但受制于 32K 字节 L1 缓存容量与 200 周期 DRAM 延迟墙，表尺寸不可无限扩张。
+    \item \textbf{并行分治 SWAR}：全程驻留 1 周期寄存器，以 $\Theta(\lg w)$ 步并行归约打破线性瓶颈，并成为理解现代 SIMD 向量并行归约的最佳前奏；若有硬件支持，则首选 \texttt{\_\_builtin\_popcount}。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{本章小结}
+
+置位计数（Popcount）堪称单讲内最完整的一次性能工程阶梯演练：从按 1 的个数迭代的 \texttt{x \&= x - 1}，到受多级存储延迟（1 周期寄存器 vs. 200 周期 DRAM）约束的 256 项字节查表，再到全程不碰内存的 $\Theta(\lg w)$ 字内并行分治，直至直接调用硬件内建指令，完整展现了数据结构、内存层次与位级并行的深度协同。
+
+% =====================================================================
+\section{综合实战：基于三位向量的极速 n 皇后回溯}
+\label{sec:nqueens}
+% =====================================================================
+
+课程最后将全讲所学的掩码、移位、按位布尔运算与 \texttt{x \& (-x)} 全部融会贯通，投入到一个极具历史渊源的组合搜索经典问题——\textbf{$n$ 皇后问题（The $n$-Queens Problem）}中。该问题最早由 Max Bezzel 于 1848 年提出（恰好比 2020 年授课早了 172 年，连大数学家高斯都曾研究过它）：在 $n \times n$ 国际象棋棋盘上放置 $n$ 个皇后，使得任意两个皇后互不攻击（即不同行、不同列、不同对角线），要求统计全部合法摆法的总数。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_32_nqueens_problem.jpg}
+\caption{n 皇后问题定义、皇后行/列/双对角线攻击方向及 8x8 棋盘一例对称合法解\vtag}
+\end{figure}
+\srcnote{01:17:45--01:18:00}
+
+\subsection{棋盘表示的四级演进：从 \texorpdfstring{$n^2$}{n²} 字节压缩至三个 32 位整数}
+
+标准求解策略是按行推进的回溯搜索（backtracking search）：逐行尝试在每一列落子，若当前行所有列均被上方已落皇后攻击，则回溯到上一行调整位置。决定回溯程序运行速度上限的核心，恰恰是\textbf{棋盘状态的表示方式}。讲者沿着“数据结构压缩”的思路展示了四级递进：
+
+\begin{enumerate}
+    \item \textbf{朴素二维数组（$n^2$ 字节）}：每个格点占 1 字节表示有无皇后，检查冲突需要沿列和两条对角线反复循环扫描。
+    \item \textbf{二维位图（$n^2$ 比特）}：压缩了空间，但冲突判定仍需逐格检查。
+    \item \textbf{一维列号数组（$n$ 字节）}：利用“每行必恰有一个皇后”的约束，只记录第 $i$ 行皇后所在的列号，但每次冲突检测仍需遍历之前所有已放置的行。
+    \item \textbf{三个长度为 $n$ 的位向量（3 个 32 位机器字）}：终极位技巧表示！因为 $n > 32$ 时搜索空间呈指数爆炸在可接受时间内本就无法穷举完成，所以每个长度为 $n$ 的位向量都能轻松塞进单个 32 位寄存器字中！
+\end{enumerate}
+
+这三个位向量直接编码“当前行哪些列正遭受上方皇后的攻击”（置 1 表示危险不可落子，置 0 表示安全）：
+\begin{itemize}
+    \item \texttt{down}：记录当前行受到上方皇后\textbf{正下方列攻击}的比特位；
+    \item \texttt{left}：记录当前行受到上方皇后\textbf{左下对角线攻击}的比特位；
+    \item \texttt{right}：记录当前行受到上方皇后\textbf{右下对角线攻击}的比特位。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_33_nqueens_bitvector_down.jpg}
+\caption{n 皇后三位向量表示：down 列占用掩码的安全判定与进入下一行时的按位或更新\vtag}
+\end{figure}
+\srcnote{01:22:45--01:23:00}
+
+\begin{knowledgebox}{状态压缩思维：从“存棋盘”转向“存约束前沿”}
+前三种表示法都在忠实记录“皇后摆在棋盘哪里”，每次落子不得不回头扫描历史行；而三位向量法彻底转换了视角——它根本不保存历史棋盘，只维护当前行所面对的\textbf{动态攻击前沿（down、left、right）}。由于 $n > 32$ 的穷举搜索本就超出算力边界，整个棋盘的约束前沿只需三个 32 位寄存器即可完整承载，实现了空间占用与冲突更新时间的双重压缩。
+\end{knowledgebox}
+
+\subsection{12 行极速递归代码：全寄存器内的位级并行搜索}
+
+假设当前行试图在列掩码 \texttt{place}（仅单比特为 1）处落子，当且仅当该位在 \texttt{down | left | right} 中为 0 时安全；一旦落子，向下一行递归传递的新攻击掩码只需一条按位或加一次移位即可在单周期内一次性更新整行全部 $n$ 列的冲突状态：
+\begin{equation}
+\label{eq:nqueens_update}
+\mathrm{down}' = \mathrm{down} \mid p, \qquad
+\mathrm{left}' = ((\mathrm{left} \mid p) \ll 1) \ \& \ m, \qquad
+\mathrm{right}' = (\mathrm{right} \mid p) \gg 1
+\end{equation}
+\begin{itemize}
+    \item 其中 $p$（即 \texttt{place}）表示当前行选定落子位置的单比特掩码；
+    \item $m = (1 \ll n) - 1$（即 \texttt{mask}）表示低 $n$ 位全为 1 的棋盘有效宽度掩码；
+    \item $\mathrm{down}', \mathrm{left}', \mathrm{right}'$ 分别表示进入下一行后更新得到的列攻击、左下对角线（向高位左移 1 位并用 $m$ 截断出界位）与右下对角线（向低位右移 1 位）位向量。
+\end{itemize}
+
+图~\ref{fig:nqueens_code} 与清单~\ref{lst:nqueens_code} 呈现了源自 Tony Lezard 于 1991 年一封广为流传的电子邮件的传奇 C 语言实现。整段代码几乎集齐了本讲全部高光技巧：先用 \texttt{possible = \textasciitilde(down|left|right) \& mask} 一步算出当前行全部合法落子位；再用 \texttt{place = possible \& -possible}（第 5 章最低有效 1 技巧）瞬间跳到下一个合法列，彻底省去对非法列的空转遍历；每次递归返回后用 \texttt{possible \&= \textasciitilde place}（第 2 章清零位技巧）移除已探索的列；当 \texttt{down == mask} 时说明全部 $n$ 列均已安全落子，直接返回 1 计入解数！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_34_nqueens_code.jpg}
+\caption{源自 Tony Lezard（1991）的三位向量极速 n 皇后 C 递归实现与根调用方式\vtag}
+\label{fig:nqueens_code}
+\end{figure}
+\srcnote{01:24:45--01:25:00}
+
+\begin{lstlisting}[language=C, caption={基于三位向量与最低有效 1 遍历的极速 n 皇后回溯代码}, label={lst:nqueens_code}]
+/* Root call for an n x n board: queens((1U << n) - 1, 0, 0, 0) */
+int32_t queens(uint32_t mask, uint32_t down,
+               uint32_t left, uint32_t right) {
+    int32_t count = 0;
+    if (down == mask) {
+        return 1;
+    }
+    uint32_t possible = ~(down | left | right) & mask;
+    while (possible != 0) {
+        uint32_t place = possible & (-possible);
+        possible &= ~place;
+        count += queens(mask,
+                        down | place,
+                        ((left | place) << 1) & mask,
+                        (right | place) >> 1);
+    }
+    return count;
+}
+\end{lstlisting}
+
+\begin{importantbox}{为何这 12 行代码快如闪电？}
+该实现不仅用位并行一次算清整行 $n$ 列的冲突状态、用 \texttt{possible \& (-possible)} 跳过所有非法列（呼应第 2 讲“消除无效迭代”规则），更重要的是：\textbf{全部状态仅占 4 个 32 位无符号整数，编译器能够将几乎所有变量全程固定在 1 周期 CPU 寄存器中}，除函数调用本身的极少量栈帧开销外几乎不触碰内存数组，实现了存储密度与指令效率的双重极致。
+\end{importantbox}
+
+\subsection{本章小结}
+
+$n$ 皇后位向量解法是全讲位运算思想的巅峰总汇：它把二维棋盘压缩为 \texttt{down}、\texttt{left}、\texttt{right} 三个 32 位整数，用一次按位或与移位完成整行冲突传播，并用 \texttt{x \& (-x)} 精准枚举合法空位，把原本密集的二维内存扫描变成了纯粹的全寄存器单周期位运算。
+
+% =====================================================================
+\section{总结与延伸}
+\label{sec:conclusion}
+% =====================================================================
+
+在收官阶段，Leiserson 教授为希望深入探索位级艺术的读者列出了一份极具含金量的延伸书单，并以一句一语双关的名言为全讲画上句号——\textbf{“支持计算机科学，因为每一个微小的比特都至关重要（Support computer science: every little bit counts）。”}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_35_further_reading.jpg}
+\caption{位运算技巧四大权威延伸参考资料：Anderson 汇总、Knuth 卷 4A、国际象棋编程维基与 Warren 专著\vtag}
+\end{figure}
+\srcnote{01:25:45--01:26:00}
+
+\subsection{权威延伸资料与课后 DIGI-COMP II 实机演示要点}
+
+讲义推荐的四部经典参考资料各具侧重，适合按需查阅：
+\begin{enumerate}
+    \item \textbf{Sean Eron Anderson, ``Bit Twiddling Hacks''（2009）}：斯坦福经典在线速查手册，汇集了数十种常用 32 位位运算技巧；虽然年代偏早以 32 位代码为主，但绝大多数核心思想都能平滑推广至 64 位。
+    \item \textbf{Donald E. Knuth, \textit{The Art of Computer Programming}, Volume 4A（2011, Section 7.1.3）}：高德纳《计算机程序设计艺术》第 4A 卷专门辟出整节系统论述“位级操纵与组合算法”，理论深度无出其右。
+    \item \textbf{Chess Programming Wiki}：国际象棋引擎（棋盘位图 bitboard）开发者的知识宝库，包含海量面向棋盘状态压缩与快速着法生成的实战位技巧——与 MIT 6.172 后续的类象棋实战项目直接相关。
+    \item \textbf{Henry S. Warren, \textit{Hacker's Delight}（《高效程序的奥秘》，2003）}：位运算领域的百科全书，不仅涵盖整数位技巧，还深入剖析了如何对 IEEE 754 浮点数比特表示直接施展位技巧。
+\end{enumerate}
+
+值得一提的是，在正课结束后的约 18 分钟（\texttt{01:26:05--01:43:46}），Leiserson 教授特意切换镜头用办公室里的复刻版机械计算机 \textbf{DIGI-COMP II} 做了三段生动的现场实机演示：一是二进制弹珠累加器逐球进位计数（从 1 进位到 8）；二是严格遵循本讲公式 $-x = (\sim x) + 1$，将 6 位补码负数 \texttt{101100} 先全位翻转求反码再滚球加 1，机械输出正确结果 \texttt{010100}；三是通过“重复加法 + 累加器初值保留”演示了类似融合乘加（FMA）的 $3 \times 10 = 30$ 机械乘法。这堂物理演示让“抽象二进制算术与底层硬件状态机完全同构”的理念变得触手可及。
+
+\subsection{综合提炼与课程脉络衔接}
+
+将第 3 讲与第 2 讲（Bentley 规则）及后续编译与体系结构课程串联起来，可以提炼出三条贯穿现代性能工程的清醒准则：
+
+\begin{itemize}
+    \item \textbf{位技巧本质上是面向机器字的极致“打包编码 + 消除分支 + 寄存器驻留”}：从安全位域写入到三位向量 $n$ 皇后，每一步都是在用机器字宽换取空间压缩与字内并行度（SWAR），本质上与第 2 讲“打包与编码”“预计算”“消除无效迭代”一脉相承。
+    \item \textbf{警惕“看似聪明实则减速”的微架构陷阱}：本讲反复用铁证打破了“代码越玄妙越快”的迷思——无临时变量异或交换因为制造串行依赖链破坏 ILP 而变慢；手写无分支归并在 \texttt{clang -O3} 下因为干扰编译器的 \texttt{cmov} 识别而比朴素 \texttt{if} 更慢；盲目扩大 Popcount 查表尺寸则会撞上 32K 字节 L1 缓存墙并跌入 200 周期 DRAM 泥潭。
+    \item \textbf{构建“人工巧思 vs. 编译器/硬件原语”的分层决策框架}：对乘以 2 的幂次、简单无分支最小值/归并/模加法，应写出清晰健壮的源码（善用 \texttt{\_\_restrict} 与无符号类型避免 UB）并交由编译器自动优化；对 \texttt{ctz} 与 \texttt{popcount}，在现代通用 CPU 上优先采用硬件内建指令 \texttt{\_\_builtin\_ctz} 与 \texttt{\_\_builtin\_popcount}；而把工程师真正的位技巧创造力集中在编译器无法替代的领域——\textbf{位向量状态压缩（如 $n$ 皇后与棋类 bitboard）、字内并行分治归约（SWAR）以及面向 SIMD 向量寄存器的位级算法设计}。
+\end{itemize}
+
+\begin{importantbox}{位技巧工程决策速查：三层优先策略}
+在实际性能工程中，面对位级优化机会应按如下三层优先级做出取舍：
+\begin{enumerate}
+    \item \textbf{优先调用硬件原语与编译器自动优化}：对常量乘除、简单分支条件赋值（\texttt{min}/\texttt{merge}/模加）、尾随零计数（\texttt{\_\_builtin\_ctz}）与置位计数（\texttt{\_\_builtin\_popcount}），优先编写清晰无 UB 的标准 C 代码并核查 \texttt{-O3} 汇编输出，切忌盲目手写晦涩代码干扰编译器生成 \texttt{cmov} 或专用指令。
+    \item \textbf{警惕微架构反噬}：任何破坏指令级并行（如异或交换的串行依赖链）或挤爆 32K 字节 L1 缓存（如巨型 Popcount 查找表）的技巧，都必须以实测墙钟耗时而非直觉为准。
+    \item \textbf{把人工巧思投入结构级位压缩与字内并行}：当问题可以通过位向量压缩状态（如三位向量 $n$ 皇后、棋盘 bitboard）或借 SWAR 并行分治在单周期寄存器内一次处理整字多通道数据时，手工位运算技巧往往能带来编译器无法自动发明的数量级突破。
+\end{enumerate}
+\end{importantbox}
+
+\begin{knowledgebox}{实战检验建议：亲手对比 \texttt{-O3} 汇编输出}
+建议读者将本讲中“常规分支归并 vs. 无分支归并”以及“常规条件模加 vs. 无分支位掩码模加”两对函数分别用 \texttt{clang -O3 -S} 编译为汇编代码并对照阅读，亲眼确认编译器如何发射条件传送指令（\texttt{cmov}），再尝试独立完成幻灯片留下的思考题（用 \texttt{\_\_builtin\_popcount(x - 1)} 求解 2 的幂次对数）并实测其与德布鲁因查表的耗时差异。
+\end{knowledgebox}
+
+\end{document}
