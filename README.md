@@ -22,6 +22,7 @@
 | 第 03 章 | 位运算技巧（补码、掩码、无分支归并、德布鲁因序列、并行分治 Popcount 与 n 皇后） | [03-bit-hacks](03-bit-hacks/)（[TeX](03-bit-hacks/notes.tex) / [PDF](03-bit-hacks/notes.pdf)） |
 | 第 04 章 | 汇编语言与计算机体系结构（x86-64 ISA、SSE/AVX 向量硬件与 Haswell 超标量流水线） | [04-assembly-language-and-computer-architecture](04-assembly-language-and-computer-architecture/)（[TeX](04-assembly-language-and-computer-architecture/notes.tex) / [PDF](04-assembly-language-and-computer-architecture/notes.pdf)） |
 | 第 05 章 | 从 C 语言到汇编（Clang/LLVM IR、SSA 与 phi 节点、语义属性及 Linux x86-64 调用约定） | [05-c-to-assembly](05-c-to-assembly/)（[TeX](05-c-to-assembly/notes.tex) / [PDF](05-c-to-assembly/notes.pdf)） |
+| 第 06 章 | 编译器的能力边界（LLVM 优化器 Pass 管道、优化报告、后端魔数除法、Mem2Reg、SROA、函数内联与并行循环优化） | [06-what-compilers-can-and-cannot-do](06-what-compilers-can-and-cannot-do/)（[TeX](06-what-compilers-can-and-cannot-do/notes.tex) / [PDF](06-what-compilers-can-and-cannot-do/notes.pdf)） |
 
 ### 目录布局
 
@@ -60,7 +61,13 @@ Notebook/                                      # 仓库根目录（整门课程�
 │   ├── cover.jpg
 │   └── figures/
 │       └── fig_*.jpg
-└── 06-<short-topic>/                          # 后续章节按相同结构扩展
+├── 06-what-compilers-can-and-cannot-do/       # 第 06 章独立目录
+│   ├── notes.tex
+│   ├── notes.pdf
+│   ├── cover.jpg
+│   └── figures/
+│       └── fig_*.jpg
+└── 07-<short-topic>/                          # 后续章节按相同结构扩展
 ```
 
 > **章节命名约定**：每章目录统一采用 `NN-short-topic`（两位补零序号 + 全小写 `kebab-case` 短横线连接，无空格），例如 `01-intro-matrix-multiplication`、`02-bentley-rules-for-optimizing-work`，便于跨平台脚本、Git 与终端按章节顺序排列。

@@ -1,0 +1,958 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：编译器的能力边界}
+\newcommand{\notesubtitle}{Lecture 06: What Compilers Can and Cannot Do（LLVM 优化器深度剖析）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲人：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-09-17（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:21:03（4863 秒）}
+\newcommand{\videourl}{https://youtu.be/9ywqtLJ-gss}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：系统梳理 Clang/LLVM 优化器的架构模型、优化报告诊断标志、Bentley 规则与编译器能力边界，并通过后端算术指令选择、Mem2Reg、SROA、函数内联及并行循环优化五大核心机制揭示“编译器能做什么、不能做什么”。
+\end{tcolorbox}
+\vspace{0.6cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Clang/LLVM 编译架构、Pass 模型与优化报告}
+\label{sec:arch-reports}
+% ============================================================================
+
+在 MIT 6.172 的前两讲中，课程已经沿着编译工具链的两端分别打通了底层汇编架构（第 4 讲）以及从 C 语言源码经预处理、语法分析生成 LLVM 中间表示（IR）的流程（第 5 讲）。本讲作为编译专题的收官之作，正式聚焦于整条编译流水线的核心枢纽——\textbf{LLVM 优化器（LLVM Optimizer）}。主讲人 Jonathan Ragan-Kelley 首先从宏观编译生态切入，剖析现代优化器的模块化 Pass 管道模型，并展示如何借助编译器优化报告（Optimization Remarks）窥探编译器在幕后所做的每一次变换与妥协。
+
+\subsection{编译流水线定位与 LLVM 多前端多后端生态}
+
+在标准的 Clang/LLVM 编译流水线中，一份 C 源文件（例如 \texttt{CollisionWorld.c}）首先经过预处理器展开宏与头文件得到 \texttt{.i} 文件，再由 Clang 前端生成未经优化的 LLVM 中间表示 \texttt{.ll} 文件；随后 LLVM 优化器对这份 IR 实施一系列等价改写，产出优化后的 LLVM IR；最终由 LLVM 代码生成器将其映射为目标机器的 x86-64 汇编代码 \texttt{.s}。如图~\ref{fig:pipeline} 所示，第 5 讲覆盖了前端与 IR 语义，第 4 讲剖析了后端生成的汇编与硬件微架构，而本讲所要打开的黑盒，正是位于中间的 LLVM 优化器环节。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_pipeline.jpg}
+\caption{Clang 与 LLVM 编译流水线全貌及本讲在优化器环节的核心定位\vtag}
+\label{fig:pipeline}
+\end{figure}
+\srcnote{00:01:00--00:02:15}
+
+尽管本课程围绕 C 语言与 x86-64 展开讨论，但现代编译器工程早已不再为每一种语言与每一种处理器单独构建端到端编译器。LLVM 之所以成为当代编译基础设施的事实标准，核心在于它以统一的 LLVM IR 为中枢，解耦了语言前端与硬件后端：向上承接 C/C++、Rust、Swift、Haskell、Julia 以及图像处理领域专用语言 Halide 等多种前端；向下覆盖 x86-64、ARM、MIPS、PowerPC、NVIDIA PTX（GPU）与 Qualcomm Hexagon（移动 DSP）等异构后端（见图~\ref{fig:llvm-context}）。凡是接入 LLVM IR 的新语言，无需重头编写寄存器分配或循环优化，便可直接复用这套久经锤炼的优化基础设施；同样，新硬件只需实现一个 LLVM 后端，即可立刻获得整个语言生态的支持。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_llvm_context.jpg}
+\caption{LLVM 以统一中间表示为枢纽解耦多种语言前端与异构硬件后端的架构\vtag}
+\label{fig:llvm-context}
+\end{figure}
+\srcnote{00:02:15--00:04:45}
+
+然而，讲师也特别提醒了 LLVM 并非放之四海而皆准的银弹。在浏览器 JavaScript 引擎等即时编译（JIT）场景中，程序必须在页面加载后的毫秒级窗口内完成编译并开始执行；LLVM 庞大而厚重的静态优化流水线会带来难以接受的编译时开销，因此主流 JS 引擎（如 V8）往往另起炉灶，构建轻量级分层编译器。这也印证了性能工程的第一条铁律：任何系统架构决策都是在运行时性能与编译时开销之间寻找平衡。
+
+\begin{importantbox}{为何性能工程师必须深入理解编译器内部}
+主讲人在课程伊始归纳了剖析编译器优化器的六项核心工程价值：
+\begin{enumerate}
+  \item \textbf{决定性性能影响}：编译器优化级别与代码写法往往带来数量级的运行速度差异。
+  \item \textbf{节省人力成本}：凡是编译器能够稳定自动完成的机械化改写，工程师都不必手动重复。
+  \item \textbf{兼顾可读性与高性能}：理解编译器擅长何种抽象消除，有助于写出既清晰易维护又执行飞快的代码。
+  \item \textbf{弥合源码与底层差异}：只有掌握优化变换，才能读懂经由 \texttt{-O3} 改头换面后的 IR 与汇编。
+  \item \textbf{识别编译器失误}：编译器也会受限于别名分析不足或启发式失准而做出次优决策，甚至引入性能退化。
+  \item \textbf{与编译器高效协作}：通过精准的类型修饰、属性标注与循环结构设计，主动为编译器扫清优化障碍。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{优化器的 Pass 序列简化模型与固定次序权衡}
+
+打开 LLVM 优化器内部，其架构可以用一种简洁的管道模型来概括：优化器将输入的 LLVM IR 依次送入一连串相对独立的\textbf{转换阶段（Transformation Passes）}。每个 Pass 都负责分析当前 IR 的局部或全局性质，并在保证程序外部可观测语义不变的前提下对 IR 进行改写（见图~\ref{fig:simple-model}）。典型 Pass 包括将栈内存提升至寄存器的 \texttt{Mem2Reg}、结构体标量替换 \texttt{SROA}、公共子表达式消除 \texttt{CSE}、循环展开 \texttt{LoopUnroll} 以及局部窥孔优化 \texttt{Peephole} 等。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_simple_model.jpg}
+\caption{优化编译器按预设次序串联多个转换阶段对 LLVM IR 逐步改写的简化模型\vtag}
+\label{fig:simple-model}
+\end{figure}
+\srcnote{00:07:45--00:10:15}
+
+在 \texttt{-O3} 优化等级下，Clang/LLVM 默认会依次执行大约 70 到 100 个不同的 Pass。由于某一个 Pass 的改写常常会为先前已经运行过的 Pass 创造新的优化契机（例如函数内联之后会暴露出大量新的常量折叠和死代码消除机会），同一个 Pass 在整条管道中往往会被安排运行多次。所有 Pass 的排列次序被称为\textbf{阶段排序（Phase Ordering）}，它是编译器开发者基于海量真实基准程序反复调优后确定下来的预设序列。虽然理论上用户可以通过命令行标志微调管道次序，但在绝大多数工程实践中，沿用编译器默认管道顺序是更稳妥的选择；真正需要警惕的是：固定次序意味着编译器的优化效果有时会对源码的微小改写表现得异常敏感。
+
+\begin{knowledgebox}{关于 Pass 管道与优化级联效应的直觉}
+单个 Pass 所做的往往只是看似微不足道的局部清理——例如把一条栈加载替换成寄存器引用，或把一段 4 行的小函数复制到调用点。编译器的真正威力并不来自某个单一“神级 Pass”，而来自\textbf{多个简单 Pass 之间的连锁级联效应}：前序 Pass 剥离抽象外壳，后序 Pass 立即清理冗余指令，进而触发循环外提与向量化。后文的 N 体模拟案例将完整呈现这一级联过程。
+\end{knowledgebox}
+
+\subsection{编译器优化报告：诊断标志、实战解读与局限}
+
+既然优化器内部串联了近百个 Pass，工程师该如何确认自己的关键循环究竟有没有被外提、内联或向量化？Clang/LLVM 提供了内置的优化备注（Optimization Remarks）机制，允许编译器在编译期间以结构化诊断信息的形式汇报各 Pass 的执行结论（见图~\ref{fig:compiler-reports}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_compiler_reports.jpg}
+\caption{Clang 与 LLVM 提供的三类正则表达式优化报告命令行选项说明\vtag}
+\label{fig:compiler-reports}
+\end{figure}
+\srcnote{00:10:15--00:12:45}
+
+这组标志共有三个核心开关，其参数均为正则表达式（使用 \texttt{.*} 可匹配全部 Pass）：
+\begin{itemize}
+  \item \texttt{-Rpass=<regex>}：报告匹配该正则表达式且\textbf{成功执行}的代码变换。
+  \item \texttt{-Rpass-missed=<regex>}：报告匹配该正则表达式但\textbf{未能应用}的优化尝试。
+  \item \texttt{-Rpass-analysis=<regex>}：输出对应优化 Pass 内部所做的\textbf{代价评估或可行性分析结论}，用于定位“为何未优化”。
+\end{itemize}
+
+课堂上以 6.172 课程项目中的 \texttt{CollisionWorld.c} 为例，执行命令 \texttt{clang -O3 -std=gnu11 -c CollisionWorld.c -Rpass=.* -Rpass-analysis=.*}，得到了如图~\ref{fig:report-example} 所示的典型输出片段。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_report_example.jpg}
+\caption{在 CollisionWorld 源文件上开启全部优化与分析报告后的终端输出实例\vtag}
+\label{fig:report-example}
+\end{figure}
+\srcnote{00:12:45--00:14:30}
+
+逐条拆解这份诊断输出，可以非常直观地读懂编译器的思维轨迹：
+\begin{enumerate}
+  \item 第 92 行：报告 \texttt{hoisting load}（来自 \texttt{-Rpass=licm}）表明循环不变量外提（LICM）成功将 \texttt{collisionWorld} 结构体中的 \texttt{numOfLines} 成员加载提到了循环之外，避免每次迭代重复访存。
+  \item 第 91 行：报告 \texttt{load of type i32 eliminated}（来自 \texttt{-Rpass=gvn}）表明全局值编号（GVN）识别出冗余的 32 位整数加载并将其消除。
+  \item 第 79 行：先由分析报告（\texttt{-Rpass-analysis=inline}）指出碰撞检测函数 \texttt{lineWallCollision} 可以被内联到 \texttt{updateLines} 中，评估代价为 \texttt{cost=245}，恰好低于启发式阈值 \texttt{threshold=250}；紧接着成功报告（\texttt{-Rpass=inline}）确认该内联已落实。主讲人特别强调，245 与 250 仅差 5 分——只要开发者在该函数中多添几行代码，内联就会悄无声息地失效，性能可能陡然跳水。
+  \item 第 135 行：向量化分析报告（\texttt{-Rpass-analysis=loop-vectorize}）指出 \texttt{loop not vectorized}，原因是循环控制流无法被向量化器理解，导致自动向量化受阻。
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{编译器优化报告的工程优势与固有局限对照}
+\label{tab:reports-pros-cons}
+\begin{tabular}{@{}p{0.22\textwidth}p{0.72\textwidth}@{}}
+\toprule
+维度 & 关键特征与工程提示 \\
+\midrule
+优势（Good News） & 能够直接定位哪些 Pass 在具体源码行列成功变换了代码；\texttt{-Rpass-analysis} 还能暴露内部代价估算与失败原因，免去纯靠猜测调优的盲目性。 \\
+局限（Bad News） & 开启 \texttt{.*} 后输出极其冗长且充斥大量 LLVM 内部术语（如 \texttt{licm}、\texttt{gvn}、\texttt{i32}）；并非所有 Pass 都实现了报告接口；单凭报告无法看清全局上下文，仍需结合 IR 与汇编综合研判。 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warningbox}{切忌将编译器报告当作全部真相}
+优化报告只是观察编译器的“窗口”而非完整日志。一方面，大量底层 Pass 根本不产出 remark；另一方面，看到 \texttt{inlined} 或 \texttt{hoisting load} 并不代表整段热点已经达到硬件极限。真正可靠的做法，是先用性能分析器锁定热点函数，再用定向正则（如 \texttt{-Rpass-analysis=loop-vectorize|inline}）过滤噪声，最后落回生成的 IR 或汇编核验指令质量。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章确立了理解现代优化编译器的三个顶层框架：其一，LLVM 通过统一 IR 解耦语言前端与硬件后端，使优化器成为跨语言、跨平台的共享资产，但在超低编译延迟的 JIT 场景中仍需权衡取舍；其二，优化器由 70 至 100 个按预设次序串联且可重复运行的 Pass 构成，其威力源于 Pass 间的连锁协同；其三，借助 \texttt{-Rpass}、\texttt{-Rpass-missed} 与 \texttt{-Rpass-analysis} 三类正则诊断标志，工程师可以洞察内联阈值（如 245 对 250）与向量化失败原因，但必须配合对 IR 术语和底层上下文的掌握才能准确解读。
+
+% ============================================================================
+\section{编译器优化全景：Bentley 规则对照与后端算术黑魔法}
+\label{sec:overview-arith}
+% ============================================================================
+
+在掌握了优化器的管道架构与诊断手段之后，紧接着的核心问题是：在第 2 讲系统学习过的“减少工作量”的 Bentley 规则中，究竟哪些可以放心交给现代编译器自动完成，哪些必须由软件性能工程师亲自动手？此外，是不是所有优化都发生在平台无关的 LLVM IR 阶段？本章将逐类梳理编译器的能力版图，并通过三段简短的 C 算术代码揭示后端指令选择阶段令人惊叹的底层技巧。
+
+\subsection{新 Bentley 规则与现代编译器能力边界对照}
+
+将第 2 讲的四大类 Bentley 规则——数据结构、循环、逻辑与函数——逐一映射到 Clang/LLVM 的自动优化能力上，可以得到一幅极其清晰的工程分工图景（见图~\ref{fig:bentley-vs-compiler} 与表~\ref{tab:bentley-compiler}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_bentley_vs_compiler.jpg}
+\caption{新 Bentley 规则与现代编译器自动优化能力逐项对照图（红线划去项表示难以自动完成）\vtag}
+\label{fig:bentley-vs-compiler}
+\end{figure}
+\srcnote{00:20:45--00:23:45}
+
+最引人注目的现象发生在\textbf{数据结构}类别：打包编码（Packing and encoding）、数据增强（Augmentation）、缓存（Caching）、预计算（Precomputation）、编译期初始化以及稀疏表示（Sparsity）几乎\textbf{全部被划去}。其根本原因在于 C 语言的抽象层次较低——C 标准对结构体成员的内存排布、指针算术及类型内存布局做出了严格约束，编译器无权擅自重排跨函数可见的数据结构内存布局，更不可能推断出领域语义级的稀疏性或缓存策略。正如讲师所言，在更高级别的语言或领域专用语言中，编译器或许能尝试部分布局重构，但在 C 语言层面，数据结构革新始终是性能工程师最核心的护城河。
+
+相比之下，\textbf{循环}与\textbf{逻辑}优化则是编译器的传统主战场。由于程序运行时间通常由循环主导，LLVM 内置了极其丰富的循环不变量外提（Hoisting）与循环展开（Loop unrolling）能力，并在满足严格无别名与依赖条件的前提下支持一定程度的循环融合（Loop fusion）与无效迭代消除；但涉及改变数组边界内存分配的哨兵技巧（Sentinels），编译器无法凭空添加哨兵元素。在逻辑层面，常量折叠与传播、公共子表达式消除、代数恒等变换、短路求值，以及受条件约束的测试重排与合并（例如将多路分支转化为跳转表），编译器均能高效处理；但基于输入分布先验知识的“构造快路径（Creating a fast path）”则需要人工介入。在函数层面，函数内联（Inlining）与尾递归消除（Tail-recursion elimination）属于编译器拿手好戏，但需要改变递归基线条件的递归粗化（Coarsening recursion）在 C 层面依然难以自动达成。
+
+\begin{table}[H]
+\centering
+\caption{新 Bentley 规则在 Clang/LLVM 中的自动化能力分类汇总}
+\label{tab:bentley-compiler}
+\begin{tabular}{@{}p{0.15\textwidth}p{0.39\textwidth}p{0.39\textwidth}@{}}
+\toprule
+类别 & 编译器可自动完成（带星号表示有前提限制） & 编译器难以自动完成（需工程师主导） \\
+\midrule
+数据结构 & 几乎无（受限于 C 内存布局语义） & 打包编码、数据增强、缓存、预计算、编译期初始化、稀疏表示 \\
+循环 & 循环外提、循环展开、循环融合*、消除无效迭代* & 哨兵（Sentinels） \\
+逻辑 & 常量折叠与传播、公共子表达式消除、代数恒等式、短路求值、测试重排*、合并测试* & 构造快路径（Creating a fast path） \\
+函数 & 函数内联、尾递归消除 & 递归粗化（Coarsening recursion） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+除了 Bentley 规则涵盖的经典变换外，现代编译器还承担着大量紧贴计算机体系结构、在 C 源码层面根本无法直接表达的底层优化任务（见图~\ref{fig:more-opts}）。例如：在数据结构层面执行物理寄存器分配（Register allocation）、内存到寄存器提升（Mem2Reg）、聚合标量替换（SROA）与内存对齐（Alignment）；在循环层面执行 SIMD 向量化、循环外移分支（Unswitching）、习惯用法替换（Idiom replacement）、并行循环分条（Parallel-loop stripmining），以及在 Clang/LLVM 中持续演进的循环裂变（Loop fission）、循环分块（Loop tiling）和循环交换（Loop interchange）；在逻辑与函数层面则包含强度削弱（Strength reduction）、死代码消除（DCE）、分支重排、全局值编号（GVN）以及无用参数消除等。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_more_opts.jpg}
+\caption{超越 Bentley 规则的更多现代编译器优化清单及持续演进的“移动靶”特性\vtag}
+\label{fig:more-opts}
+\end{figure}
+\srcnote{00:23:45--00:25:45}
+
+讲师用\textbf{“移动靶（Moving target）”}形容编译器的能力边界：LLVM 每隔 6 个月便发布一个主版本，编译器社区持续引入新的静态分析与代码变换。因此，不存在一份一劳永逸的穷举清单；性能工程师应当养成面向具体编译器版本实测并核验产物代码的习惯。
+
+\begin{importantbox}{人机分工的核心准则：把机械改写留给编译器，把语义重构留给人类}
+凡是依赖局部数据流分析、代数恒等式或硬件指令集细节的优化，现代编译器往往做得比人更细致且不破坏代码可读性；反之，凡是依赖高层算法复杂度、问题领域先验分布、内存布局重构或数据稀疏性的优化，编译器由于缺乏全局语义洞察几乎束手无策。理解这条分界线，才能把有限的工程精力投入到收益最高的改造点上。
+\end{importantbox}
+
+\subsection{不止于 IR：后端指令选择的算术黑魔法}
+
+前文提到大部分优化在 LLVM IR 层完成，但并非全部优化都止步于 IR。许多紧贴目标指令集微架构的精妙变换，只有在后端生成机器汇编时才会浮出水面。课堂通过三行对 32 位无符号整数 \texttt{uint32\_t n} 实施常数乘除的 C 代码进行了直观对比：
+\begin{lstlisting}[language=C, caption={C 源码中的三个常数算术运算示例}]
+uint32_t x = n * 8;
+uint32_t y = n * 15;
+uint32_t z = n / 71;
+\end{lstlisting}
+
+先观察经过中端优化后的 LLVM IR（见图~\ref{fig:arith-ir}）。对于 \texttt{n * 8}，由于 8 是 2 的幂次，LLVM 毫不意外地将其强度削弱为逻辑左移 3 位（\texttt{\%2 = shl nsw i32 \%0, 3}）；然而对于 \texttt{n * 15} 与 \texttt{n / 71}，IR 层看似毫无作为，依然老老实实地保留着整数乘法 \texttt{mul nsw i32 \%0, 15} 与无符号整数除法 \texttt{udiv i32 \%0, 71}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_arith_ir.jpg}
+\caption{三条常数算术运算在 C 源码与优化后 LLVM IR 中的对照表现\vtag}
+\label{fig:arith-ir}
+\end{figure}
+\srcnote{00:25:45--00:28:45}
+
+但是，一旦进入 x86-64 后端生成真实汇编（假设输入 \texttt{n} 存放在寄存器 \texttt{\%rdi} 中），画风骤变——三条语句全部演化出了超越 IR 表象的底层技巧（见图~\ref{fig:arith-asm}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_arith_asm.jpg}
+\caption{三条常数算术运算在 x86-64 汇编中的后端指令选择与魔数除法实现\vtag}
+\label{fig:arith-asm}
+\end{figure}
+\srcnote{00:28:45--00:37:00}
+
+\textbf{案例一：\texttt{n * 8} 弃用移位改用 \texttt{leal}。}后端并未生成左移指令，而是输出了单条加载有效地址指令 \texttt{leal (,\%rdi,8), \%eax}。x86 的 \texttt{lea}（Load Effective Address）原本用于计算复杂内存寻址公式 $\text{base} + \text{index} \times \text{scale} + \text{disp}$ 而不实际访存；当省略基址（默认为 0）并指定缩放因子为 8 时，它恰好算出 $8n$。之所以“滥用”地址指令做乘法，是因为现代 x86 处理器流水线为地址生成配备了独立的专用执行端口与轻量缩放 ALU，借道地址计算单元不仅延迟极低，还能腾出主算术逻辑单元（ALU）去并发处理其他算术指令。
+
+\textbf{案例二：\texttt{n * 15} 拆解为两条级联 \texttt{leal}。}虽然 15 不是 2 的幂，但后端将其因式分解为 $5 \times 3$，并巧妙转化为两次 \texttt{base + index * scale} 地址运算：
+\begin{equation}
+\label{eq:lea15}
+n \times 15 = (n + 4n) \times 3 = (n + 4n) + 2(n + 4n)
+\end{equation}
+其中：
+\begin{itemize}
+  \item $n$ 表示存放在寄存器 \texttt{\%rdi} 中的 32 位无符号输入整数；
+  \item $n + 4n$ 对应第一条指令 \texttt{leal (\%rdi,\%rdi,4), \%eax}，利用比例因子 4 计算中间值 $5n$ 并存入 \texttt{\%eax}；
+  \item $(n + 4n) + 2(n + 4n)$ 对应第二条指令 \texttt{leal (\%rax,\%rax,2), \%eax}，利用比例因子 2 将中间值再乘以 3 得到最终结果 $15n$，全程未动用高延迟的整数乘法器。
+\end{itemize}
+
+\textbf{案例三：\texttt{n / 71} 化身为 64 位定点数魔数乘法。}硬件整数除法是 x86 处理器中最昂贵的算术指令之一，延迟动辄数十个时钟周期。后端为此生成了 4 条不含除法指令的汇编序列：先将 32 位输入 \texttt{\%edi} 零扩展拷贝至 \texttt{\%eax}，再将巨大常数 \texttt{\$3871519817} 装入 \texttt{\%ecx}，执行 64 位乘法 \texttt{imulq \%rax, \%rcx}，最后逻辑右移 38 位（\texttt{shrq \$38, \%rcx}）。这里的神秘常数被称为\textbf{魔数（Magic Number）}，其数学构造如下：
+\begin{equation}
+\label{eq:magic-div}
+M = \left\lfloor \frac{2^{38}}{71} \right\rfloor + 1 = 3871519817, \qquad \left\lfloor \frac{n}{71} \right\rfloor = \left\lfloor \frac{n \cdot M}{2^{38}} \right\rfloor
+\end{equation}
+其中：
+\begin{itemize}
+  \item $M$ 表示编译器预先算好的 32 位无符号定点数乘数 3871519817；
+  \item $2^{38}$ 表示将二进制小数点固定左移 38 位所对应的缩放分母，从而用整数 $M$ 高精度近似分数 $1/71$；
+  \item $n$ 表示任意 32 位无符号被除数（$0 \le n < 2^{32}$），乘以 $M$ 后在 64 位寄存器中不发生溢出，再经右移 38 位截断小数部分即可精确还原整数商 $\lfloor n / 71 \rfloor$。
+\end{itemize}
+
+\begin{knowledgebox}{定点数视角与《Hacker's Delight》延伸}
+不同于小数点位置随指数浮动的浮点数，\textbf{定点数（Fixed-point Number）}将二进制小数点固定在字长的某个指定位置——小数点左侧权重为 $2^0, 2^1, \dots$，右侧权重为 $2^{-1}, 2^{-2}, \dots$。由于定点数加减乘运算与普通二进制整数几乎完全一致，编译器得以用一次宽整数乘法加一次位移彻底消灭昂贵的硬件常数除法。主讲人推荐对这类魔数推导与底层位运算技巧感兴趣的读者进一步研读经典著作 \emph{Hacker's Delight}（《高效程序的奥秘》）。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章通过两张全景图与一组汇编对照厘清了编译器的宏观能力边界：面对 C 语言程序，编译器擅长循环与局部逻辑的机械化变换，却受限于内存布局语义与高层意图缺失而无法自动完成数据结构重构、哨兵插入、快路径构造及递归粗化；同时，编译器能力是一个每 6 个月迭代一次的“移动靶”。在微观实现上，算术优化不仅发生在 IR 层，更在后端指令选择阶段充分榨取硬件特性——从借用 \texttt{leal} 地址执行端口实现乘 8 与乘 15，到利用定点数魔数 3871519817 与右移 38 位消除除以 71 的高延迟除法，充分体现了后端机器相关优化的威力。
+
+% ============================================================================
+\section{标量算术优化：-O0 保守策略与 Mem2Reg 寄存器提升}
+\label{sec:scalar-mem2reg}
+% ============================================================================
+
+在宏观建立起对 IR 层与后端优化的整体认知后，讲师把视角拉回到 LLVM IR 优化器的内部机制，按照“标量算术 $\rightarrow$ 结构体聚合 $\rightarrow$ 函数调用 $\rightarrow$ 并行循环”的递进顺序，逐步拆解编译器如何将丑陋保守的初始代码打磨为极致精炼的机器指令。本章聚焦最基础也最关键的第一步：\textbf{内存到寄存器提升（Mem2Reg）}。
+
+\subsection{最简标量函数在 -O0 下的膨胀与保守栈机策略}
+
+考虑一个简单到不能再简单的双精度浮点数乘法 C 函数：
+\begin{lstlisting}[language=C, caption={用于剖析 -O0 与 Mem2Reg 的最简标量乘法函数}]
+double multiply(double a, double b) {
+    return a * b;
+}
+\end{lstlisting}
+
+当使用 \texttt{clang -O0}（关闭所有优化）将其编译为 LLVM IR 时，生成的 IR 却出人意料地多达 8 条指令（见图~\ref{fig:scalar-o0}）。除了末尾真正执行乘法的 \texttt{fmul} 与返回指令 \texttt{ret} 之外，前面竟然平白多出了两条 \texttt{alloca}、两条 \texttt{store} 与两条 \texttt{load}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_scalar_o0.jpg}
+\caption{最简双精度乘法函数在关闭优化时生成大量栈内存指令的保守 LLVM IR\vtag}
+\label{fig:scalar-o0}
+\end{figure}
+\srcnote{00:37:30--00:40:45}
+
+为何 Clang 前端会对一个两行函数生成如此繁琐的“废话代码”？讲师解释了其中的软件工程哲学：虽然为这个特例写出精简前端轻而易举，但 Clang 前端必须正确编译\textbf{任意合法且极其复杂的 C 程序}。在 C 语言的抽象语义模型中，每一个局部变量逻辑上都拥有自己的内存地址（可以对其取地址 \texttt{\&a}、通过指针别名修改等），除非后续分析能够严格证明没有任何外部指针观测过它。因此，为了把前端逻辑保持得尽可能简单且绝对正确，Clang 前端采取了最保守的\textbf{栈机（Stack Machine）翻译策略}：无条件把所有局部变量与形参先分配到函数栈帧上，每次使用都从栈里读取，每次更新都写回栈中，把“化繁为简”的清理重任全权移交给后续统一的中端优化器。
+
+一旦打开最基础的优化级别 \texttt{-O1}，所有繁琐的栈分配与存取瞬间烟消云散，整个函数坍缩为干脆利落的两条 IR 指令：\texttt{\%3 = fmul double \%0, \%1} 与 \texttt{ret double \%3}（见图~\ref{fig:scalar-o1}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_scalar_o1.jpg}
+\caption{开启基础优化等级后标量乘法函数的 LLVM IR 立刻化简为单条浮点乘法与返回\vtag}
+\label{fig:scalar-o1}
+\end{figure}
+\srcnote{00:40:45--00:42:10}
+
+\begin{knowledgebox}{工程调试技巧：阅读基础 LLVM IR 优先使用 -O1 而非 -O0}
+主讲人分享了一条极具实操价值的经验：如果工程师只是想弄清楚某段 C 代码在逻辑上对应的基础 LLVM IR 结构，千万不要直接看 \texttt{-O0} 的输出——满屏无意义的 \texttt{alloca}/\texttt{store}/\texttt{load} 噪声会迅速淹没核心计算逻辑。建议改用 \texttt{-O1} 作为起点：\texttt{-O1} 尚未引入过于激进的循环重排或复杂向量化变换，却足以将冗长的栈访存展平为清爽易读的直线型 SSA 代码。
+\end{knowledgebox}
+
+\subsection{逐行剖析 -O0 代码与 Mem2Reg 两步消除法}
+
+为了看清优化器究竟是如何从 8 条指令演变成 2 条指令的，我们先逐行标注 \texttt{-O0} 下的每条 IR 语义（见图~\ref{fig:understand-o0}）：
+\begin{enumerate}
+  \item \texttt{\%3 = alloca double, align 8} 与 \texttt{\%4 = alloca double, align 8}：在当前函数栈帧上为两个局部变量分别开辟 8 字节对齐的双精度存储槽，并将两块栈内存的地址分别存入虚拟寄存器 \texttt{\%3} 与 \texttt{\%4}。
+  \item \texttt{store double \%0, double* \%3} 与 \texttt{store double \%1, double* \%4}：将传入函数的两个实参寄存器 \texttt{\%0} 与 \texttt{\%1} 分别写入刚才分配好的栈槽。
+  \item \texttt{\%5 = load double, double* \%3} 与 \texttt{\%6 = load double, double* \%4}：旋即又把刚存进去的值原封不动地从栈内存中重新读回虚拟寄存器 \texttt{\%5} 与 \texttt{\%6}。
+  \item \texttt{\%7 = fmul double \%5, \%6} 与 \texttt{ret double \%7}：执行浮点乘法并返回结果。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_understand_o0.jpg}
+\caption{逐行注释拆解未优化标量乘法 IR 中的栈槽分配、存入与重读流程\vtag}
+\label{fig:understand-o0}
+\end{figure}
+\srcnote{00:42:10--00:43:40}
+
+消除这批冗余栈操作的主力 Pass 正是位列管道前排的 \textbf{Mem2Reg（Promote Memory to Registers）}，其核心思想配合紧随其后的\textbf{死代码消除（Dead Code Elimination, DCE）}分为清晰的两步（见图~\ref{fig:mem2reg}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_mem2reg.jpg}
+\caption{Mem2Reg 将栈加载替换为原始实参寄存器并触发死代码消除的两步演示\vtag}
+\label{fig:mem2reg}
+\end{figure}
+\srcnote{00:43:40--00:46:40}
+
+\begin{itemize}
+  \item \textbf{第一步：用原始寄存器替换栈加载值。}观察 \texttt{fmul} 的第一个操作数 \texttt{\%5}，它加载自地址 \texttt{\%3}；向前追溯可见 \texttt{\%3} 是本地栈分配，中间没有任何分支或外部指针逃逸，唯一写入 \texttt{\%3} 的正是实参寄存器 \texttt{\%0}。因此编译器可以直接把 \texttt{fmul} 中的 \texttt{\%5} 替换为 \texttt{\%0}。
+  \item \textbf{第二步：消除死代码。}替换完成后，\texttt{\%5} 再无任何消费者，于是对应的 \texttt{load} 指令成为死代码；紧接着向 \texttt{\%3} 写入的 \texttt{store} 结果无人读取，也变成死代码；最终连最初的 \texttt{alloca \%3} 也再无任何指令引用，整条生命周期链被连根拔除。
+\end{itemize}
+
+对第二个参数 \texttt{\%6} 与 \texttt{\%1} 重复完全相同的两步操作后，8 行保守 IR 便无缝蜕变为 \texttt{-O1} 所呈现的 2 行最终形态。
+
+\begin{importantbox}{为什么静态单赋值（SSA）让 Mem2Reg 如虎添翼}
+课堂上有听众提问：如果原寄存器在存储之后又参与了其他运算，直接替换会不会读到被篡改的旧值？主讲人借此点明了 LLVM IR 采用\textbf{静态单赋值（Static Single Assignment, SSA）}形式的根本威力：与可被反复覆写的物理机器寄存器不同，LLVM IR 中的每一个虚拟寄存器（如 \texttt{\%0}、\texttt{\%5}）一生只被赋值一次，是严格\textbf{不可变（Immutable）}的唯一值标识。因此，只要分析确认某处 \texttt{load} 必然读取自某次 \texttt{store}，即可放心用被存入的那个不可变虚拟寄存器直接替换，绝无值被中途覆盖的风险。在包含条件分支和循环的真实 C 代码中，LLVM 的真实 Mem2Reg 实现还会自动插入 $\phi$（\texttt{phi}）节点以汇合不同控制流路径的值，功能极为强大。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章以最简标量乘法函数揭示了 Clang 前端与 LLVM 优化器之间“前端保守保正确、中端激进做清理”的职责划分。前端将所有局部变量视作栈内存对象以适配任意复杂 C 语义，而 Mem2Reg 依托 LLVM IR 的 SSA 不可变性，通过“值替换 + 死代码消除”两步法将绝大部分栈访存提升为纯寄存器运算。这也解释了为何在日常排查中以 \texttt{-O1} 观察基础 IR 远比 \texttt{-O0} 高效清晰。
+
+% ============================================================================
+\section{结构体优化：GEP 寻址开销与聚合标量替换（SROA）}
+\label{sec:struct-sroa}
+% ============================================================================
+
+标量局部变量的栈消除固然直观，但真实的高性能科学计算与系统代码中随处可见复合数据结构（\texttt{struct}）。一旦数据被封装进结构体，Clang 生成的初始 IR 会瞬间膨胀数倍，单纯依靠基础的标量级 Mem2Reg 往往力不从心。本章通过二维向量结构体加法案例，深入解析编译器如何借助\textbf{聚合标量替换（Scalar Replacement of Aggregates, SROA）}彻底瓦解结构体的内存访存开销。
+
+\subsection{结构体在 -O0 下的膨胀与 GEP 字段寻址}
+
+假设我们在 C 代码中定义了一个包含双精度坐标 \texttt{x}、\texttt{y} 的二维向量结构体 \texttt{vec\_t}，声明三个局部结构体变量 \texttt{a}、\texttt{b}、\texttt{c}，并执行按分量相加：
+\begin{lstlisting}[language=C, caption={二维向量结构体定义与分量相加 C 代码片段}]
+typedef struct vec_t {
+    double x, y;
+} vec_t;
+
+vec_t a; // %6
+vec_t b; // %7
+vec_t c; // %5
+...
+c = { a.x + b.x, a.y + b.y };
+\end{lstlisting}
+
+在 \texttt{-O0} 下编译这段简短的代码，Clang 生成了密密麻麻的 LLVM IR（见图~\ref{fig:struct-o0}）。首先，顶端出现三条 \texttt{alloca \%struct.vec\_t, align 8}，按某种顺序为局部变量 \texttt{c}、\texttt{a}、\texttt{b} 分别分配了栈槽 \texttt{\%5}、\texttt{\%6} 与 \texttt{\%7}。随后，真正执行两次浮点加法（\texttt{\%19 = fadd} 与 \texttt{\%25 = fadd}）的前后，包裹着多达 6 条 \texttt{getelementptr inbounds}（简称 GEP）、4 条 \texttt{load} 与 2 条 \texttt{store} 指令。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_struct_o0.jpg}
+\caption{二维向量结构体加法在 -O0 下生成的栈分配、GEP 偏移寻址与访存指令全貌\vtag}
+\label{fig:struct-o0}
+\end{figure}
+\srcnote{00:49:10--00:53:10}
+
+逐段解读其中的 GEP 寻址逻辑：计算 \texttt{c.x = a.x + b.x} 时，指令 \texttt{\%14 = getelementptr inbounds \%struct.vec\_t, \%struct.vec\_t* \%5, i32 0, i32 0} 计算结构体 \texttt{c}（地址 \texttt{\%5}）的第 0 个成员即 \texttt{c.x} 的内存地址；随后 \texttt{\%15} 与 \texttt{\%16} 组合完成 \texttt{a.x} 的地址计算与加载，\texttt{\%17} 与 \texttt{\%18} 完成 \texttt{b.x} 的地址计算与加载；待 \texttt{\%19 = fadd double \%16, \%18} 算出和后，存入 \texttt{\%14}。紧接着对第二个字段 \texttt{y} 重复完全镜像的操作，唯一区别是最后一个成员索引从 \texttt{i32 0} 变为 \texttt{i32 1}（分别计算 \texttt{c.y}、\texttt{a.y}、\texttt{b.y} 的地址并完成加载、相加与回写）。
+
+\subsection{结构体优化困境与聚合标量替换（SROA）核心思想}
+
+这段代码清晰暴露出复合数据结构给优化器带来的根本难题：程序逻辑上真正操作的只是独立的标量分量（\texttt{a.x}、\texttt{b.x}、\texttt{a.y}、\texttt{b.y}），但在初始 IR 中，这些标量全部被包裹在内存聚合体里，每一次读写都被迫经由 \texttt{alloca} 基址加上 GEP 偏移间接寻址。只要结构体作为一个整体滞留在栈内存中，常规标量优化就很难穿透指针偏移看清数据流。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_sroa_idea.jpg}
+\caption{结构体优化面临的间接寻址瓶颈与聚合标量替换（SROA）核心拆解思想\vtag}
+\label{fig:sroa-idea}
+\end{figure}
+\srcnote{00:53:10--00:53:55}
+
+针对这一瓶颈，LLVM 祭出了重量级中端优化——\textbf{聚合标量替换（Scalar Replacement of Aggregates, SROA）}（见图~\ref{fig:sroa-idea}）。SROA 的核心思路非常直白：既然局部结构体并未逃逸到外部未知指针中，就将其\textbf{彻底打散（Bust up）为各自独立的标量字段}，让每个字段像普通标量局部变量一样接受 Mem2Reg 提升与死代码消除。
+
+\subsection{逐步演示：瓦解输入结构体 a、b 与输出结构体 c}
+
+假定在省略号之前的代码中，\texttt{a.x} 与 \texttt{a.y} 最初分别由虚拟寄存器 \texttt{\%0} 与 \texttt{\%1} 写入，而 \texttt{b.x} 与 \texttt{b.y} 分别由虚拟寄存器 \texttt{\%2} 与 \texttt{\%3} 写入。SROA 与 Mem2Reg 联手推进的三个阶段如下：
+
+\textbf{阶段一：消解结构体 \texttt{a}。}将 \texttt{fadd} 中对 \texttt{a.x} 加载结果 \texttt{\%16} 的引用直接替换为 \texttt{\%0}，把 \texttt{a.y} 加载结果 \texttt{\%22} 直接替换为 \texttt{\%1}。引用切断后，为 \texttt{a} 计算字段地址的两条 GEP（\texttt{\%15}、\texttt{\%21}）、两条 \texttt{load}（\texttt{\%16}、\texttt{\%22}）以及顶部整个 \texttt{\%6 = alloca} 全部沦为死代码并被整批删除（见图~\ref{fig:sroa-a}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_sroa_a.jpg}
+\caption{SROA 将结构体 a 的两个分量替换为虚拟寄存器并连带删除全部 GEP 与栈分配\vtag}
+\label{fig:sroa-a}
+\end{figure}
+\srcnote{00:53:55--00:55:30}
+
+\textbf{阶段二：消解结构体 \texttt{b}。}以完全对称的方式，将 \texttt{\%18}（\texttt{b.x}）替换为 \texttt{\%2}，将 \texttt{\%24}（\texttt{b.y}）替换为 \texttt{\%3}；同样地，围绕 \texttt{\%7} 展开的所有 GEP、\texttt{load} 与 \texttt{alloca} 尽数清除（见图~\ref{fig:sroa-b}）。至此，两个输入结构体已经从栈内存中彻底蒸发，两条核心加法简化为纯粹的寄存器运算 \texttt{\%19 = fadd double \%0, \%2} 与 \texttt{\%25 = fadd double \%1, \%3}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_sroa_b.jpg}
+\caption{SROA 以相同机制消除结构体 b 的全部字段寻址、加载指令与局部栈分配\vtag}
+\label{fig:sroa-b}
+\end{figure}
+\srcnote{00:55:30--00:56:15}
+
+\textbf{阶段三：消解输出结构体 \texttt{c}。}此时只剩下一个棘手问题：作为输出结果的结构体 \texttt{c} 可能会作为一个整体被函数返回，或者作为实参传递给下一个函数。物理 CPU 的通用/浮点寄存器只能容纳单个 32 位或 64 位标量，无法直接“塞进”一个结构体，那么 IR 层该如何摆脱 \texttt{\%5 = alloca}？
+
+答案在于巧妙利用 LLVM IR 的高阶类型系统：尽管物理硬件寄存器不支持复合类型，但 \textbf{LLVM IR 的虚拟寄存器允许直接持有结构体类型的值（如 \texttt{\{ double, double \}}）}。优化器无需把 \texttt{c.x} 和 \texttt{c.y} 写回栈内存，而是凭空构造一个未初始化的结构体虚拟值 \texttt{undef}，再用两条 \texttt{insertvalue} 指令依次把两个加法结果装入第 0 个和第 1 个槽位（见图~\ref{fig:sroa-c}）。需要顺带勘误的是，幻灯片第 30 页图面误将第一条 \texttt{insertvalue} 的结果寄存器编号印为 \texttt{\%28}、源操作数印为 \texttt{\%14}，主讲人在课堂 00:57:58 处现场指出了这一笔误——按上下文逻辑，正确写法应是将 \texttt{\%19} 插入 \texttt{undef} 得到 \texttt{\%26}，再将 \texttt{\%25} 插入 \texttt{\%26} 得到最终的结构体寄存器 \texttt{\%27}。随着 \texttt{c} 的值迁移至虚拟结构体寄存器，原本为 \texttt{c} 保留的 \texttt{\%5 = alloca}、两条 GEP（\texttt{\%14}、\texttt{\%20}）及两条 \texttt{store} 也全部变成死代码被彻底删除。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_sroa_c.jpg}
+\caption{利用 LLVM 虚拟结构体寄存器与 insertvalue 指令彻底消除输出结构体 c 的栈操作\vtag}
+\label{fig:sroa-c}
+\end{figure}
+\srcnote{00:56:15--00:58:45}
+
+\begin{knowledgebox}{LLVM 虚拟结构体寄存器与 insertvalue / extractvalue 的桥梁意义}
+物理机器上并不存在“结构体寄存器”，但 LLVM IR 允许在中端优化阶段使用 \texttt{\{ double, double \}} 这类聚合值寄存器，并配套提供 \texttt{insertvalue}（向聚合值写入指定字段）与 \texttt{extractvalue}（从聚合值取出指定字段）两条纯值操作指令。这样做的巨大收益在于：\textbf{彻底摆脱指针别名分析的泥潭}。一旦数据脱离内存进入 SSA 聚合值，后续 Pass 无需再担忧指针指向冲突，只需做简单的局部代数与配对抵消，就能在下章所示的函数内联过程中把打包与解包双双化为乌有。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章以二维向量结构体 \texttt{vec\_t} 为切入点，完整拆解了复合数据在编译优化中的命运转折：在 \texttt{-O0} 下，结构体字段访问会产生大量 \texttt{alloca} 与 \texttt{getelementptr} 间接寻址指令；SROA 将非逃逸聚合体拆分为独立标量分量，结合 Mem2Reg 消除输入结构体 \texttt{a} 与 \texttt{b} 的全部栈操作，再借助 LLVM IR 独有的结构体类型虚拟寄存器与 \texttt{insertvalue} 指令彻底淘汰输出结构体 \texttt{c} 的内存分配。至此，哪怕使用了结构体封装，生成的中端 IR 也已实现“零栈访存”。
+
+% ============================================================================
+\section{N 体模拟实战：函数内联与跨 Pass 协同化简}
+\label{sec:nbody-inlining}
+% ============================================================================
+
+前两章分别演示了针对标量（Mem2Reg）与单个结构体（SROA）的优化机制。但在真实工程软件中，编译器的真正威力往往不来自某个孤立 Pass 的单兵作战，而来自\textbf{多个优化 Pass 组合串联产生的协同倍增效应}。本章将跟随主讲人走进一个经典的二维 N 体引力模拟（N-Body Simulation）案例，观察函数内联（Function Inlining）如何打通抽象边界，并与 SROA、死代码消除联手将多层嵌套的向量库调用彻底压平为零开销的裸标量运算。
+
+\subsection{二维 N 体模拟模型、数据结构与核心位置更新}
+
+N 体模拟的问题定义简洁而经典：在二维平面空间中存在 $n$ 个带有质量的点质体，任意两个质体之间均受万有引力相互作用而持续改变速度与位置（见图~\ref{fig:nbody-problem}）。任意质体 1 对质体 2 施加的引力满足牛顿万有引力定律：
+\begin{equation}
+\label{eq:gravitation}
+\mathbf{F}_{21} = \frac{G m_1 m_2}{\lvert \mathbf{r}_{12} \rvert^{2}}\,\operatorname{unit}(\mathbf{r}_{21})
+\end{equation}
+其中：
+\begin{itemize}
+  \item $\mathbf{F}_{21}$ 表示质体 1 作用在质体 2 上的二维引力矢量；
+  \item $G$ 表示万有引力常数，$m_1$ 与 $m_2$ 分别表示两个质体的标量质量；
+  \item $\lvert \mathbf{r}_{12} \rvert^{2}$ 表示两质体之间欧几里得距离的平方，可由二维向量辅助函数 \texttt{vec\_length2} 直接算出；
+  \item $\operatorname{unit}(\mathbf{r}_{21})$ 表示沿两质体连线方向的单位方向向量。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_nbody_problem.jpg}
+\caption{二维 N 体引力模拟的问题定义与牛顿万有引力定律数学表述\vtag}
+\label{fig:nbody-problem}
+\end{figure}
+\srcnote{00:58:55--00:59:40}
+
+在代码实现层面，每个质体由结构体 \texttt{body\_t} 表示，内含位置向量 \texttt{position}、速度向量 \texttt{velocity}、合力向量 \texttt{force}（均为上一章见过的 \texttt{vec\_t} 类型）以及标量质量 \texttt{mass}。顶层模拟驱动函数 \texttt{simulate} 则按时间步迭代 \texttt{nsteps} 次，每步先后调用 \texttt{calculate\_forces} 计算各质体所受合力，再调用 \texttt{update\_positions} 依时间步长 \texttt{time\_quantum} 推进所有质体的位置与速度（见图~\ref{fig:nbody-code}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_nbody_code.jpg}
+\caption{N 体模拟的顶层时间步主循环 simulate 与质体结构体 body\_t 定义\vtag}
+\label{fig:nbody-code}
+\end{figure}
+\srcnote{00:59:40--01:00:45}
+
+为了让高层物理公式保持清晰、简洁且易于维护，工程师自然会把二维向量的基础运算封装成一组小巧的静态辅助函数库（清单~\ref{lst:vec-helpers}），分别实现向量加法 \texttt{vec\_add}、标量缩放 \texttt{vec\_scale} 与长度平方 \texttt{vec\_length2}：
+\begin{lstlisting}[language=C, label={lst:vec-helpers}, caption={二维向量运算基础辅助函数库（对应幻灯片第 39 页）}]
+typedef struct vec_t {
+    double x, y;
+} vec_t;
+
+static vec_t vec_add(vec_t a, vec_t b) {
+    vec_t sum = { a.x + b.x, a.y + b.y };
+    return sum;
+}
+
+static vec_t vec_scale(vec_t v, double a) {
+    vec_t scaled = { v.x * a, v.y * a };
+    return scaled;
+}
+
+static double vec_length2(vec_t v) {
+    return v.x * v.x + v.y * v.y;
+}
+\end{lstlisting}
+
+有了这套抽象工具后，位置更新核心函数 \texttt{update\_positions} 写起来极为优雅（见图~\ref{fig:update-positions}）。在每一轮质体循环中，代码先根据合力与质量算出新速度，再用旧速度与新速度的平均值乘以时间步长更新质体位置：
+\begin{equation}
+\label{eq:nbody-update}
+\mathbf{v}_{\text{new}} = \frac{\Delta t}{m_i}\,\mathbf{F}_i, \qquad \mathbf{p}_{\text{new}} = \mathbf{p}_i + \frac{\Delta t}{2}\bigl(\mathbf{v}_i + \mathbf{v}_{\text{new}}\bigr)
+\end{equation}
+其中：
+\begin{itemize}
+  \item $\mathbf{v}_i$ 与 $\mathbf{v}_{\text{new}}$ 分别表示第 $i$ 个质体在当前时间步更新前与更新后的二维速度向量；
+  \item $\mathbf{F}_i$ 与 $m_i$ 分别表示第 $i$ 个质体所受合外力向量与标量质量；
+  \item $\Delta t$ 表示传入的时间步长参数 \texttt{time\_quantum}，除以 2.0 对应梯形法取平均速度；
+  \item $\mathbf{p}_i$ 与 $\mathbf{p}_{\text{new}}$ 分别表示质体更新前与更新后的二维位置向量，源码中通过三层嵌套调用 \texttt{vec\_add(..., vec\_scale(vec\_add(...), time\_quantum / 2.0))} 表达。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_update_positions.jpg}
+\caption{N 体模拟核心位置更新函数 update\_positions 及三层嵌套向量调用焦点区域\vtag}
+\label{fig:update-positions}
+\end{figure}
+\srcnote{01:01:30--01:02:45}
+
+\subsection{函数内联两步法与跨 Pass 冗余消除}
+
+这三层嵌套辅助函数调用让代码高度可读，却暗藏两大性能隐患：第一，若每次缩放两个浮点数都要真实执行一次函数调用（压栈、跳转、传递参数、返回），\textbf{函数调用本身的控制流开销甚至会远超那两次浮点乘法}；第二，更致命的是函数调用边界就像一堵不透明的墙，阻隔了调用者与被调者之间的公共子表达式消除、代数化简以及结构体打包解包消除。
+
+观察经过其他基础优化后 \texttt{update\_positions} 调用 \texttt{vec\_scale} 处的 LLVM IR：调用者先用两条 \texttt{extractvalue} 从聚合寄存器 \texttt{\%23} 中拆出 \texttt{\%24} 与 \texttt{\%25}，又将除以 2.0 强度削弱为乘以 \texttt{0.5}（\texttt{\%26 = fmul double \%2, 5.000000e-01}），再把这三个双精度数传给 \texttt{call \{ double, double \} @vec\_scale(...)}；而被调函数 \texttt{@vec\_scale} 的函数体本身小到只剩两条 \texttt{fmul}、两条 \texttt{insertvalue} 与一条 \texttt{ret}。
+
+既然 \texttt{vec\_scale} 如此短小精悍，编译器的\textbf{函数内联（Function Inlining）} Pass 便采取了最直接的“复制粘贴”策略，拆解为清晰的两步（见图~\ref{fig:inlining-steps}）：
+\begin{enumerate}
+  \item \textbf{步骤一：复制函数体至调用点。}将 \texttt{vec\_scale} 内部的乘法（重命名虚拟寄存器为 \texttt{\%4.in}、\texttt{\%5.in} 以维护 SSA 唯一性）与结构体打包指令直接粘贴到调用点下方，把形参替换为实参 \texttt{\%24}、\texttt{\%25}、\texttt{\%26}。
+  \item \textbf{步骤二：移除调用与返回指令。}删除原本的 \texttt{call @vec\_scale} 与粘贴过来的 \texttt{ret} 指令，并将后续代码对调用返回值 \texttt{\%27} 的所有引用重定向至内联体产出的 \texttt{\%29}。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_inlining_steps.jpg}
+\caption{将短小函数 vec\_scale 内联至 update\_positions 调用点的复制与删减两步法\vtag}
+\label{fig:inlining-steps}
+\end{figure}
+\srcnote{01:05:20--01:06:40}
+
+内联刚一落幕，真正的“连锁反应”立刻被触发。把视野往调用点下方多延伸两行便会发现一个荒诞的画面：内联进来的 \texttt{\%28} 与 \texttt{\%29} 刚刚费劲地用两条 \texttt{insertvalue} 把标量 \texttt{\%4.in} 与 \texttt{\%5.in} 打包进聚合结构体寄存器 \texttt{\%29}，紧接着外层 \texttt{update\_positions} 立刻又执行了两条 \texttt{extractvalue}（\texttt{\%30} 与 \texttt{\%31}），把它们原封不动地从 \texttt{\%29} 里拆了出来！在函数未内联之前，打包动作藏在 \texttt{vec\_scale} 内部，解包动作位于调用者内部，编译器隔墙相望无从察觉；一旦内联推倒了这堵墙，后续清理 Pass 立即看穿这对毫无意义的“先打包、紧接着解包”操作，直接把 \texttt{\%30} 与 \texttt{\%31} 替换为 \texttt{\%4.in} 与 \texttt{\%5.in}，并将中间 4 条聚合打包解包指令一扫而空（见图~\ref{fig:further-opt}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_further_opt.jpg}
+\caption{函数内联推倒调用边界后立即暴露并消除冗余的 insertvalue 与 extractvalue 配对指令\vtag}
+\label{fig:further-opt}
+\end{figure}
+\srcnote{01:06:40--01:07:50}
+
+\subsection{连续内联化简与“零开销抽象”的达成}
+
+既然单次内联 \texttt{vec\_scale} 就能带来如此立竿见影的简化，编译器顺势把外层与内层的两次 \texttt{vec\_add} 调用一并内联，并再次扫荡所有裸露出来的冗余 \texttt{insertvalue}/\texttt{extractvalue}。最终，原本横跨三层嵌套函数调用与多轮结构体传递的位置更新核心，坍缩为清单~\ref{lst:nbody-opt-ir} 中仅仅 7 条纯粹的浮点加乘 IR 指令：
+\begin{lstlisting}[label={lst:nbody-opt-ir}, caption={三层嵌套向量函数全部内联并清理后的极简 LLVM IR（对应幻灯片第 46 页）}]
+%22 = fadd double %19, %16
+%23 = fadd double %21, %17
+%26 = fmul double %2, 5.000000e-01
+%4.in = fmul double %24, %26
+%5.in = fmul double %25, %26
+...
+%31 = fadd double %28, %4.in
+%32 = fadd double %30, %5.in
+\end{lstlisting}
+
+把这份优化后的 IR 反向翻译回人类可读的 C 代码，便得到了如图~\ref{fig:equiv-c} 下半部分所示的完全手工展平版标量计算代码。如果在没有优化编译器的年代，工程师为了避免调用开销，就不得不亲自把干净的向量表达式手撕成满屏 \texttt{xv}、\texttt{yv}、\texttt{sxv}、\texttt{syv} 临时变量，彻底牺牲模块化与可维护性。而借助\textbf{函数内联 + SROA + 死代码消除}的协同发力，我们得以鱼与熊掌兼得：\textbf{源代码保持高层次的优雅抽象，生成的机器码却享有与手写展平标量代码完全等价的极致性能}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_equiv_c.jpg}
+\caption{全部内联化简后对应的等价展平 C 代码与消除函数抽象开销的核心结论\vtag}
+\label{fig:equiv-c}
+\end{figure}
+\srcnote{01:09:05--01:10:20}
+
+\begin{importantbox}{函数内联的核心地位：不只是省下 call/ret，更是“使能型优化”}
+许多初学者误以为函数内联的唯一收益是省去几条压栈、跳转与返回指令的微弱开销。N 体模拟案例深刻揭示了内联的更大价值——它是一项\textbf{使能型优化（Enabling Optimization）}：通过把被调函数的 IR 暴露在调用点的局部上下文中，内联打破了跨函数优化屏障，使常量传播、公共子表达式消除、SROA 以及打包解包抵消能够跨越多层抽象边界连成一片，最终实现“零开销抽象”。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章通过二维 N 体模拟中的 \texttt{update\_positions} 热点，完整追踪了现代编译器组合多项优化消除抽象成本的全过程。函数内联先通过“复制函数体 + 移除 \texttt{call}/\texttt{ret}”消除了函数调用边界，随即诱发后续 Pass 识别并删除成对出现的 \texttt{insertvalue} 与 \texttt{extractvalue} 冗余指令；当嵌套的 \texttt{vec\_scale} 与两次 \texttt{vec\_add} 尽数内联后，高层向量库代码被无损压平为 7 条紧凑的纯标量浮点加乘指令，充分展示了软件抽象与底层性能并存的技术基石。
+
+% ============================================================================
+\section{函数内联的边界、代价权衡与工程控制}
+\label{sec:inlining-limits}
+% ============================================================================
+
+既然函数内联既能免除调用开销，又能激活一连串后续优化，一个顺理成章的追问随之而来：\textbf{为什么编译器不干脆把程序里的每一个函数调用全都内联掉？}本章结合硬件微架构限制、C 语言独立编译模型以及第 1 章见过的真实内联代价阈值案例，深入剖析函数内联的三大固有边界，并总结工程师主动介入控制内联的实战手段。
+
+\subsection{为何不能内联一切：递归、编译单元壁垒与代码膨胀}
+
+课堂互动中，学生们迅速命中了阻碍全量内联的核心症结。主讲人将其系统归纳为三大根本局限（见图~\ref{fig:inlining-problems} 与表~\ref{tab:inlining-tradeoffs}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_inlining_problems.jpg}
+\caption{阻碍编译器全量执行函数内联的三大根源：递归、跨编译单元隔离与代码体积膨胀\vtag}
+\label{fig:inlining-problems}
+\end{figure}
+\srcnote{01:10:20--01:13:10}
+
+\textbf{局限一：递归函数在逻辑上无法完全内联。}如果函数 $f$ 直接或间接调用自身，且递归深度依赖运行时输入（理论深度无上界），那么试图把所有递归调用彻底展平将导致编译产物无限膨胀，这在静态编译期根本不可能实现。唯一的常见例外是\textbf{尾递归调用（Recursive Tail Calls）}——当递归调用是函数返回前的最后一步动作时，编译器可以通过尾调用消除将其改写为原地循环，但一般形态的树形递归或非尾递归仍无法无限制内联。
+
+\textbf{局限二：传统独立编译模型阻断跨文件内联。}在经典 C 工具链中，每个 \texttt{.c} 源文件作为一个独立的\textbf{编译单元（Compilation Unit）}被分别编译优化为二进制目标文件 \texttt{.o}（例如 \texttt{CollisionWorld.c} 生成 \texttt{CollisionWorld.o}，\texttt{Vec.c} 生成 \texttt{Vec.o}），直至最后的链接阶段（Link Time）才由链接器解析跨文件的函数符号地址。这意味着在编译 \texttt{CollisionWorld.c} 时，编译器根本看不见 \texttt{Vec.c} 内部的实现细节（甚至二者可能在不同时间、不同机器上编译），自然无从把 \texttt{Vec.c} 的函数体复制过来内联。这也是为什么上一章清单~\ref{lst:vec-helpers} 中的向量辅助函数被声明在头文件中并修饰为 \texttt{static}，从而确保调用者所在的编译单元直接可见其函数体。
+
+\textbf{局限三：代码体积膨胀反噬微架构性能。}即便程序完全没有递归且全部位于同一源文件内，过度内联同样可能让程序变慢而非变快。假设一个体积较大的函数在代码库中被调用了 $N$ 次，盲目内联会在最终可执行二进制文件中复制出 $N$ 份副本。代码段急剧膨胀会直接冲击现代 CPU 前端微架构的脆弱环节：
+\begin{itemize}
+  \item \textbf{指令缓存（I-Cache）命中率骤降}：L1 指令缓存容量极为有限（通常仅数十 KB），热循环体因过度内联而跨出 L1i 容量边界后，处理器不得不频繁停顿等待从 L2/L3 甚至主存拉取指令，延迟损失远超省下的几次调用指令；
+  \item \textbf{分支预测器与解码前端压力上升}：重复展开的分支会挤占有限的分支目标缓冲（BTB）与预测表项，推高分支误预测率及误预测恢复惩罚；同时二进制体积增大还会拖慢程序加载与指令页表（iTLB）命中效率。
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{函数内联三大局限的成因、微架构后果与工程应对路径}
+\label{tab:inlining-tradeoffs}
+\begin{tabular}{@{}p{0.18\textwidth}p{0.34\textwidth}p{0.41\textwidth}@{}}
+\toprule
+局限维度 & 核心成因与性能后果 & 常见工程应对方案 \\
+\midrule
+递归调用 & 运行时递归深度未知，完全展开需无穷大代码体积 & 尾递归由编译器自动转为循环；一般递归可手动限制展开层数或改写为迭代 \\
+跨编译单元隔离 & 传统分文件独立编译生成 \texttt{.o}，编译期看不到外部函数体 & 小型高频热函数以 \texttt{static inline} 置于头文件，或启用链接时优化（LTO） \\
+代码体积膨胀 & $N$ 处调用产生 $N$ 份副本，击穿 L1 指令缓存并加剧分支误预测惩罚 & 依赖启发式代价阈值限制大函数内联，必要时标注 \texttt{noinline} 隔离冷路径 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{启发式代价模型与工程师主动控制手段}
+
+既然内联存在“消除抽象与调用开销”和“诱发代码膨胀拖垮指令缓存”之间的尖锐权衡，编译器究竟如何判定某一次调用该不该内联？主讲人给出了非常坦诚的答案：\textbf{编译器其实并不知道}。它无法在静态编译期预知所有运行时输入规模与微架构缓存争用情况，只能依据\textbf{启发式规则（Heuristics）}——例如被调函数的指令规模、调用点是否位于热循环内、传入参数是否包含可触发常量折叠的字面量等——计算出一个估算代价，并与预设阈值比对后做出“最佳猜测”（见图~\ref{fig:controlling-inlining}）。
+
+回顾第 1 章图~\ref{fig:report-example} 中 \texttt{CollisionWorld.c} 的那条真实诊断输出：\texttt{cost=245 (threshold=250)}。这条输出正是 Clang 内联启发式成本模型的活生生写照——它把 \texttt{lineWallCollision} 函数的综合内联代价量化为 245，因为刚好小于 250 的阈值上限而放行内联。这种悬崖式的阈值判定也意味着：当性能高度敏感的核心函数恰好徘徊在阈值边缘时，启发式规则随时可能因为一次看似无害的重构而突然翻转决策。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_controlling_inlining.jpg}
+\caption{编译器基于启发式规则决策函数内联以及工程师主动干预的三项关键技术手段\vtag}
+\label{fig:controlling-inlining}
+\end{figure}
+\srcnote{01:13:10--01:14:44}
+
+当启发式猜测不符合性能工程师的预期时，C 编译器与 LLVM 生态提供了三把精准的控制利器：
+\begin{enumerate}
+  \item \textbf{强制内联属性}：为短小热路径函数加上属性 \texttt{\_\_attribute\_\_((always\_inline))}，明确要求编译器绕过启发式阈值限制，无条件在调用点内联展开以消除调用开销。
+  \item \textbf{禁止内联属性}：为庞大或极少执行的冷路径函数加上属性 \texttt{\_\_attribute\_\_((noinline))}，阻止其代码混入热点循环体中污染指令缓存。
+  \item \textbf{链接时优化（Link-Time Optimization, LTO）}：启用 LTO（如 \texttt{-flto}）后，各独立 \texttt{.c} 文件在编译期不再过早降级为机器码，而是先保存为 LLVM IR 位码；等到链接阶段所有模块的 IR 汇聚一堂时，优化器得以执行\textbf{全程序优化（Whole-program Optimization）}，打破编译单元壁垒完成跨文件内联与跨模块死代码消除。不过讲师也提醒，LTO 会显著延长大型项目的链接构建时间，且在动态库等特定部署模式下并非总能适用。
+\end{enumerate}
+
+\begin{warningbox}{警惕滥用 always\_inline 带来的反效果}
+\texttt{\_\_attribute\_\_((always\_inline))} 是一把双刃剑。如果工程师未经性能剖析就凭直觉把几十个中等体量函数全都打上强制内联标记，极易导致热点循环膨胀成数千字节的巨型基本块，不仅击穿 L1 指令缓存，还会因寄存器压力剧增迫使后端把大量临时变量溢出（Spill）回栈内存，最终性能反而不如保留正常函数调用。正确姿势永远是：\textbf{先用 \texttt{-Rpass-analysis=inline} 与基准测试证实编译器决策失误，再定点施加属性标注}。
+\end{warningbox}
+
+\begin{practicebox}{工程中管理函数内联的四步核查习惯}
+\begin{enumerate}
+  \item 保持热循环内高频小工具函数短小精悍，尽量以 \texttt{static} 形式置于同一编译单元或公共头文件中。
+  \item 编译热点模块时附加 \texttt{-Rpass=inline -Rpass-missed=inline -Rpass-analysis=inline}，检查关键调用是否紧贴阈值边缘（如 \texttt{cost=245} 对 \texttt{threshold=250}）。
+  \item 对明确属于冷路径的异常处理、日志打印分支，主动标注 \texttt{\_\_attribute\_\_((noinline))} 以保护热循环的指令缓存局部性。
+  \item 在跨文件模块化项目中，评估开启 \texttt{-flto}（或 ThinLTO）带来的运行时提速与构建耗时增量之间的性价比。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章全面厘清了函数内联从“为何有效”到“为何克制”的深层权衡。由于递归调用的无限展开不可行、独立编译单元的信息隔离以及过度复制导致的代码体积膨胀与指令缓存污染，现代编译器只能依靠启发式代价模型（如 245 与 250 的阈值比较）在抽象消除与微架构开销之间走钢丝。当默认启发式判断失准时，工程师可以组合运用 \texttt{always\_inline}、\texttt{noinline} 属性标注以及链接时优化（LTO）夺回对关键热路径的精确掌控权。
+
+% ============================================================================
+\section{并行循环优化实战：LICM、分条粗化、AVX 向量化与代数化简}
+\label{sec:loop-opts}
+% ============================================================================
+
+如果说标量、结构体与函数内联奠定了局部指令精简的基石，那么真正决定计算密集型程序上限的，则是编译器对\textbf{循环（Loops）}的重构能力。在课程的最后一段压轴演示中，主讲人选取了一个结合 Cilk 并行语法的向量归一化函数 \texttt{normalize}，层层剥开现代编译器如何将一段朴素的三行代码依次施以\textbf{循环不变量外提（LICM）}、\textbf{循环分条粗化（Loop Stripmining）}与 \textbf{AVX 向量化}三连击，并在收尾处展示了编译器令人拍案叫绝的\textbf{循环代数闭式化简}能力。
+
+\subsection{并行向量归一化示例、Tapir IR 与控制流图复杂度}
+
+考察如下对长度为 $n$ 的双精度输入向量 $X$ 进行归一化并写入输出向量 $Y$ 的 Cilk 并行代码（清单~\ref{lst:normalize-c} 与图~\ref{fig:normalize-code}）：
+\begin{lstlisting}[language=C, label={lst:normalize-c}, caption={使用 cilk\_for 与属性标注的并行向量归一化代码（对应幻灯片第 51 页）}]
+__attribute__((const)) double norm(const double *X, int n);
+
+void normalize(double *restrict Y, const double *restrict X, int n) {
+    cilk_for (int i = 0; i < n; ++i)
+        Y[i] = X[i] / norm(X, n);
+}
+\end{lstlisting}
+
+这段代码所要执行的数学归一化变换简洁明了：
+\begin{equation}
+\label{eq:normalize}
+Y[i] = \frac{X[i]}{\operatorname{norm}(X, n)} = X[i] \cdot \mathrm{tmp}, \qquad \mathrm{tmp} = \frac{1}{\operatorname{norm}(X, n)}
+\end{equation}
+其中：
+\begin{itemize}
+  \item $X[i]$ 与 $Y[i]$ 分别表示输入向量 $X$ 与输出向量 $Y$ 的第 $i$ 个双精度元素（$0 \le i < n$）；
+  \item $\operatorname{norm}(X, n)$ 表示计算整个输入向量 $X$ 范数的函数调用，在同一轮循环中对所有 $i$ 保持恒定不变；
+  \item $\mathrm{tmp}$ 表示编译器预先算出的范数倒数 $1 / \operatorname{norm}(X, n)$，用于在循环体内以低延迟浮点乘法替代高延迟浮点除法。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_normalize_code.jpg}
+\caption{并行向量归一化代码注释拆解：cilk\_for 迭代独立性、范数计算与元素除法\vtag}
+\label{fig:normalize-code}
+\end{figure}
+\srcnote{01:14:45--01:15:55}
+
+仔细审视函数原型中的两处关键修饰词：\texttt{\_\_attribute\_\_((const))} 向编译器承诺 \texttt{norm} 是一个纯函数，既不修改全局状态也不依赖除参数以外的可变内存，相同输入永远返回相同结果；而 \texttt{restrict} 指针限定符则向编译器担保输出数组 \texttt{Y} 与输入数组 \texttt{X} 指向互不重叠的内存区域。至于关键字 \texttt{cilk\_for}，语义上与普通 \texttt{for} 循环高度相似，但额外声明了\textbf{各次迭代之间相互独立，允许并行执行}。
+
+\begin{knowledgebox}{为何 const 属性与 restrict 指针是循环优化的“通行证”}
+若缺少 \texttt{restrict}，编译器必须最坏假设写入 \texttt{Y[i]} 可能会篡改 \texttt{X} 数组中的元素，从而导致每次迭代调用 \texttt{norm(X, n)} 返回不同结果——LICM 与向量化会因无法排除指针别名风险而被迫放弃！同样，若缺少 \texttt{\_\_attribute\_\_((const))} 且 \texttt{norm} 定义在外部编译单元，编译器无从判断 \texttt{norm} 是否带有修改内存或打印日志等副作用，亦不敢将其挪出循环。主动提供准确的语义承诺，是性能工程师“协助编译器发挥实力”的最直接体现。
+\end{knowledgebox}
+
+观察 \texttt{normalize} 在支持并行中间表示（Tapir/LLVM）下生成的 IR（见图~\ref{fig:normalize-tapir-ir}），除了常规的循环头控制（\texttt{phi}、计数递增 \texttt{add nuw nsw}、边界比较 \texttt{icmp eq} 与回边跳转）及循环体访存除法外，还引入了专门刻画并行任务分叉与同步的高级构造指令 \texttt{detach}、\texttt{reattach} 与 \texttt{sync}（课程将在后续并行计算专题中深入剖析）。如果像第 5 讲那样执行 \texttt{clang -O2 -c normalize.c -fcilkplus -S -emit-llvm -ftapir=none} 并通过 \texttt{opt normalize.ll -dot-cfg} 导出经过优化后的控制流图（CFG），结果是一张高度密集、蜿蜒庞大的巨型基本块拓扑图（见图~\ref{fig:normalize-cfg}）。直接肉眼逐行追踪这种级别的 IR 反而会遮蔽核心思想，因此主讲人改用等价的高层伪 C 代码来清晰还原编译器连续施加的三重循环优化。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_31_normalize_tapir_ir.jpg}
+\caption{cilk\_for 并行归一化循环在 LLVM/Tapir IR 中的循环控制、循环体与并行构造指令\vtag}
+\label{fig:normalize-tapir-ir}
+\end{figure}
+\srcnote{01:15:55--01:16:33}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_32_normalize_cfg.jpg}
+\caption{使用 opt 导出的优化后并行归一化函数控制流图直观展示底层 IR 的高度复杂性\vtag}
+\label{fig:normalize-cfg}
+\end{figure}
+\srcnote{01:16:33--01:17:05}
+
+\subsection{循环优化三连击：LICM 外提、分条粗化与 AVX 向量化}
+
+\textbf{优化一：循环不变量外提（LICM）叠加倒数乘法替代除法。}由于在整轮循环中向量 \texttt{X} 与长度 \texttt{n} 均未改变，且有 \texttt{const} 与 \texttt{restrict} 保驾护航，编译器准确判定 \texttt{norm(X, n)} 是循环不变量。循环不变量代码外提（Loop-Invariant Code Motion, LICM）将其从循环内部整体提到循环之前，仅计算一次，从而彻底消除 $O(n)$ 次重复范数计算（假设 \texttt{norm} 自身也是 $O(n)$，这一步甚至将总复杂度从 $O(n^2)$ 骤降至 $O(n)$！）。更进一步，编译器顺手玩了一手精巧的强度削弱：既然浮点除法远比浮点乘法昂贵，干脆在循环外直接预计算倒数 \texttt{double tmp = 1 / norm(X, n);}，循环内部只需对每个元素执行轻量级乘法 \texttt{Y[i] = X[i] * tmp;}（见图~\ref{fig:loop-licm}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_33_loop_licm.jpg}
+\caption{循环优化一：LICM 将 norm 函数调用外提至循环外并结合倒数预计算以乘法替代除法\vtag}
+\label{fig:loop-licm}
+\end{figure}
+\srcnote{01:17:05--01:18:10}
+
+\textbf{优化二：并行循环分条粗化（Loop Stripmining）。}经过外提后，单次循环迭代只剩下“加载一个 \texttt{double}、乘以 \texttt{tmp}、写回一个 \texttt{double}”这般极其细粒度的微薄工作量。即便对于串行循环，如此细小的循环体也会被循环计数与分支开销稀释；对于 \texttt{cilk\_for} 并行循环而言，为每个单独元素都付出并行任务调度开销更是灾难性的。为此，编译器自动实施\textbf{循环分条（Loop Stripmining）}粗化策略（见图~\ref{fig:loop-stripmining}）：由编译器自动选定一个并行粒度（Grainsize）——本例中为 \textbf{2048}——把单层循环拆分为“外层并行 \texttt{cilk\_for} 每次跨步 2048 个元素、内层串行 \texttt{for} 连续处理 2048 个元素”的双层嵌套结构，以此将并行调度开销均摊到 2048 次运算上。同时，考虑到输入长度 $n$ 未必恰好是 2048 的整数倍，编译器还自动在末尾生成了一个收尾（Epilogue）串行循环，负责扫清余下的零散元素。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_34_loop_stripmining.jpg}
+\caption{循环优化二：编译器以 2048 为粒度实施循环分条粗化并自动生成尾部余项收尾循环\vtag}
+\label{fig:loop-stripmining}
+\end{figure}
+\srcnote{01:18:10--01:20:00}
+
+\textbf{优化三：定长内层循环的 AVX 向量化与展开。}循环分条带来的红利远不止摊薄并行开销——它顺带把内层循环塑造成了一个\textbf{循环次数固定为常数 2048、数据访问完全连续且无分支干扰的纯净串行循环}！这正是自动向量化器梦寐以求的理想靶标。编译器随即挥出重锤，对这个 2048 次的内层循环同时施展 \textbf{AVX 256 位 SIMD 向量化与 4 路循环展开}（见图~\ref{fig:loop-vectorize} 与清单~\ref{lst:avx-loop}）。
+
+\begin{lstlisting}[label={lst:avx-loop}, caption={内层定长循环经 AVX 向量化与 4 路展开后的最终 x86-64 汇编（对应幻灯片第 56 页）}]
+LBB1_7:
+    vmulpd  -96(%rcx,%rdx,8), %ymm0, %ymm7
+    vmulpd  -64(%rcx,%rdx,8), %ymm1, %ymm6
+    vmulpd  -32(%rcx,%rdx,8), %ymm2, %ymm5
+    vmulpd  (%rcx,%rdx,8), %ymm3, %ymm4
+    vmovupd %ymm7, -96(%rax,%rdx,8)
+    vmovupd %ymm6, -64(%rax,%rdx,8)
+    vmovupd %ymm5, -32(%rax,%rdx,8)
+    vmovupd %ymm4, (%rax,%rdx,8)
+    addq    $16, %rdx
+    cmpq    $2048, %rdx
+    jne     LBB1_7
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_35_loop_vectorize.jpg}
+\caption{循环优化三：定长内层循环经 AVX 向量化与展开后每次迭代并行处理 16 个双精度元素\vtag}
+\label{fig:loop-vectorize}
+\end{figure}
+\srcnote{01:20:00--01:20:40}
+
+解读这段极为凝练的汇编：每个 256 位 AVX 寄存器（\texttt{\%ymm0} 至 \texttt{\%ymm7}）可同时装载 4 个 64 位 \texttt{double}（共 32 字节）；4 条 \texttt{vmulpd}（Packed Double-Precision Multiply）连续读取偏移 \texttt{-96}、\texttt{-64}、\texttt{-32} 与 \texttt{0} 处的 4 组向量并乘以广播好的倒数向量，再由 4 条 \texttt{vmovupd} 批量写回目标数组 \texttt{Y}。因此，循环索引 \texttt{\%rdx} 每轮直接步进 \textbf{16} 个双精度元素（\texttt{addq \$16, \%rdx}），仅需 $2048 / 16 = 128$ 次硬件迭代便横扫整块 2048 元素分条，彻底榨干多核并行与单核 SIMD 吞吐。
+
+\begin{importantbox}{三连击背后的协同逻辑：粗化为何能解锁向量化}
+表面上看，LICM、循环分条与 AVX 向量化像是三个各行其是的循环 Pass，实则环环相扣：没有 LICM 外提 \texttt{norm} 并替换除法，循环体内既有外部函数调用又有昂贵除法，粗化与向量化均难以施展；没有分条粗化将细粒度并行任务规整为长度恒为 2048 的连续串行块，向量化器既受阻于并行调度边界，又不得不反复处理动态未知长度的向量余数。这再次印证了编译器优化管道的级联协同威力。
+\end{importantbox}
+
+\subsection{超越常规循环变换：代数恒等式与 \texorpdfstring{$O(1)$}{O(1)} 闭式化简}
+
+课程尾声，幻灯片第 57 页还展示了一类令人叹为观止的高阶循环优化——\textbf{基于代数恒等式的循环闭式消除}（见图~\ref{fig:other-loop-opts}）。对于一个计算 $0$ 到 $n-1$ 整数之和的标准循环函数 \texttt{triangle\_sum(int n)}，即使仅开启 \texttt{-O1}，LLVM 的标量演化（Scalar Evolution, SCEV）分析也能彻底识别出循环累加的等差数列数学本质，\textbf{直接把整个 $O(n)$ 循环连根删掉}，替换为 $O(1)$ 常数时间的闭式代数公式：
+\begin{equation}
+\label{eq:triangle-sum}
+\sum_{i=0}^{n-1} i = \frac{(n-1)(n-2)}{2} + n - 1 = \frac{n(n-1)}{2}
+\end{equation}
+其中：
+\begin{itemize}
+  \item $n$ 表示传入的有符号 32 位整型参数 \texttt{\%0}（当 $n \le 0$ 时经首部比较 \texttt{icmp sgt i32 \%0, 0} 分支直接返回 0）；
+  \item $(n-1)(n-2)$ 对应 IR 中的 \texttt{\%5 = zext i32 \%4 to i33}、\texttt{\%7 = zext i32 \%6 to i33} 与 \texttt{\%8 = mul i33 \%5, \%7}，编译器特意将 32 位操作数零扩展到 \textbf{33 位整数类型 \texttt{i33}} 执行乘法后再逻辑右移 1 位（\texttt{lshr i33 \%8, 1}）截断回 32 位，以此严密防止 $(n-1)(n-2)$ 在除以 2 之前于 32 位宽度内发生中间溢出；
+  \item 末尾加上 $n - 1$（\texttt{add i32 \%10, \%0} 与 \texttt{add i32 \%11, -1}）即精确等价于 $\frac{n(n-1)}{2}$，在保持与原循环逐比特一致的边界溢出语义前提下，将线性时间复杂度跃升为常数时间。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_36_other_loop_opts.jpg}
+\caption{其他高阶循环优化实例：triangle\_sum 经代数恒等式化简为 33 位防溢出的 O(1) 闭式 IR\vtag}
+\label{fig:other-loop-opts}
+\end{figure}
+\srcnote{01:20:40--01:21:00}
+
+\subsection{本章小结}
+
+本章通过并行向量归一化函数 \texttt{normalize} 与等差求和函数 \texttt{triangle\_sum}，展示了现代编译器循环优化的巅峰实力。在 \texttt{\_\_attribute\_\_((const))} 与 \texttt{restrict} 扫除副作用与别名疑虑后，优化器依次施展 LICM（外提范数计算并预求倒数）、循环分条粗化（选定粒度 2048 摊薄并行开销并补全收尾循环）以及 AVX 256 位向量化展开（每轮吞吐 16 个双精度浮点数）；而 \texttt{triangle\_sum} 更是利用 33 位防溢出算术直接将 $O(n)$ 循环折叠为 $O(1)$ 代数闭式，彰显了编译器静态分析的深度。
+
+% ============================================================================
+\section{总结与延伸}
+\label{sec:summary}
+% ============================================================================
+
+整整 81 分钟的课程紧扣核心命题——\textbf{“编译器能做什么，不能做什么（What Compilers Can and Cannot Do）”}——带领我们从 Clang/LLVM 的多前端多后端宏观架构出发，一路深入到 Pass 序列管道、优化备注诊断、后端指令选择黑魔法、标量与结构体栈消除、N 体模拟中的函数内联以及并行循环的三重级联优化。回望全讲，我们可以将现代优化编译器的能力版图高度凝练为表~\ref{tab:compiler-can-cannot} 的对照矩阵。
+
+\begin{table}[H]
+\centering
+\caption{现代优化编译器（以 Clang/LLVM 为代表）的核心能力边界全景总结}
+\label{tab:compiler-can-cannot}
+\begin{tabular}{@{}p{0.18\textwidth}p{0.39\textwidth}p{0.36\textwidth}@{}}
+\toprule
+技术维度 & 编译器擅长（Can Do） & 编译器受限（Cannot / Hard to Do） \\
+\midrule
+数据表示与存储 & 寄存器分配、Mem2Reg 栈消除、SROA 拆解非逃逸局部结构体、内存对齐 & 重排跨函数可见的数据结构内存布局、打包编码、稀疏表示、领域级缓存与预计算 \\
+算术与局部逻辑 & 常量折叠与传播、CSE、GVN、死代码消除、代数化简、后端 \texttt{leal} 乘常数与魔数定点数除法 & 基于真实输入统计分布构造领域快路径、超越静态语义的近似数学算法替代 \\
+函数与抽象边界 & 短小热函数内联、消除内联后冗余 \texttt{insertvalue}/\texttt{extractvalue}、尾递归转循环、启用 LTO 后跨文件优化 & 无限深度一般递归展开、递归粗化、未开启 LTO 时的跨编译单元内联、无需人工校准的完美启发式阈值 \\
+循环与并行结构 & 无别名/无副作用条件下的 LICM、循环展开、并行分条粗化（如粒度 2048）、AVX 向量化、简单等差数列 $O(1)$ 闭式化简 & 插入修改数组内存边界的哨兵元素、在存在潜在指针别名或复杂不可分析控制流时自动向量化 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{贯穿全讲的三条底层洞见}
+
+第一，\textbf{编译器并非魔法，而是确定性的 Pass 级联工程}。从 \texttt{-O0} 满屏冗长的 \texttt{alloca}/\texttt{store}/\texttt{load} 与 \texttt{getelementptr}，到 \texttt{-O3} 下紧凑的 \texttt{vmulpd} 向量指令，中间并没有一步登天的神迹，而是 70 到 100 个职责单一的小 Pass 在 SSA 不可变性与 LLVM 虚拟聚合寄存器的支撑下环环相扣：Mem2Reg 消除标量栈访问，SROA 瓦解结构体间接寻址，函数内联推倒跨函数墙并暴露出成对的打包解包垃圾，LICM 扫清循环内冗余调用，分条粗化为向量化铺平定长无分支跑道，最后由后端指令选择器把乘法与常数除法榨干到专用地址端口和定点数魔数。
+
+第二，\textbf{“写干净的抽象代码”与“追求极致硬件性能”并不天然对立，但前提是懂编译器的脾气}。N 体模拟案例证明，只要将高频小工具函数以可内联的方式组织、避免局部结构体指针逃逸，现代编译器完全可以消除函数与结构体的抽象成本；反之，如果一个热路径函数不慎跨过了 250 的启发式内联阈值，或者遗漏了 \texttt{restrict} 与 \texttt{const} 语义标注导致别名分析被迫保守退让，看似微小的代码差异就会令性能出现断崖式滑坡。
+
+第三，\textbf{性能工程师的不可替代价值在于“编译器视野之外”的全局优化}。无论 LLVM 每 6 个月迭代出多少新 Pass，只要编程语言（如 C）将内存布局控制权交给程序员、且静态编译期缺乏高层算法意图与输入分布先验，数据结构革新、算法复杂度降维、缓存友好布局重构与问题领域特化，就永远是性能工程师最核心的竞争力所在。
+
+\begin{practicebox}{性能工程师与编译器协同工作的四步实战清单}
+\begin{enumerate}
+  \item \textbf{先量化热点，再诊断编译器}：先通过性能剖析锁定真正耗时占大头的热点循环与函数，再开启定向优化备注（\texttt{-Rpass=.* -Rpass-missed=.* -Rpass-analysis=.*}）核查 LICM、内联代价与向量化是否生效。
+  \item \textbf{巧用 \texttt{-O1} 读结构，用 \texttt{-O3} 核指令}：想理清源码对应的基础 SSA 逻辑时，优先查看 \texttt{-O1} 的 LLVM IR 以滤除 \texttt{-O0} 栈操作噪声；验证最终硬件吞吐（如是否用上 AVX 向量化或 \texttt{leal}）时，则必须落回 \texttt{-O3} 汇编代码。
+  \item \textbf{主动喂给编译器“语义定心丸”}：在确认安全的前提下，合理使用 \texttt{restrict} 消除指针别名疑虑、使用 \texttt{\_\_attribute\_\_((const))} 声明纯函数、使用 \texttt{static} 或 LTO 扩大内联可见范围，并在实测证实启发式失准时定点施加 \texttt{always\_inline} 或 \texttt{noinline}。
+  \item \textbf{把大块精力留给数据结构与算法}：不要浪费时间手动把 \texttt{n * 8} 写成 \texttt{n << 3} 或手动展平三行小函数——把这类机械化工作交给编译器，集中火力攻克数据结构紧凑布局、稀疏表示、算法复杂度优化与并行架构设计。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{延伸阅读与后续课程衔接}
+
+对于希望进一步深挖本讲底层细节的读者，推荐两条延伸路径：一是在底层算术与位运算技巧方面，研读讲师重点推荐的经典著作 Henry S. Warren 所著 \emph{Hacker's Delight}（第 2 版），其中对无符号/有符号整数常数除法魔数的严格数学推导、边界条件修正以及无分支位技巧给出了系统证明；二是在编译器中端分析方面，查阅 LLVM 官方文档中关于 \texttt{Mem2Reg}、\texttt{SROA}、\texttt{InlineCost}、\texttt{ScalarEvolution}（SCEV）与 \texttt{LoopVectorize} 的设计说明，并动手在 Compiler Explorer（Godbolt）上对比不同版本 Clang 在 \texttt{-O0}/\texttt{-O1}/\texttt{-O3} 下的 IR 与汇编演化，切身感受“移动靶”的进步。在 MIT 6.172 后续课程中，我们将告别单核编译优化专题，正式进入多核并行编程模型、Cilk/Tapir 运行时调度、缓存层次与存储系统性能工程的广阔世界。
+
+\end{document}
