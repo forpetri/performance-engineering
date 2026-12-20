@@ -1,0 +1,837 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：从 C 语言到汇编}
+\newcommand{\notesubtitle}{Lecture 05: C to Assembly（C $\rightarrow$ LLVM IR $\rightarrow$ x86-64 Assembly）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（客座讲者：Tao B. Schardl）}
+\newcommand{\videopublishdate}{原课录于 2020-09-15（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:21:55（4915 秒）}
+\newcommand{\videourl}{https://www.youtube.com/watch?v=MjpHbaFM8rI}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：
+\ifdefempty{\videourl}{
+未填写
+}{
+\href{\videourl}{\nolinkurl{\videourl}}
+}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{从 C 到汇编的桥梁：Clang/LLVM 编译流水线与中间表示}
+\label{sec:llvm_pipeline}
+% =====================================================================
+
+第 4 讲系统介绍了 x86-64 汇编语言的寄存器、操作码、寻址模式与超标量处理器微架构；但当工程师真正把一份 C 源码交给 \texttt{clang -O3 -S} 编译后，摆在眼前的往往是一段乍看之下与原 C 代码几乎面目全非的汇编清单。MIT 6.172 第五讲由 MIT CSAIL 研究科学家、OpenCilk 总架构师 \textbf{Tao B. Schardl（TB）}博士主讲，以“\textbf{C 语言 $\rightarrow$ LLVM IR $\rightarrow$ x86-64 汇编}”为主轴，借助实时互动的 Compiler Explorer（\texttt{godbolt.org}）与 Linux x86-64 调用约定，彻底揭开编译器将高级 C 构造翻译为机器指令的全过程。
+
+\subsection{为什么直接对比 C 源码与汇编显得晦涩难懂？}
+
+图~\ref{fig:where_we_stand} 标定了本讲在课程体系中的承接位置：上一讲已经让我们看懂单条 x86-64 指令的含义，而今天的目标是在日常编写的 C 语言程序（如 \texttt{fib.c}）与最终生成的目标汇编（如 \texttt{fib.s}）之间建立清晰的语义桥梁。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_01_where_we_stand.jpg}
+\caption{课程承接定位：通过 clang -O3 -S 打通 C 语言源码 fib.c 与 x86-64 汇编 fib.s\vtag}
+\label{fig:where_we_stand}
+\end{figure}
+\srcnote{00:03:30--00:03:45}
+
+编译器在完成这一翻译时，必须同时应对至少五项盘根错节的系统级难题（图~\ref{fig:compiler_tasks}）：
+\begin{enumerate}
+    \item \textbf{指令选择}：从庞大的 x86-64 指令集中挑选合适指令实现 C 运算符与表达式；
+    \item \textbf{控制流降级}：将高级的 \texttt{if-else}、\texttt{for}、\texttt{while} 拆解为底层的条件跳转与无条件跳转；
+    \item \textbf{有限寄存器分配与内存调度}：将任意数量的 C 局部变量映射到有限的 16 个物理通用寄存器，并在寄存器不足时溢出到内存；
+    \item \textbf{跨文件函数调用协调}：遵循统一契约管理参数传递、返回值与寄存器保存，甚至对接独立编译的外部库；
+    \item \textbf{激进性能优化}：为了满足现代性能工程的高速要求，编译器还会执行大量重排、合并、内联与代数化简。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_02_compiler_tasks.jpg}
+\caption{C 代码翻译为高效 x86-64 汇编过程中编译器必须协同完成的五大核心职责\vtag}
+\label{fig:compiler_tasks}
+\end{figure}
+\srcnote{00:04:45--00:05:00}
+
+正因上述五重变换交织在一起，哪怕只有区区四行代码的递归斐波那契函数 \texttt{fib.c}，直接把 C 源码行与 \texttt{fib.s} 汇编行连线对照，也会呈现出一张错综复杂的交叉网（图~\ref{fig:fib_opaque}），初学者很难一眼看穿背后的逻辑。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_03_fib_mapping_opaque.jpg}
+\caption{直接对照 fib.c 与 fib.s 时因多重变换交织导致的错综行映射关系\vtag}
+\label{fig:fib_opaque}
+\end{figure}
+\srcnote{00:06:00--00:06:15}
+
+\subsection{向编译器取经：引入 LLVM IR 分步拆解复杂性}
+
+破解这一认知难题的最佳策略，恰恰是\textbf{向编译器自身取经}——Clang/LLVM 编译器自己也绝不会一步跨过从 C 到 x86-64 汇编的鸿沟，而是把编译阶段清晰地拆分为两级代码生成与中间优化（图~\ref{fig:llvm_pipeline}）：
+\begin{itemize}
+    \item \textbf{前端降级（C $\rightarrow$ LLVM IR）}：预处理后的 C 源码先由 Clang 代码生成器翻译为一种架构无关的“伪汇编”中间表示——\textbf{LLVM IR（Intermediate Representation，扩展名 \texttt{.ll}）}；
+    \item \textbf{中端分析与优化（LLVM IR $\rightarrow$ 优化后 LLVM IR）}：绝大多数与目标芯片无关的高层优化（常量传播、公共子表达式消除、循环优化、内联、向量化分析等）都在规整的 LLVM IR 上完成；
+    \item \textbf{后端降级（LLVM IR $\rightarrow$ x86-64 汇编）}：最后再由 LLVM 后端针对具体目标处理器完成指令选择、物理寄存器分配与调用约定落地，输出最终 \texttt{.s} 汇编文件。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_04_clang_llvm_pipeline.jpg}
+\caption{Clang/LLVM 真实内部编译流水线：引入架构无关的 LLVM IR 中间表示实现分步降级\vtag}
+\label{fig:llvm_pipeline}
+\end{figure}
+\srcnote{00:07:15--00:07:30}
+
+就像第 4 讲使用 \texttt{-S} 查看汇编一样，只需在 \texttt{clang} 命令行中附加 \texttt{-S -emit-llvm}（图~\ref{fig:view_ir}），即可直接导出人类可读的 \texttt{.ll} 格式 LLVM IR 文本文件；反过来，将一份 \texttt{.ll} 文件再次交给 \texttt{clang fib.ll -S}，就能单独观察后端如何将其翻译为 x86-64 汇编。全讲路线图见图~\ref{fig:outline}：前半程围绕 LLVM IR 拆解 C 的直线代码、内存访存、条件分支、循环与属性语义；后半程则聚焦后端最复杂的环节——Linux x86-64 调用约定与栈帧机制。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_05_viewing_llvm_ir.jpg}
+\caption{使用 clang -S -emit-llvm 导出 LLVM IR 文件 .ll 及将其进一步编译为汇编的命令\vtag}
+\label{fig:view_ir}
+\end{figure}
+\srcnote{00:08:00--00:08:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_06_lecture_outline.jpg}
+\caption{第五讲完整内容路线图：从 LLVM IR 基础、C 语法降级到 Linux x86-64 调用约定\vtag}
+\label{fig:outline}
+\end{figure}
+\srcnote{00:08:30--00:08:45}
+
+\begin{importantbox}{为什么先看 LLVM IR 比直接啃汇编更高效？}
+LLVM IR 是连接人类可读 C 语言与晦涩物理汇编之间的\textbf{语义减压阀}：它保留了函数边界、显式位宽类型与无限虚拟寄存器，剥离了 x86-64 物理寄存器别名、溢出搬运与调用约定杂音，让工程师能先纯粹地看清“控制流与数据流逻辑”，再去后端单独理解“物理寄存器与栈帧映射”。
+\end{importantbox}
+
+\subsection{本章小结}
+
+直接对照 C 源码与优化后的 x86-64 汇编往往令人迷失在指令选择、寄存器分配与调用约定交织的迷雾中。引入 Clang/LLVM 的中间表示 LLVM IR（通过 \texttt{clang -S -emit-llvm} 观察）将翻译拆分为“结构与语义降级”及“目标硬件映射”两步，是理解现代优化编译器行为的最优路径。
+
+% =====================================================================
+\section{Compiler Explorer 实战配置与 LLVM IR 语法解剖}
+\label{sec:godbolt_ir}
+% =====================================================================
+
+本讲一大教学亮点在于讲者放弃了单向播放幻灯片，转而打开开源在线交互平台 \textbf{Compiler Explorer（\texttt{godbolt.org}）}现场编写 C 代码并实时联动观察 LLVM IR 与 x86-64 汇编的变化。本节梳理该工具的标准教学配置以及 LLVM IR 的四大核心语法特征。
+
+\subsection{Compiler Explorer（\texttt{godbolt.org}）实战配置要点}
+
+Compiler Explorer 由 Matt Godbolt 开发并完整开源在 GitHub 上（若涉及敏感商业源码，工程师完全可以在本地自建离线实例）。为了与 MIT 6.172 课程环境保持一致，讲者演示了五步标准配置（图~\ref{fig:godbolt_square}）：
+\begin{enumerate}
+    \item \textbf{切换源语言为 C}（优先操作，因为切换语言会重置后续选项）；
+    \item \textbf{选用 Clang 10.0.1 编译器}（与课程所用的 OpenCilk/Clang 编译链输出高度一致、简洁易读）；
+    \item \textbf{切换汇编为 AT\&T 语法}：点击输出齿轮取消勾选 \texttt{Intel asm syntax}，统一使用带 \texttt{\%}/\texttt{\$} 且目标在右的 AT\&T 格式；
+    \item \textbf{添加 LLVM IR 视图面板}：通过面板菜单选择 \texttt{IR output}，形成“左 C 源码、右上 LLVM IR、右下汇编”的三栏实时联动布局；
+    \item \textbf{传入 \texttt{-O1} 优化标志}：既清除了 \texttt{-O0} 模式下满屏无意义的栈上临时存取噪音，又不至于像 \texttt{-O3} 那样把简单教学示例过度激进折叠掉。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_07_godbolt_square_ir.jpg}
+\caption{Compiler Explorer 三栏实战界面：Clang 10.0.1 -O1 下 square 函数的 C、LLVM IR 与汇编联动\vtag}
+\label{fig:godbolt_square}
+\end{figure}
+\srcnote{00:16:45--00:17:00}
+
+\subsection{LLVM IR 的双重基因：既像汇编又像 C}
+
+观察图~\ref{fig:godbolt_square} 中默认示例函数 \texttt{int square(int num) \{ return num * num; \}} 对应的 LLVM IR，可以清晰看到它兼具汇编与 C 语言的混合特征：
+
+\begin{itemize}
+    \item \textbf{类汇编的逐行指令结构}：每行一条原始操作指令，由操作码与操作数列表组成（如乘法 \texttt{mul} 与返回 \texttt{ret}），虚拟寄存器名也沿用 \texttt{\%} 前缀（如 \texttt{\%0}、\texttt{\%2}）。
+    \item \textbf{类 C 的函数边界与显式赋值形态}：每个 C 函数对应一段以 \texttt{define} 开头、花括号 \texttt{\{...\}} 包裹的 IR 函数定义（仅声明无函数体则用 \texttt{declare}）。更重要的是，产生计算结果的指令不再像 x86 那样覆盖某个源操作数，而是采用类似 C 赋值的\textbf{显式左值等号语法}：\texttt{\%2 = mul nsw i32 \%0, \%0}；不产生寄存器结果的指令（如 \texttt{ret}、\texttt{br}、\texttt{store}）则省略等号左侧。
+    \item \textbf{无限数量、零别名的函数局部虚拟寄存器}：与 x86-64 仅有 16 个且相互嵌套别名的物理寄存器截然不同，LLVM IR 拥有\textbf{无限多个虚拟寄存器}，仅靠名称（如 \texttt{\%0}、\texttt{\%2} 或字母数字串）区分，彼此绝无别名重叠，且作用域严格局限于当前函数内部——因此可以直接把它们理解为 C 语言的局部变量！
+    \item \textbf{显式位宽的强类型系统}：无需记忆汇编后缀 \texttt{b/w/l/q}，LLVM IR 直接在类型名中写明位宽：\texttt{i32} 表示 32 位整数（对应 C 的 \texttt{int}），\texttt{i64} 表示 64 位整数（对应 C 的 \texttt{long}），\texttt{i1} 表示 1 位布尔整数，\texttt{double} 表示双精度浮点。如图~\ref{fig:godbolt_i64} 所示，仅将 \texttt{square} 的返回类型由 \texttt{int} 改为 \texttt{long}，IR 立即显式变为返回 \texttt{i64}，并在乘法前自动插入一条符号扩展指令 \texttt{sext i32 \%0 to i64}。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_08_godbolt_i64_types.jpg}
+\caption{LLVM IR 显式位宽类型演示：将 square 返回值改为 long 后立即出现 i64 与 sext 扩展\vtag}
+\label{fig:godbolt_i64}
+\end{figure}
+\srcnote{00:25:00--00:25:15}
+
+\begin{knowledgebox}{阅读降噪技巧：初读 LLVM IR 时哪些标注可以放心忽略？}
+真实导出的 LLVM IR 中夹杂着大量面向链接器与调试器的辅助装饰，初次阅读逻辑时可以全部略过：\texttt{dso\_local} 与 \texttt{local\_unnamed\_addr} 属于链接可见性属性；函数尾部的 \texttt{\#0} 指向文件底部的属性集合；\texttt{!dbg !14} 与形如 \texttt{call void @llvm.dbg.value(...)} 的伪调用并非真实函数调用，只是 LLVM 为 GDB 等调试器保留源码行号与变量映射的调试元数据。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+在 \texttt{godbolt.org} 上搭配 Clang 10.0.1、\texttt{-O1} 与 AT\&T 语法三栏并排观察，是学习编译原理与性能剖析的绝佳利器。LLVM IR 凭借逐行原始指令、显式等号赋值、无限无别名虚拟寄存器以及 \texttt{i32}/\texttt{i64} 显式位宽类型，为我们接下来的语法降级剖析扫清了阅读障碍。
+
+% =====================================================================
+\section{直线代码与内存访存：\texttt{sdiv}、\texttt{add nsw} 与 \texttt{getelementptr}}
+\label{sec:straightline_gep}
+% =====================================================================
+
+掌握了 LLVM IR 的基本词法后，讲者从最简单的控制流形态——不含任何分支与循环的\textbf{直线代码（Straight-line code）}——开始实操演示，并借两个短小函数揭示了有符号溢出假设（\texttt{nsw}）、寄存器编号跳号谜团以及 LLVM 标志性的指针算术指令 \texttt{getelementptr}。
+
+\subsection{直线代码降级：\texttt{nsw} 契约与缺失的 \texttt{\%1} 寄存器}
+
+讲者现场编写了函数 \texttt{int straight\_line(int x)}，其返回 \texttt{foo(x / 3) + bar(x - 2)}（其中 \texttt{foo} 与 \texttt{bar} 为仅声明未定义的外部函数，迫使编译器保留完整调用）。为了让 Compiler Explorer 的按行色彩高亮发挥最大威力，讲者分享了一个实用小技巧：在合法 C 语法内把单行表达式拆成多行（换行符不影响语义），不同子表达式对应的 LLVM IR 行就会自动染上对应颜色（图~\ref{fig:straightline}）！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_09_straightline_ir.jpg}
+\caption{直线代码 straight\_line 换行着色对照：sdiv、add nsw 与外部函数调用 call 逐行映射\vtag}
+\label{fig:straightline}
+\end{figure}
+\srcnote{00:29:45--00:30:00}
+
+\begin{knowledgebox}{从 IR 到汇编的经典缩影：常量除法变魔数乘法}
+对比图~\ref{fig:straightline} 右上与右下两栏可以一眼看清“架构无关 IR”与“目标相关后端”的分工：LLVM IR 中仍简洁保留着高层的 \texttt{sdiv i32 \%0, 3}；而 x86-64 后端深知硬件 \texttt{idiv} 除法指令延迟高达十余甚至二十余周期，遂在代码生成阶段自动将其替换为乘以定点倒数魔数 \texttt{0x55555556}（\texttt{imulq}）加右移的廉价指令序列。
+\end{knowledgebox}
+
+细读图~\ref{fig:straightline} 的 LLVM IR，有三处细节极具含金量：
+\begin{enumerate}
+    \item \textbf{为何参数是 \texttt{\%0}、第一条结果却直接跳到 \texttt{\%2}？消失的 \texttt{\%1} 去哪了？} 面对学生的敏锐提问，Schardl 博士揭秘：LLVM 内部为无名值自动分配递增编号的计数器，\textbf{同时负责给基本块（Basic Block）编号}！函数体开头那个隐式的入口基本块悄然占用了编号 \texttt{\%1}，因此第一条有返回值的指令自然从 \texttt{\%2} 开始编号。
+    \item \textbf{\texttt{add nsw i32 \%0, -2} 中的 \texttt{nsw} 是什么？} \texttt{nsw} 是 \textbf{No Signed Wrap（无有符号回绕）}的缩写。因为 C 语言标准规定有符号整数溢出属于未定义行为（UB），前端在降级时得以理直气壮地贴上 \texttt{nsw} 标签，授权中后端优化器放心地假设该加法绝不会发生有符号回绕，从而解锁更激进的代数化简与循环边界分析。
+    \item \textbf{从 IR 到汇编的常量除法魔法}：留意图~\ref{fig:straightline} 右下角的 x86-64 汇编——IR 层忠实保留了 \texttt{sdiv i32 \%0, 3}（有符号除以 3），但到了汇编后端，Clang 并未发射昂贵的 \texttt{idiv} 指令，而是自动替换为乘以魔数 \texttt{0x55555556}（\texttt{imulq \$1431655766}）再右移的定点倒数乘法序列，直观印证了第 3 讲关于编译器优化常量乘除的论断！
+\end{enumerate}
+
+\subsection{内存访存范式：\texttt{getelementptr} 指针算术与 \texttt{load}/\texttt{store}}
+
+当函数涉及数组读写（例如将函数改为 \texttt{int straight\_line(int *A, long i) \{ return A[i]; \}}，图~\ref{fig:gep_mem}）时，指针参数在 LLVM IR 中以类 C 语法记为 \texttt{i32*}（指向 32 位整数的指针），索引参数记为 \texttt{i64}。在 LLVM IR 中，\textbf{几乎所有内存访问都严格拆分为两步：先用专门指令计算目标地址，再执行 \texttt{load}（读）或 \texttt{store}（写）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_10_gep_memory_access.jpg}
+\caption{数组元素读取 A[i] 降级为 getelementptr 指针算术与 load 内存加载两步指令\vtag}
+\label{fig:gep_mem}
+\end{figure}
+\srcnote{00:36:00--00:36:15}
+
+承担地址计算的正是 LLVM IR 中最著名也最常令新手望而生畏的指令——\textbf{\texttt{getelementptr}（简称 GEP）}。它的核心作用与 C 语言指针算术完全等价，绝不触发任何实际内存读写，只根据基址指针、元素类型尺寸与下标偏移算出目标字节地址：
+\begin{equation}
+\label{eq:gep_addr}
+\mathrm{Addr}_{\mathrm{GEP}} = P_{\mathrm{base}} + i \times \mathrm{sizeof}(T)
+\end{equation}
+\begin{itemize}
+    \item 其中 $P_{\mathrm{base}}$ 表示 GEP 指令的基址指针操作数（如数组首地址 \texttt{i32* \%0}）；
+    \item $i$ 表示后续索引操作数（如 64 位整数下标 \texttt{i64 \%1}）；
+    \item $\mathrm{sizeof}(T)$ 表示指针所指底层元素类型 $T$ 的字节宽度（对于 32 位 \texttt{i32} 类型为 4 字节，故访问 \texttt{A[1]} 精准偏移 $1 \times 4 = 4$ 字节）。
+\end{itemize}
+
+\begin{warningbox}{读懂 \texttt{getelementptr} 的唯一铁律：它只算地址、不访内存}
+新手常误以为 \texttt{getelementptr} 会像解引用一样去读内存，其实它完全对应第 4 讲见过的 \texttt{lea}（Load Effective Address）思想——纯粹执行“基址 + 下标 $\times$ 元素字节宽”的指针算术；真正触碰内存总线的是紧随其后的 \texttt{load} 或 \texttt{store} 指令。
+\end{warningbox}
+
+\subsection{本章小结}
+
+直线 C 代码直接降级为顺序排列的 LLVM IR 指令流：有符号算术携带 \texttt{nsw} 标签向优化器传递无溢出契约，缺失的编号揭示了隐式入口基本块的存在，而数组访存则被清晰解耦为 \texttt{getelementptr} 地址算术与 \texttt{load}/\texttt{store} 访存两步操作。
+
+% =====================================================================
+\section{控制流、基本块、菱形 CFG 与静态单赋值（SSA）}
+\label{sec:cfg_ssa_phi}
+% =====================================================================
+
+一旦 C 代码出现 \texttt{if-else} 条件分支，指令序列便不再是一条直线。本节剖析 LLVM IR 如何借助\textbf{基本块（Basic Blocks）}、\textbf{控制流图（CFG）}与\textbf{静态单赋值（SSA）}范式表达分支结构，并重点解开让所有编译器初学者拍案叫绝的 \texttt{phi} 指令之谜。
+
+\subsection{基本块、终结符指令与 \texttt{opt -dot-cfg} 菱形控制流图}
+
+讲者在 Compiler Explorer 中编写条件函数 \texttt{conditional(int x)}：若 \texttt{x \& 1} 为真（$x$ 为奇数）则调用 \texttt{foo(x)}，否则调用 \texttt{bar(x)}，最后返回 \texttt{x + 2}（图~\ref{fig:cond_bb}）。翻译得到的 LLVM IR 被干净地切分为若干独立片段，每个片段称为一个\textbf{基本块（Basic Block）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_11_conditional_basic_blocks.jpg}
+\caption{条件函数 conditional 在 LLVM IR 中划分为四个基本块及条件/无条件 br 终结符\vtag}
+\label{fig:cond_bb}
+\end{figure}
+\srcnote{00:40:30--00:40:45}
+
+每个基本块严格遵守两条结构不变量：控制流\textbf{只能从基本块第一条指令进入}，并一路顺序执行直至末尾的\textbf{终结符指令（Terminator）}才决定下一跳去向。常见的终结符包括：
+\begin{itemize}
+    \item \textbf{条件跳转}：\texttt{br i1 \%3, label \%6, label \%4}，包含 3 个操作数——1 位布尔谓词 \texttt{\%3}、为真时跳转的目标标签 \texttt{\%6} 以及为假时跳转的目标标签 \texttt{\%4}；
+    \item \textbf{无条件跳转}：\texttt{br label \%8}，单操作数直指汇合基本块 \texttt{\%8}；
+    \item \textbf{函数返回}：\texttt{ret i32 \%9}，结束当前函数并将控制权交还调用方。
+\end{itemize}
+
+把每个基本块视作图的一个节点、把终结符指向的目标视作有向边，就构成了整个函数的\textbf{控制流图（Control Flow Graph, CFG）}。虽然纯文本 IR 难以直观看出拓扑结构，讲者在终端中演示了 LLVM 官方工具链的可视化三连命令：先用 \texttt{clang -S -emit-llvm -O1 conditional.c} 生成 \texttt{conditional.ll}，再运行 \texttt{opt -dot-cfg -disable-output conditional.ll} 导出 Graphviz 文件，最后通过 \texttt{dot -Tpdf} 渲染出清晰矢量图（图~\ref{fig:cond_cfg}）——一个标准的 \texttt{if-then-else} 语句在 CFG 中天然呈现经典的\textbf{菱形结构（diamond pattern）}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_12_conditional_cfg_diamond.jpg}
+\caption{借助 opt -dot-cfg 与 Graphviz dot 渲染出的 conditional 函数经典菱形控制流图\vtag}
+\label{fig:cond_cfg}
+\end{figure}
+\srcnote{00:46:15--00:46:30}
+
+\subsection{静态单赋值（SSA）与 \texttt{phi} 节点的巧妙解法}
+
+接下来，Schardl 博士抛出了一个触及现代编译器核心设计的谜题。LLVM IR 严格维护一项核心结构不变量——\textbf{静态单赋值形式（Static Single Assignment, SSA）}：在函数代码文本（静态意义）中，\textbf{每一个虚拟寄存器至多只能在一条指令的等号左侧被赋值一次}（后续可在任意多处作为右值操作数被读取）。SSA 极大简化了编译器的数据流分析与优化推导。
+
+可难题随之而来：把 \texttt{conditional} 稍微改动——声明局部变量 \texttt{int y;}，若 \texttt{x \& 1} 为真令 \texttt{y = foo(x);}，否则令 \texttt{y = bar(x);}，最后在汇合块 \texttt{8:} 执行 \texttt{return y;}！既然 \texttt{foo(x)} 的返回值存入了 \texttt{\%5}、\texttt{bar(x)} 的返回值存入了 \texttt{\%7}，而 SSA 严禁两分支同时给同一个虚拟寄存器赋值，汇合块 \texttt{8:} 究竟该返回哪个寄存器？
+
+答案正是 SSA 中独一无二的\textbf{\texttt{phi} 指令}（图~\ref{fig:ssa_phi} 与清单~\ref{lst:conditional_ir}）：它根据运行时\textbf{刚刚从哪一个前驱基本块跳入当前块}，在多个候选值之间静态择一并赋予唯一的新虚拟寄存器：
+\begin{equation}
+\label{eq:ssa_phi}
+\%9 = \mathrm{phi}\ \mathrm{i32}\ [\,\%5,\ \%4\,],\ [\,\%7,\ \%6\,] \;\Longleftrightarrow\;
+\%9 = \begin{cases}
+\%5, & \text{若直接前驱为基本块 } \%4 \\
+\%7, & \text{若直接前驱为基本块 } \%6
+\end{cases}
+\end{equation}
+\begin{itemize}
+    \item 其中 $\%9$ 表示汇合后统一代表 C 变量 \texttt{y} 的新 SSA 虚拟寄存器；
+    \item 每对方括号 $[\,\mathrm{val},\ \mathrm{pred}\,]$ 对应一条入边：若控制流自基本块 $\%4$（调用 \texttt{foo} 分支）进入则取 $\%5$，若自基本块 $\%6$（调用 \texttt{bar} 分支）进入则取 $\%7$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_13_ssa_phi_node.jpg}
+\caption{静态单赋值（SSA）下用 phi 指令在汇合基本块 8 合并 foo 与 bar 两条分支返回值\vtag}
+\label{fig:ssa_phi}
+\end{figure}
+\srcnote{00:51:00--00:51:15}
+
+\begin{lstlisting}[caption={conditional 含分支变量汇聚时的核心 LLVM IR（展示基本块与 SSA phi 指令）}, label={lst:conditional_ir}]
+define dso_local i32 @conditional(i32 %0) {
+  %2 = and i32 %0, 1
+  %3 = icmp eq i32 %2, 0
+  br i1 %3, label %6, label %4
+
+4:                                                ; preds = %1
+  %5 = call i32 @foo(i32 %0)
+  br label %8
+
+6:                                                ; preds = %1
+  %7 = call i32 @bar(i32 %0)
+  br label %8
+
+8:                                                ; preds = %6, %4
+  %9 = phi i32 [ %5, %4 ], [ %7, %6 ]
+  ret i32 %9
+}
+\end{lstlisting}
+
+\begin{importantbox}{切勿误解 \texttt{phi}：它是纯 IR 数学抽象，并非真实机器指令}
+x86-64 物理 CPU 中并不存在一条叫 \texttt{phi} 的指令！\texttt{phi} 节点纯粹是 LLVM IR 为了维系静态单赋值（SSA）不变量而引入的形式化桥梁。到了后端降级为汇编并分配有限物理寄存器时，编译器只需把 \texttt{\%5}、\texttt{\%7} 和 \texttt{\%9} 分配到同一个物理寄存器（比如直接复用返回值寄存器 \texttt{\%eax}），\texttt{phi} 节点就会在最终汇编中无影无踪地消失。
+\end{importantbox}
+
+\subsection{本章小结}
+
+条件控制流在 LLVM IR 中体现为由终结符（\texttt{br}/\texttt{ret}）串联的基本块菱形 CFG；为了严守“每个虚拟寄存器静态仅赋值一次”的 SSA 不变量，汇合点通过 \texttt{phi} 指令按前驱基本块选择对应值，既大幅简化了编译器中端数据流分析，又能在后端寄存器分配时零成本消解。
+
+% =====================================================================
+\section{循环降级、归纳变量拆分与 LLVM IR 语义属性}
+\label{sec:loops_attrs}
+% =====================================================================
+
+在掌握了基本块、CFG 与 \texttt{phi} 节点之后，理解 C 语言循环在 LLVM IR 中的形态便水到渠成。本节通过经典的数组缩放循环 \texttt{dax}，展示循环如何映射为带自回边的控制流图、单个归纳变量如何在 SSA 下被拆分为多个虚拟寄存器，以及 LLVM IR 极为丰富的\textbf{语义属性系统}（如何将源码中的 \texttt{restrict} 转化为优化器最渴求的 \texttt{noalias} 信息）。
+
+\subsection{循环基本块、自回边 CFG 与归纳变量的 SSA 拆分}
+
+讲者在 Compiler Explorer 中编写双精度数组缩放函数 \texttt{void dax(double *y, double a, double *x, long n)}，循环体为 \texttt{for (long i = 0; i < n; ++i) y[i] = a * x[i];}（图~\ref{fig:dax_ir} 与清单~\ref{lst:dax_ir}）。利用 \texttt{opt -dot-cfg} 渲染出其控制流图（图~\ref{fig:dax_cfg}）后，可以清晰看到三个基本块构成的循环拓扑：
+\begin{itemize}
+    \item \textbf{入口守卫块（Entry Guard，\texttt{\%4}）}：首先通过 \texttt{icmp sgt i64 \%3, 0} 判定数组长度 $n > 0$ 是否成立；若 $n \le 0$，则跳过整个循环体直接跳往返回块 \texttt{\%6}，彻底避免空循环进入热路径；
+    \item \textbf{循环体块（Loop Body，\texttt{\%7}）}：包含数组读取（\texttt{getelementptr} + \texttt{load}）、双精度乘法（\texttt{fmul}）、数组写入（\texttt{getelementptr} + \texttt{store}）以及循环控制，并在块尾通过条件跳转指向自身形成一条\textbf{回边（back edge）}；
+    \item \textbf{返回块（Exit Block，\texttt{\%6}）}：执行 \texttt{ret void} 退出函数。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_14_dax_loop_ir.jpg}
+\caption{循环函数 dax 在 LLVM IR 中的三基本块结构、GEP/fmul 循环体与归纳变量 phi 节点\vtag}
+\label{fig:dax_ir}
+\end{figure}
+\srcnote{00:56:00--00:56:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_15_dax_loop_cfg_backedge.jpg}
+\caption{通过 opt -dot-cfg 渲染出的 dax 循环控制流图：入口守卫、自回边循环体与返回块\vtag}
+\label{fig:dax_cfg}
+\end{figure}
+\srcnote{00:58:00--00:58:15}
+
+在 C 源码中看似只有一个循环归纳变量 \texttt{i}，但在严格遵守 SSA 的 LLVM IR 中，循环块 \texttt{\%7} 存在两条前驱入边——首次从入口块 \texttt{\%4} 进入（此时 $i = 0$）以及沿回边从上一轮循环体 \texttt{\%7} 再次进入（此时取上一轮递增后的新值 \texttt{\%13}）。因此，单一 C 变量 \texttt{i} 被自然拆分为一对配合工作的虚拟寄存器 \texttt{\%8} 与 \texttt{\%13}：
+\begin{equation}
+\label{eq:loop_phi}
+\%8 = \mathrm{phi}\ \mathrm{i64}\ [\,0,\ \%4\,],\ [\,\%13,\ \%7\,], \qquad \%13 = \mathrm{add\ nuw\ nsw}\ \mathrm{i64}\ \%8,\ 1
+\end{equation}
+\begin{itemize}
+    \item 其中 $\%8$ 表示本轮迭代用于 GEP 数组下标寻址的当前归纳变量值；
+    \item $\%13$ 表示自增后的下一轮归纳变量值（同时携带 \texttt{nuw} 无无符号回绕与 \texttt{nsw} 无有符号回绕标志），在块尾先与长度 $\%3$ 做 \texttt{icmp eq} 判等决定是否退出，若未退出则沿回边喂回块首的 \texttt{phi} 指令。
+\end{itemize}
+
+\begin{lstlisting}[caption={附加 restrict 后的 dax 循环核心 LLVM IR（展示属性、SSA 循环归纳与 GEP）}, label={lst:dax_ir}]
+define dso_local void @dax(double* noalias nocapture %0, double %1,
+                           double* noalias nocapture readonly %2, i64 %3) {
+  %5 = icmp sgt i64 %3, 0
+  br i1 %5, label %7, label %6
+
+6:                                                ; preds = %7, %4
+  ret void
+
+7:                                                ; preds = %4, %7
+  %8  = phi i64 [ %13, %7 ], [ 0, %4 ]
+  %9  = getelementptr inbounds double, double* %2, i64 %8
+  %10 = load double, double* %9, align 8
+  %11 = fmul double %10, %1
+  %12 = getelementptr inbounds double, double* %0, i64 %8
+  store double %11, double* %12, align 8
+  %13 = add nuw nsw i64 %8, 1
+  %14 = icmp eq i64 %13, %3
+  br i1 %14, label %6, label %7
+}
+\end{lstlisting}
+
+\subsection{LLVM IR 属性系统与 \texttt{restrict} $\rightarrow$ \texttt{noalias} 映射}
+
+细看清单~\ref{lst:dax_ir} 与图~\ref{fig:ir_attrs}、图~\ref{fig:restrict_noalias}，会发现 LLVM IR 不仅记录指令操作，还在参数与访存指令上密布着对优化器至关重要的\textbf{语义属性（Attributes）}：
+\begin{itemize}
+    \item \textbf{内存对齐属性（\texttt{align 8}）}：附着在 \texttt{load}/\texttt{store} 指令末尾，声明每次双精度浮点访存均满足 8 字节边界对齐；
+    \item \textbf{编译器自动推断属性（\texttt{nocapture} 与 \texttt{readonly}）}：Clang 静态分析发现函数内部既未把指针 \texttt{x}、\texttt{y} 泄露保存到外部全局变量（\texttt{nocapture}），也从未向数组 \texttt{x} 执行任何写操作（\texttt{readonly}），便自动将这些分析结论标注在参数表上供调用者优化复用；
+    \item \textbf{源码显式契约属性（\texttt{noalias}）}：原始 \texttt{dax} 函数中编译器无法确定指针 \texttt{y} 和 \texttt{x} 是否指向重叠内存，因而不敢激进向量化；一旦我们在 C 形参上加上 \texttt{double *restrict y, double *restrict x}（图~\ref{fig:restrict_noalias}），LLVM IR 立即为两个指针参数打上 \textbf{\texttt{noalias}} 标记，直接向中后端敞开 SIMD 向量化与循环重排的大门！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_16_llvm_ir_attributes.jpg}
+\caption{LLVM IR 编译器自动推断属性演示：8 字节对齐 align 8、nocapture 与只读 readonly\vtag}
+\label{fig:ir_attrs}
+\end{figure}
+\srcnote{01:02:45--01:03:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_17_restrict_noalias.jpg}
+\caption{在 C 形参添加 restrict 关键字后 LLVM IR 参数表立即显式生成 noalias 指针属性\vtag}
+\label{fig:restrict_noalias}
+\end{figure}
+\srcnote{01:03:45--01:04:00}
+
+\subsection{从 LLVM IR 迈向汇编后端：结构已定，决战寄存器与调用}
+
+当 C 源码完成到 LLVM IR 的降级后，控制流结构难题其实已经解决大半——在 Compiler Explorer 中打开汇编级的 \texttt{Graph} 控制流图视图（图~\ref{fig:asm_cfg}），可以直观验证最终 x86-64 汇编的基本块拓扑与自回边结构几乎原封不动地继承了 LLVM IR 的 CFG！接下来 LLVM 后端尚须攻克的三大硬核任务是：\textbf{具体目标指令选择、面向有限物理寄存器的分配与溢出，以及跨函数调用的精确协调}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_18_godbolt_asm_cfg.jpg}
+\caption{Compiler Explorer 汇编级控制流图视图验证汇编基本块拓扑与 LLVM IR 高度一致\vtag}
+\label{fig:asm_cfg}
+\end{figure}
+\srcnote{01:05:45--01:06:00}
+
+\begin{knowledgebox}{实战诊断法：用 \texttt{-emit-llvm} 排查为何循环没有向量化}
+当你在性能调优中发现某个热循环在 \texttt{-O3} 下迟迟没有生成 AVX2 向量指令时，先看一眼 LLVM IR 的函数签名与循环体：检查指针参数上是否缺少 \texttt{noalias}（说明 C 源码忘了加 \texttt{restrict}），或检查访存对齐属性 \texttt{align} 与循环边界比较是否因有符号溢出顾虑而阻塞了向量化判定。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+C 语言循环在 LLVM IR 中表现为“入口守卫 + 带回边的循环体基本块”，其归纳变量在 SSA 下依托 \texttt{phi} 与自增指令双寄存器协同推进；而 \texttt{align 8}、\texttt{readonly}、\texttt{nocapture} 以及源自 C \texttt{restrict} 的 \texttt{noalias} 属性，正是串联前端程序员意图与后端高性能代码生成的关键语义纽带。
+
+% =====================================================================
+\section{进程虚拟内存分段、汇编器指令与调用栈基础}
+\label{sec:vmem_stack}
+% =====================================================================
+
+进入后端降级阶段（LLVM IR $\rightarrow$ x86-64 汇编），最复杂的工程难题在于\textbf{如何协调函数调用与返回}。为了彻底理解调用约定的设计动机，本节先建立程序运行时的进程虚拟内存分段模型，辨识汇编文件中的分段与链接指示符，并厘清调用栈上究竟存放了哪些核心数据。
+
+\subsection{程序运行时的虚拟内存五段布局}
+
+当一个编译好的二进制可执行文件被操作系统加载运行时，进程所看到的\textbf{虚拟地址空间（Virtual Memory）}按用途清晰划分为五个典型段（Segments，图~\ref{fig:vmem_layout} 与表~\ref{tab:vmem_segments}）：底部依次是存放机器指令的只读代码段（\texttt{text}）、存放已初始化静态数据的 \texttt{data} 段和存放零初始化静态数据的 \texttt{bss} 段；中部是由低地址向高地址动态生长的\textbf{堆段（heap）}，用于响应 \texttt{malloc}/\texttt{free} 等动态内存分配；顶部则是由高地址向低地址反向向下生长的\textbf{栈段（stack）}，专门服务于函数调用栈。在 64 位现代机器上，虚拟地址空间极其庞大，尽管堆与栈相向生长，实践中几乎永不相撞。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_19_virtual_memory_layout.jpg}
+\caption{进程运行时虚拟内存五大分段布局：text、data、bss 与相向生长的 heap 和 stack\vtag}
+\label{fig:vmem_layout}
+\end{figure}
+\srcnote{01:07:15--01:07:30}
+
+\begin{knowledgebox}{虚存直觉：堆向上、栈向下，它们会撞在一起吗？}
+在示意图里堆段与栈段似乎针锋相对地朝彼此生长，但讲者特别提醒：此处描绘的是操作系统为每个进程抽象出的\textbf{虚拟内存地址空间}而非狭小的物理内存条。在现代 64 位处理器上，虚拟地址空间宽广无比，实践层面堆段与栈段根本不会相遇（真实发生的“栈溢出”通常是触碰了操作系统为单个线程设置的固定栈容量软限，而非撞上堆区）。
+\end{knowledgebox}
+
+\begin{table}[H]
+\centering
+\caption{Linux 进程虚拟内存五大分段职责与地址增长方向速查}
+\label{tab:vmem_segments}
+\renewcommand{\arraystretch}{1.18}
+\begin{tabular}{@{} >{\bfseries}p{2.2cm} p{2.8cm} p{7.8cm} @{}}
+\toprule
+内存段名称 & 地址位置与方向 & 核心存储内容与典型来源 \\
+\midrule
+\texttt{text}（代码段） & 低虚拟地址（固定） & 编译生成的二进制可执行机器指令 \\
+\texttt{data}（数据段） & \texttt{text} 之上（固定） & 显式初始化为非零值的全局变量与静态变量 \\
+\texttt{bss} 段 & \texttt{data} 之上（固定） & 未显式初始化或初始化为零的静态与全局变量 \\
+\texttt{heap}（堆段） & 低 $\rightarrow$ 高向上生长 & 运行期经由 \texttt{malloc}/\texttt{calloc} 动态分配的内存 \\
+\texttt{stack}（栈段） & 高 $\rightarrow$ 低向下生长 & 函数调用栈帧（返回地址、溢出参数、局部变量与保存寄存器） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{汇编器指令（Assembler Directives）}
+
+翻开 \texttt{clang -S} 或 \texttt{objdump} 输出的真实汇编文件，除了 CPU 执行的指令外，还会看到许多以英文句点 \texttt{.} 开头的行——它们不是处理器指令，而是写给汇编器与链接器看的\textbf{汇编器指令（Assembler Directives）}（图~\ref{fig:asm_dir}），主要分为三类：
+\begin{itemize}
+    \item \textbf{分段指令}（\texttt{.text}、\texttt{.data}、\texttt{.bss}）：告诉汇编器后续代码或数据应归属哪个虚拟内存段；
+    \item \textbf{存储与对齐指令}：如 \texttt{.space 20} 预留 20 字节空白、\texttt{.long 172} 写入 32 位整数常量 172、\texttt{.ascii "6.172"} 写入字符串字面量、\texttt{.align 8} 将下一项对齐至 8 字节边界；
+    \item \textbf{作用域与链接指令}：例如 \texttt{.globl fib} 将符号 \texttt{fib} 声明为全局可见，使其他独立编译的目标文件能够在链接阶段成功解析并调用该函数。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_20_assembler_directives.jpg}
+\caption{汇编器三大指令类别：内存分段指示、存储常量与对齐指示及 .globl 链接可见性\vtag}
+\label{fig:asm_dir}
+\end{figure}
+\srcnote{01:08:45--01:09:00}
+
+\subsection{调用栈的核心职责与跨文件协同难题}
+
+聚焦虚拟内存顶部的\textbf{调用栈（Call Stack）}（图~\ref{fig:call_stack}），每当发生函数调用与返回时，栈上必须妥善保存三类关键状态：
+\begin{enumerate}
+    \item \textbf{返回地址（Return address）}：记录被调函数执行完毕后应跳回调用方的哪一条指令继续执行；
+    \item \textbf{保存的寄存器状态（Saved register state）}：由于整台处理器所有函数共享同一组有限的 16 个通用寄存器，跨调用前必须暂存活跃寄存器以防互相覆写（clobber）；
+    \item \textbf{溢出的函数参数与局部变量}：当参数数量超过寄存器上限、局部变量放不下物理寄存器，或代码对其取地址（\texttt{\&var}）时，必须将其安放在栈内存中。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.70\textwidth]{figures/fig_21_call_stack_contents.jpg}
+\caption{调用栈存储的三大核心数据：返回地址、跨调用保存寄存器及溢出参数与局部变量\vtag}
+\label{fig:call_stack}
+\end{figure}
+\srcnote{01:11:15--01:11:30}
+
+如果整个程序只包含一个源文件且永不调用外部代码，编译器大可为每个函数随心所欲定制最省事的栈布局与传参寄存器。但真实软件工程必然由多个独立编译的目标文件（如 \texttt{collision.o}、\texttt{main.o}）以及用不同编译器、在不同时期构建的系统库链接而成（图~\ref{fig:coord_calls}）。为了确保素未谋面的两个函数二进制代码在运行时能够无缝交接参数、返回值与栈空间，所有编译器必须严格遵守一套统一的二进制契约——\textbf{调用约定（Calling Convention）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_22_coordinating_calls.jpg}
+\caption{跨独立编译目标文件与外部系统库协同函数调用为何必须遵循统一调用约定\vtag}
+\label{fig:coord_calls}
+\end{figure}
+\srcnote{01:12:15--01:12:30}
+
+\begin{importantbox}{调用约定的本质：二进制级别的跨编译器接口协议}
+调用约定并非某一款编译器的内部私规，而是绑定在“操作系统 + 处理器架构”组合上的公共应用二进制接口（ABI）标准。正是因为 Clang、GCC 与系统库共同恪守同一套 Linux x86-64 调用约定，你今天用 Clang 编译的 \texttt{main.o} 才能毫无障碍地调用数年前用 GCC 编译进系统的 \texttt{libc} 函数。
+\end{importantbox}
+
+\subsection{本章小结}
+
+程序加载到虚拟内存后划分为 \texttt{text}、\texttt{data}、\texttt{bss}、\texttt{heap} 与向下生长的 \texttt{stack} 五大段，并由汇编文件中的分段、存储与 \texttt{.globl} 指令加以编排。面对跨目标文件与预编译库协同管理返回地址、寄存器现场与溢出局部变量的刚性需求，调用约定应运而生。
+
+% =====================================================================
+\section{Linux x86-64 调用约定（System V ABI）与栈帧生命周期}
+\label{sec:calling_conv}
+% =====================================================================
+
+本章完整拆解课程实验平台所遵循的 \textbf{Linux x86-64 调用约定（System V AMD64 ABI）}：从 \texttt{call}/\texttt{ret} 硬件指令对指令指针的操控，到寄存器“调用者保存 vs. 被调用者保存”的经典对称权衡，再到函数 $A \rightarrow B \rightarrow C$ 嵌套调用的栈帧逐拍演进，最后揭示编译器如何借助\textbf{栈帧指针省略优化}凭空多赚回一枚通用寄存器。
+
+\subsection{栈帧指针、\texttt{call}/\texttt{ret} 机制与寄存器保存权衡}
+
+Linux x86-64 调用约定把整个栈段划分为彼此毗邻的\textbf{栈帧（Stack Frames）}，每次函数调用实例独占一个栈帧（图~\ref{fig:calling_conv}）。常规状态下使用两枚专用指针界定当前活跃栈帧：
+\begin{itemize}
+    \item \textbf{基址指针 / 栈帧指针（Base / Frame Pointer，\texttt{\%rbp}）}：指向当前栈帧的顶部（高地址端）；
+    \item \textbf{栈指针（Stack Pointer，\texttt{\%rsp}）}：指向当前栈帧的底部（低地址端，即当前栈顶最新压入处）。
+\end{itemize}
+
+硬件指令 \texttt{call} 与 \texttt{ret} 协同 \texttt{\%rip}（指令指针）自动托管返回地址：执行 \texttt{call A} 时，CPU 自动把下一条指令的 \texttt{\%rip} 压入栈中并跳转至函数 \texttt{A} 的入口地址；执行 \texttt{ret} 时，CPU 从栈顶弹出此前保存的返回地址写回 \texttt{\%rip}，无缝恢复调用方执行流。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_23_linux_calling_conv_call.jpg}
+\caption{Linux x86-64 调用约定栈帧指针 \%rbp/\%rsp 定义及 call/ret 自动压弹 \%rip 机制\vtag}
+\label{fig:calling_conv}
+\end{figure}
+\srcnote{01:14:45--01:15:00}
+
+那么，跨越函数调用时，究竟该由谁负责把通用寄存器保存到栈上？Schardl 博士引导课堂审视了两种极端方案的对称缺陷（图~\ref{fig:caller_callee}）：
+\begin{itemize}
+    \item 若全部由\textbf{调用者（Caller）保存}：万一被调函数根本没用到这些寄存器，调用者的压栈与恢复就是白做无用功；
+    \item 若全部由\textbf{被调用者（Callee）保存}：万一调用者原本根本没在这些寄存器里存有效数据，被调用者的保护动作同样浪费工作量。
+\end{itemize}
+
+最优的工程折中方案是\textbf{混合划分}：Linux x86-64 调用约定把 16 个通用寄存器一分为二——指定 \texttt{\%rbx}、\texttt{\%rbp} 以及 \texttt{\%r12}--\texttt{\%r15} 为\textbf{被调用者保存寄存器（Callee-saved）}（被调函数若想使用它们，必须先压栈并在返回前原样恢复），其余寄存器均归为\textbf{调用者保存寄存器（Caller-saved）}（被调函数可自由覆盖，调用者若需跨调用保留其值须自行保存）。这样，短小无需再调用他人的叶子函数可以优先挑调用者保存寄存器实现“零压栈”，而跨越多次调用仍需存活的变量则优先放进被调用者保存寄存器！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_24_caller_vs_callee_saved.jpg}
+\caption{跨调用寄存器保存的对称开销困境及调用者保存/被调用者保存混合折中方案\vtag}
+\label{fig:caller_callee}
+\end{figure}
+\srcnote{01:16:30--01:16:45}
+
+表~\ref{tab:gpr_linkage} 与图~\ref{fig:gpr_linkage} 完整汇总了全部 16 个通用寄存器的 C 链接角色分配：返回值通过 \texttt{\%rax} 传回；前 6 个整型或指针参数依次装入 \texttt{\%rdi}、\texttt{\%rsi}、\texttt{\%rdx}、\texttt{\%rcx}、\texttt{\%r8}、\texttt{\%r9}（超过 6 个才溢出到栈上）；而前 8 个浮点参数则无法放入通用寄存器，统一通过 SSE 向量寄存器 \texttt{\%xmm0}--\texttt{\%xmm7} 传递！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_25_c_linkage_gprs_xmm.jpg}
+\caption{x86-64 全部 16 个通用寄存器的 C 链接职责表与浮点参数专用寄存器 \%xmm0 至 \%xmm7\vtag}
+\label{fig:gpr_linkage}
+\end{figure}
+\srcnote{01:17:30--01:17:45}
+
+\begin{table}[H]
+\centering
+\caption{Linux x86-64（System V ABI）16 个通用寄存器 C 链接角色与保存约定速查}
+\label{tab:gpr_linkage}
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{} c c p{4.2cm} c @{}}
+\toprule
+64 位名称 & 32 位别名 & C 链接核心角色 & 跨调用保存责任 \\
+\midrule
+\texttt{\%rax} & \texttt{\%eax} & 函数返回值（Return value） & 调用者保存 \\
+\texttt{\%rdi} & \texttt{\%edi} & 第 1 个整型/指针参数 & 调用者保存 \\
+\texttt{\%rsi} & \texttt{\%esi} & 第 2 个整型/指针参数 & 调用者保存 \\
+\texttt{\%rdx} & \texttt{\%edx} & 第 3 个整型/指针参数 & 调用者保存 \\
+\texttt{\%rcx} & \texttt{\%ecx} & 第 4 个整型/指针参数 & 调用者保存 \\
+\texttt{\%r8} & \texttt{\%r8d} & 第 5 个整型/指针参数 & 调用者保存 \\
+\texttt{\%r9} & \texttt{\%r9d} & 第 6 个整型/指针参数 & 调用者保存 \\
+\texttt{\%rbx} & \texttt{\%ebx} & 通用计算存储 & \textbf{被调用者保存} \\
+\texttt{\%rbp} & \texttt{\%ebp} & 栈帧基址指针（省略时可作通用） & \textbf{被调用者保存} \\
+\texttt{\%rsp} & \texttt{\%esp} & 当前栈底指针（Stack pointer） & 专用维护（须还原） \\
+\texttt{\%r10}, \texttt{\%r11} & \texttt{\%r10d}, \texttt{\%r11d} & 临时 / 动态链接辅助（注：见图~\ref{fig:gpr_linkage}） & 调用者保存（ABI） \\
+\texttt{\%r12}--\texttt{\%r15} & \texttt{\%r12d}--\texttt{\%r15d} & 通用计算存储（4 枚） & \textbf{被调用者保存} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{细节核对：关于 \texttt{\%r10} 与浮点参数传递}
+遵循讲义第 56 页（图~\ref{fig:caller_callee}）的正式规则与标准 System V AMD64 ABI，被调用者保存通用寄存器严格为 \texttt{\%rbx}、\texttt{\%rbp}、\texttt{\%r12}--\texttt{\%r15} 共 6 枚，其余（含 \texttt{\%r10}、\texttt{\%r11}）均为调用者保存（图~\ref{fig:gpr_linkage} 原幻灯片表格中将 \texttt{\%r10} 误印为 Callee saved，阅读时以正文及 ABI 规范为准）。此外，前 8 个标量浮点参数依次使用 \texttt{\%xmm0}--\texttt{\%xmm7} 传递，浮点返回值亦置于 \texttt{\%xmm0}。
+\end{knowledgebox}
+
+\subsection{嵌套调用 $A \rightarrow B \rightarrow C$ 栈帧剖析与函数序言}
+
+设函数 \texttt{B} 由 \texttt{A} 调用，此刻正准备调用函数 \texttt{C}。由于栈由高地址向低地址生长，函数 \texttt{B} 的完整栈帧自高地址向下依次排布五个区段（图~\ref{fig:frame_b}）：
+\begin{enumerate}
+    \item \textbf{入参链接块（Incoming linkage block）}：存放 \texttt{A} 传给 \texttt{B} 且放不进寄存器的溢出参数，由 \texttt{B} 通过相对于 \texttt{\%rbp} 的\textbf{正偏移}访问；
+    \item \textbf{\texttt{A} 的返回地址与 \texttt{A} 的旧 \texttt{\%rbp}}：\texttt{\%rbp} 精确指向此处保存的旧基址指针；
+    \item \textbf{\texttt{B} 的局部变量区}：由 \texttt{B} 通过相对于 \texttt{\%rbp} 的\textbf{负偏移}访问；
+    \item \textbf{出参链接块（Outgoing linkage block）}：位于 \texttt{B} 栈帧最底端，预留给 \texttt{B} 向其被调函数 \texttt{C} 传递非寄存器参数（与 \texttt{C} 共享为 \texttt{C} 的入参链接块）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_26_stack_frame_b_layout.jpg}
+\caption{函数 B 栈帧细部解剖：基于 \%rbp 正偏移访问入参链接块、负偏移访问局部变量\vtag}
+\label{fig:frame_b}
+\end{figure}
+\srcnote{01:18:45--01:19:00}
+
+当 \texttt{B} 正式调用 \texttt{C} 时，两方严格按四步交接班（图~\ref{fig:b_calls_c}、图~\ref{fig:prologue} 与清单~\ref{lst:prologue_asm}）：
+\begin{enumerate}
+    \item \textbf{\texttt{B} 填充出参并执行 \texttt{call C}}：\texttt{B} 先把非寄存器参数写入底部的出参链接块，再执行 \texttt{call C}——硬件将 \texttt{B} 的返回地址压入栈顶并将控制权转交 \texttt{C}；
+    \item \textbf{\texttt{C} 执行函数序言（Function Prologue）第 1 步}：\texttt{pushq \%rbp}，把 \texttt{B} 的栈帧基址指针压栈备份；
+    \item \textbf{函数序言第 2 步}：\texttt{movq \%rsp, \%rbp}，将当前栈顶设为 \texttt{C} 自己的新栈帧基址指针；
+    \item \textbf{函数序言第 3 步}：\texttt{subq \$frame\_size, \%rsp}，将栈指针向下（低地址方向）推进，一次性划出 \texttt{C} 的局部变量区与出参链接块。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_27_stack_b_calls_c.jpg}
+\caption{函数 B 调用 C 瞬间：向共享链接块写入非寄存器参数并经 call 压入 B 的返回地址\vtag}
+\label{fig:b_calls_c}
+\end{figure}
+\srcnote{01:19:45--01:20:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_28_function_prologue.jpg}
+\caption{函数 C 入口序言三步曲：压栈保存旧 \%rbp、建立新 \%rbp 并下移 \%rsp 分配局部栈空间\vtag}
+\label{fig:prologue}
+\end{figure}
+\srcnote{01:20:15--01:20:30}
+
+\begin{lstlisting}[caption={Linux x86-64 标准函数序言（Prologue）与尾声（Epilogue）汇编模板}, label={lst:prologue_asm}]
+func_C:
+    /* Function prologue: build C's stack frame */
+    pushq  %rbp               # save caller B's frame pointer
+    movq   %rsp, %rbp         # set C's frame pointer to current stack top
+    subq   $32, %rsp          # grow stack downward for C's locals & linkage
+
+    /* ... function body: locals at negative offsets off %rbp ... */
+
+    /* Function epilogue: tear down frame and return to B */
+    movq   %rbp, %rsp         # restore stack pointer (or addq $32, %rsp)
+    popq   %rbp               # restore caller B's frame pointer
+    retq                      # pop return address into %rip
+\end{lstlisting}
+
+\subsection{高阶编译器优化：栈帧指针省略（Frame Pointer Omission）}
+
+回到课堂中一位学生提出的绝妙问题：“既然函数栈帧的大小在编译期往往是已知常量，为什么还要奢侈地占用 \texttt{\%rbp} 和 \texttt{\%rsp} 两个指针来维护同一个栈帧？”
+
+Schardl 博士在课程压轴揭晓了答案（图~\ref{fig:fpo}）：\textbf{事实上，在很多情况下确实不需要两个指针！}如果一个函数除了常规函数调用与返回外，从不执行动态变长栈分配（如 \texttt{alloca} 或 C99 变长数组 VLA），那么栈帧顶部与栈帧底部之间的差值就是一个编译期已知常量：
+\begin{equation}
+\label{eq:frame_const}
+\Delta_{\mathrm{frame}} = \mathrm{\%rbp} - \mathrm{\%rsp} = \mathrm{const}
+\end{equation}
+\begin{itemize}
+    \item 其中 $\mathrm{\%rbp}$ 表示逻辑栈帧顶部基址，$\mathrm{\%rsp}$ 表示当前栈底指针；
+    \item $\Delta_{\mathrm{frame}}$ 表示编译期静态确定的常量栈帧字节高度。
+\end{itemize}
+
+一旦满足式~\eqref{eq:frame_const}，现代优化编译器（开启 \texttt{-fomit-frame-pointer}，在 \texttt{-O1}/\texttt{-O2}/\texttt{-O3} 下常默认启用）便会彻底\textbf{省去维护 \texttt{\%rbp} 的序言/尾声指令}，把帧内所有局部变量与入参链接块的寻址统统改写为相对于 \texttt{\%rsp} 的\textbf{正偏移}，从而将宝贵的 \texttt{\%rbp} 彻底解放出来当作一枚普通的被调用者保存通用寄存器投入计算！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.78\textwidth]{figures/fig_29_frame_pointer_omission.jpg}
+\caption{栈帧指针省略优化：常量栈帧改用 \%rsp 正偏移释放 \%rbp 及 System V ABI 参考提示\vtag}
+\label{fig:fpo}
+\end{figure}
+\srcnote{01:21:30--01:21:45}
+
+\begin{warningbox}{性能与可观测性的经典权衡：省略帧指针如何影响性能剖析？}
+省略 \texttt{\%rbp} 既省去了每次函数调用的压栈/弹栈指令，又凭空增加了约 6\% 的通用寄存器供给（从 14 个增至 15 个可用计算寄存器）。但它也带来了一项工程副作用：基于帧指针链表快速回溯调用栈（stack unwinding）的性能分析器（如 \texttt{perf record -g}）在缺少 \texttt{\%rbp} 链时可能无法还原完整调用栈，此时需借助 DWARF 调试信息或在剖析构建中显式传入 \texttt{-fno-omit-frame-pointer}。
+\end{warningbox}
+
+\subsection{本章小结}
+
+Linux x86-64 调用约定以“前 6 整型参数走 \texttt{\%rdi}--\texttt{\%r9}、前 8 浮点参数走 \texttt{\%xmm0}--\texttt{\%xmm7}、返回值走 \texttt{\%rax}、调用者与被调用者混合分担寄存器保存责任”的精巧平衡，统一了全系统二进制函数调用；而在常量栈帧场景下省略 \texttt{\%rbp} 改用 \texttt{\%rsp} 正偏移，则是现代编译器在寄存器稀缺的 x86-64 架构上榨取性能的典范。
+
+% =====================================================================
+\section{总结与延伸}
+\label{sec:conclusion}
+% =====================================================================
+
+MIT 6.172 第五讲以“C $\rightarrow$ LLVM IR $\rightarrow$ x86-64 汇编”的立体视角，填平了高级 C 语言语法与底层机器指令之间的最后一道认知断层。通过亲历 Compiler Explorer 的实时代码编译演练与 Linux x86-64 栈帧解剖，读者不仅看懂了编译器“输出了什么”，更看懂了编译器“为什么这样组织代码”。
+
+\subsection{核心知识脉络全景提炼}
+
+\begin{enumerate}
+    \item \textbf{两级降级思想}：Clang 前端先把 C 翻译为架构无关的 LLVM IR（解决类型显式化、GEP 指针算术、基本块划分与 SSA 控制流），中端施展核心优化，后端再针对 x86-64 解决指令选择（如把常量除以 3 变为定点乘法移位）、有限寄存器分配与调用约定落地。
+    \item \textbf{LLVM IR 四大核心原语}：显式位宽类型（\texttt{i32}/\texttt{i64}/\texttt{i1}）、无限无别名虚拟寄存器与静态单赋值（SSA）、控制流基本块/终结符与 \texttt{phi} 汇聚节点、以及承载优化契约的属性体系（\texttt{nsw}/\texttt{nuw}、\texttt{align 8}、\texttt{readonly}、\texttt{nocapture} 与源自 C \texttt{restrict} 的 \texttt{noalias}）。
+    \item \textbf{调用约定与栈帧落地}：虚拟内存五段模型（\texttt{text}/\texttt{data}/\texttt{bss}/\texttt{heap}/\texttt{stack}）、\texttt{call}/\texttt{ret} 对 \texttt{\%rip} 的硬件维护、调用者/被调用者寄存器保存分权（6 个整型传参寄存器、8 个浮点传参寄存器、6 个被调用者保存寄存器），以及通过函数序言建立栈帧或在静态定长栈帧下省略 \texttt{\%rbp} 的高阶优化。
+\end{enumerate}
+
+\begin{importantbox}{三讲贯通：从位技巧（第 3 讲）、硬件架构（第 4 讲）到编译器桥梁（第 5 讲）}
+将第 3、4、5 三讲合而观之，MIT 6.172 已经为性能工程师配齐了完整的“自顶向下透视镜”：
+\begin{itemize}
+    \item \textbf{在源码层（第 2、3 讲）}：写出无未定义行为、善用 \texttt{const} 与 \texttt{restrict} 的清晰 C 代码；
+    \item \textbf{在中间层（第 5 讲）}：利用 \texttt{clang -S -emit-llvm}、\texttt{godbolt.org} 与 \texttt{opt -dot-cfg} 检查 \texttt{noalias}、\texttt{align} 与循环 CFG 是否如期传递给优化器；
+    \item \textbf{在汇编与硬件层（第 4、5 讲）}：核对最终 AT\&T 汇编是否消除多余栈溢出、是否省略多余帧指针、是否用 \texttt{cmov}/AVX2 充分喂饱 Haswell 的 8 个发射端口与 4 路超标量前端。
+\end{itemize}
+\end{importantbox}
+
+\subsection{工程诊断速查：从 C 到汇编的四步定位工作流}
+
+将本讲全部工具与方法浓缩为一份日常性能工程排查清单，面对任何可疑的热点函数均可按以下四步抽丝剥茧：第一步，在 \texttt{godbolt.org}（或本地终端 \texttt{clang -O1 -S -emit-llvm}）中导出 LLVM IR，并善用“在 C 源码中拆行”的小技巧配合按行高亮快速定位关键子表达式；第二步，重点审查函数签名与循环体上的语义属性——确认无别名指针已成功标出 \texttt{noalias}、访存具备合理 \texttt{align} 且整数算术带有 \texttt{nsw}/\texttt{nuw}；第三步，对复杂分支或嵌套循环使用 \texttt{opt -dot-cfg -disable-output} 导出控制流图，核查是否存在冗余基本块或意外跳出边；第四步，切入 \texttt{-O3} 汇编视图对照 System V ABI，检查是否出现频繁的栈上寄存器溢出、是否已省略多余帧指针 \texttt{\%rbp}，以及热点除法或分支是否已被后端成功替换为魔数乘法或条件传送指令。
+
+\subsection{延伸查阅与动手实验建议}
+
+\begin{knowledgebox}{System V ABI 权威参考与实战练习}
+\begin{enumerate}
+    \item \textbf{查阅 System V AMD64 ABI 规范}：本讲仅覆盖了最核心的标量与栈帧调用约定；如需了解结构体按值传参、大型返回值隐藏指针、栈 16 字节对齐约束及红区（Red Zone，叶函数无需移动 \texttt{\%rsp} 即可使用的栈顶 128 字节临时空间）等完整规则，可按讲者提示查阅课程配套的 \textit{System V Application Binary Interface (AMD64 Architecture Processor Supplement)} 文档。
+    \item \textbf{复现全讲三件套实验}：打开 \texttt{godbolt.org} 复现本讲的 \texttt{conditional} 与 \texttt{dax} 函数，分别对比 \texttt{-O0}、\texttt{-O1}、\texttt{-O3} 以及添加/删除 \texttt{restrict} 时的 LLVM IR 与汇编差异；并在本地终端亲手运行 \texttt{clang -S -emit-llvm -O1} + \texttt{opt -dot-cfg -disable-output} + \texttt{dot -Tpdf} 导出自己项目热点函数的控制流图，体会编译器视角下的程序结构。
+\end{enumerate}
+\end{knowledgebox}
+
+\end{document}
