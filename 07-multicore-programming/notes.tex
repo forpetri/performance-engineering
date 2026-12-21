@@ -1,0 +1,862 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：多核编程}
+\newcommand{\notesubtitle}{Lecture 07: Multicore Programming（共享内存、缓存一致性与四大并发平台）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲人：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-09-22（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:23:52（5032 秒）}
+\newcommand{\videourl}{https://youtu.be/cpjtc2iA7rw}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：正式开启 MIT 6.172 多核并行专题——阐明多核处理器兴起的物理与架构动因，剖析共享内存片上多处理器（CMP）与 MSI 缓存一致性协议，并以递归斐波那契为统一标尺逐级对比 Pthreads、Intel TBB、OpenMP 与 OpenCilk 四大并发平台。
+\end{tcolorbox}
+\vspace{0.6cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{多核时代崛起：摩尔定律、频率墙与共享内存架构}
+\label{sec:multicore-arch}
+% ============================================================================
+
+在 MIT 6.172 的前六讲中，除第 1 讲矩阵乘法热身案例曾短暂触及多线程之外，课程的几乎全部精力——从 Bentley 规则、位运算技巧到 x86-64 汇编微架构与 LLVM 优化器——都聚焦在榨干\textbf{单个处理器核心}的算力。本讲标志着课程重心发生关键转折：迈入\textbf{多核编程（Multicore Programming）}时代。正如矩阵乘法案例所示，在云端服务器上充分调动数十个物理核心，往往能带来几十倍的数量级加速，这也正是课程第二个大型项目（基于 OpenCilk 的并行屏保应用）的核心课题。
+
+\subsection{从 Intel Haswell-E 芯片图看多核兴起的三重动因}
+
+环顾当今几乎所有计算设备——从数据中心双路服务器、个人笔记本电脑、智能手机乃至腕上的智能手表——无一例外都内置了多个独立的处理器核心。图~\ref{fig:haswell-die} 展示了与课程 AWS 基准环境同代的 Intel Haswell-E 处理器芯片平面布局：左右两侧对称排列着 8 个独立核心（Core），中央是大容量共享 L3 缓存（Shared L3 Cache），底部为内存控制器（Memory Controller），顶部则标注着 \texttt{Queue, Uncore, I/O}。课堂上特别解释了 Intel 架构师的专有行话\textbf{非核心区（Uncore）}——它泛指整颗片上系统中除了主计算核心和大容量主缓存以外的全部逻辑部件，涵盖片上互连网络、PCIe/USB/以太网控制器以及核显等专用加速器。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_haswell_die.jpg}
+\caption{Intel Haswell-E 八核芯片平面布局图及现代处理器迈向多核架构的根本动因\vtag}
+\label{fig:haswell-die}
+\end{figure}
+\srcnote{00:01:45--00:08:15}
+
+既然单核性能工程本身已经足够棘手，为什么硬件行业不干脆用不断增多的晶体管打造一颗“超级巨大的单核”继续运行串行程序，而是迫使软件工程师直面多核并行？主讲人从器件物理与体系结构两方面归纳了三重同时撞墙的深层动因：
+\begin{enumerate}
+  \item \textbf{摩尔定律持续供给晶体管预算}：自 20 世纪 60 年代末以来，每 18 至 24 个月单位硅片面积可集成的晶体管数量翻番、单个晶体管尺寸减半，使芯片逻辑规模沿着指数曲线一路攀升至比 1970 年代高出逾百万倍的量级（尽管在 2015–2016 年之后增速已明显放缓并趋近物理渐近线）。
+  \item \textbf{2004–2005 年时钟频率墙与功耗墙骤然降临}：在摩尔定律的前数十年间，晶体管缩小顺带带来了电压下降与开关速度翻倍（即登纳德缩放红利），主频一路飙升千倍迈入 GHz 时代。然而在约 2005 年前后，器件尺寸进入新物理区间，继续推高频率所需功耗急剧失控，散热彻底触顶，许多现代芯片甚至为了能效主动降低主频。
+  \item \textbf{单核指令级并行（ILP）边际收益急剧递减}：恰在同一历史节点，向单一指令流倾注更多晶体管来挖掘超标量发射窗口、乱序执行和更大分支预测器的做法撞上了收益天花板——将分支预测器或乱序窗口扩大一倍，远无法换来单核性能翻倍，而是呈现显著的亚线性回报。
+\end{enumerate}
+
+图~\ref{fig:tech-scaling} 引自斯坦福 CPU 数据库（Stanford CPU DB），以对数纵轴直观记录了 1970 至 2015 年间数百款商用处理器的演化轨迹：长达 35 年里几乎每一颗微处理器都只有单一核心，直到 2004–2005 年主频曲线突然由陡峭爬升转为彻底走平，绿色柱状表示的处理器核心数应声拔地而起。这一趋势一直延续至今——当代智能手机芯片往往集成 6 至 8 核与约 100 亿颗晶体管，主频却仍停留在 15 年前就已常见的 3 GHz 上下；课程使用的 AWS 基准服务器则是双路 12 核共计 24 个物理核心。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_tech_scaling.jpg}
+\caption{1970 至 2015 年商用处理器晶体管数、时钟频率与核心数对数演进趋势图\vtag}
+\label{fig:tech-scaling}
+\end{figure}
+\srcnote{00:08:15--00:11:20}
+
+\begin{importantbox}{2005 年体系结构“急转弯”对软件工程的深远意义}
+2005 年前后，硬件界把“利用新增晶体管换取性能增长”的接力棒交给了多核并行——这意味着\textbf{免费午餐时代彻底终结}。过去把旧串行程序放到新 CPU 上就能自动提速数倍的奇迹不复存在；在现代多核芯片上，若软件不能主动将计算拆分为多个独立任务并行执行，再精妙的单核微优化也只能白白闲置绝大多数硅片算力。
+\end{importantbox}
+
+\subsection{抽象片上多处理器（CMP）与共享内存模型}
+
+为了在不陷入具体芯片微架构细节的前提下分析多核软件行为，可以将现代多核计算机抽象为图~\ref{fig:cmp-arch} 所示的\textbf{片上多处理器（Chip Multiprocessor, CMP）}模型：底部是多个独立的处理器核心（标作 \texttt{P}），每个核心紧邻各自的私有局部缓存（标作 \texttt{\$}）；一条高速互连网络（片上网络或跨插槽总线）把所有核心与顶部的统一主存（Memory）及输入输出（I/O）子系统连接成一台整体机器。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_cmp_arch.jpg}
+\caption{片上多处理器抽象多核架构图：多核心、私有缓存、互连网络与共享主存\vtag}
+\label{fig:cmp-arch}
+\end{figure}
+\srcnote{00:11:25--00:15:50}
+
+运行 Linux、Windows、macOS 的所有主流通用多核处理器（x86-64 与 ARM）在硬件指令集层面共同提供了一项核心抽象——\textbf{共享内存（Shared Memory）}。在共享内存视图下，所有核心读写的是同一个逻辑统一的地址空间：核心 1 只要向某内存地址写入一个值，核心 2 读取同一地址便能观测到核心 1 的产出，二者无需显式收发数据包即可完成通信。这与超级计算机或数据中心集群中常见的\textbf{分布式内存并行（Distributed Memory Parallelism）}形成鲜明对照——在分布式集群里，各计算节点拥有彼此隔离的物理内存，必须借助如 MPI（Message Passing Interface）之类的消息传递接口显式收发消息才能交换数据。
+
+\begin{knowledgebox}{共享内存与 MPI 的层次关系，以及“Processor / Core”术语辨析}
+课堂问答环节澄清了两个极易混淆的概念：
+\begin{itemize}
+  \item \textbf{共享内存上能否运行 MPI？}完全可以。硬件底层直接实现共享内存抽象，而 MPI 作为上层库和运行时完全可以架设在共享内存之上——当两个 MPI 进程落在同一台机器的不同核心上时，运行时直接在底层用共享内存搬运消息；当跨越物理机节点时，再自动经由网卡走集群网络路由。不过 MIT 6.172 聚焦单机极致性能，后续均围绕共享内存模型展开。
+  \item \textbf{Processor 与 Core 的混用习惯}：术语“处理器（Processor）”在工业界与课程中常被一词两用——有时指整块硅片封装（如 AWS 基准机上的两颗 12 核芯片），有时在逻辑抽象层直接指代单个拥有独立指令流与寄存器的核心（Core）。无论 24 个逻辑核心是集成在同一块硅片上，还是分布在双路两块硅片上，上层共享内存的编程抽象与一致性核心难题在本质上完全一致。
+\end{itemize}
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章阐明了多核编程成为现代性能工程必修课的底层必然：在摩尔定律持续供给晶体管、但 2005 年前后频率缩放撞上功耗墙且单核 ILP 收益枯竭的三重夹击下，处理器架构全面转向片上多处理器（CMP）。多核 CPU 在硬件层向操作系统与应用软件暴露统一地址空间的共享内存抽象，从而把“如何用多核私有缓存维持统一内存幻觉”以及“如何高效驾驭多核并发”两大核心命题推到了台前。
+
+% ============================================================================
+\section{多核缓存一致性：陈旧副本危机与 MSI 协议机理}
+\label{sec:cache-coherence}
+% ============================================================================
+
+在单核机器上，引入多级缓存几乎是百利而无一害的提速法宝；然而一旦进入共享内存多核世界，各个核心各自私有的高速缓存立刻与“全局唯一共享内存”的抽象发生尖锐冲突。本章将剖析多核硬件面临的头号挑战——\textbf{缓存一致性（Cache Coherence）}，并通过经典的 \textbf{MSI 协议}演示硬件如何在保证多核内存视图一致的同时守住缓存的性能红利。
+
+\subsection{存储层次延迟鸿沟与多核本地写引发的“陈旧副本危机”}
+
+为什么多核芯片非要给每个核心配备私有缓存，而不能让所有核心直接读写共享主存？数字说明一切：访问已在寄存器中的数值通常仅需约 1 个时钟周期，而跨越芯片引脚访问片外主存 DRAM 往往耗时 80 至超过 200 个时钟周期。多级缓存正是在容量与延迟之间搭建阶梯——L1 缓存延迟约 3 周期、L2 约 10 周期、L3 约 20 至 30 周期。若抛弃缓存直接面向主存读写，程序性能将立刻暴跌数个数量级。
+
+考察一台带有三个核心（各自配备绿色私有缓存）与顶部共享主存的机器，主存中存放变量 \texttt{x = 3}：
+\begin{enumerate}
+  \item 当核心 1、核心 2 与核心 3 相继读取 \texttt{x} 时，各自未命中后经由互连网络从主存（或在片上互连更便宜时直接从相邻核心缓存）拉取副本并存入本地缓存。此时系统内同时存在 4 份 \texttt{x = 3}（主存 1 份 + 三个私有缓存各 1 份）。只要所有核心仅执行\textbf{只读访问}，多份副本数值完全一致，后续访问全部在本地缓存高速命中，皆大欢喜。
+  \item 然而危机发生在\textbf{写入瞬间}：假设核心 3 执行写指令 \texttt{Store x} 将变量修改为 \texttt{x = 5}（见图~\ref{fig:coherence-store}）。出于隐藏主存延迟的初衷，朴素缓存只更新了核心 3 自己的本地副本。
+  \item 此时系统里的 4 份 \texttt{x} 出现了两个互相矛盾的数值——核心 3 缓存为 5，而主存及核心 1、核心 2 缓存中仍滞留着已经过时的陈旧值（Stale Value）3。一旦核心 1 再次执行 \texttt{Load x}，它从自己本地缓存高速命中并读出错误的旧值 \texttt{x = 3}（见图~\ref{fig:incoherence-oops}），共享内存抽象宣告彻底崩塌！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_coherence_store.jpg}
+\caption{核心 3 执行局部写入更新本地缓存副本为 x=5 导致全机副本数值分裂\vtag}
+\label{fig:coherence-store}
+\end{figure}
+\srcnote{00:25:10--00:26:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_incoherence_oops.jpg}
+\caption{朴素多核缓存引发一致性故障：核心 1 命中本地陈旧缓存错误读出 x=3\vtag}
+\label{fig:incoherence-oops}
+\end{figure}
+\srcnote{00:26:15--00:27:18}
+
+这种多个核心缓存对同一内存地址持有矛盾视图的现象称为\textbf{缓存不一致（Cache Incoherence）}。缓存一致性协议的使命，正是要在硬件层面自动修复这一裂痕，使软件同时享有“逻辑单一共享内存”的编程便利与“私有缓存低延迟命中”的执行速度。
+
+\subsection{MSI 缓存一致性协议：三态定义与写前失效演进}
+
+工业界存在众多高度复杂的缓存一致性协议，本讲以最基础却最能体现核心精髓的 \textbf{MSI 协议}为例展开剖析。在常规缓存行标签（地址 Tag、替换位等）之外，MSI 为每个缓存行额外附加一个\textbf{一致性状态标签}，取值仅限于 \textbf{M（Modified）}、\textbf{S（Shared）}、\textbf{I（Invalid）} 三种状态（见图~\ref{fig:msi-def} 与表~\ref{tab:msi-states}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_msi_def.jpg}
+\caption{MSI 缓存一致性协议的 M/S/I 三态定义及写前必须失效其他副本的核心规则\vtag}
+\label{fig:msi-def}
+\end{figure}
+\srcnote{00:28:15--00:30:10}
+
+\begin{table}[H]
+\centering
+\caption{MSI 缓存一致性协议三种缓存行状态的语义、权限与跨核动作对照}
+\label{tab:msi-states}
+\begin{tabular}{@{}p{0.16\textwidth}p{0.34\textwidth}p{0.43\textwidth}@{}}
+\toprule
+状态 & 语义与全局约束 & 本地读写权限与协议动作 \\
+\midrule
+\textbf{M（Modified）} & 已在本地修改，拥有独占所有权；全机其他缓存绝不允许以 M 或 S 态持有该行 & 本地读、写均可直接高速命中且无需跨核通信；相当于该缓存行的“独占写许可” \\
+\textbf{S（Shared）} & 未被本地修改，其他核心的缓存也可能同时持有该行的有效 S 态副本 & 本地读直接命中；若欲写入，必须先向其他核心广播失效消息并将其转为 I 态，随后本地晋升为 M 态 \\
+\textbf{I（Invalid）} & 已失效的陈旧数据，逻辑上等同于该行不在缓存中 & 读写均视为缓存未命中，必须通过互连网络从拥有有效副本的远端缓存或主存重新获取 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+MSI 协议的铁律极为简明：\textbf{任何核心在修改某一缓存行之前，硬件必须先将其他所有缓存中的副本全部置为失效（I）状态}。我们追踪图~\ref{fig:msi-store-s} 至图~\ref{fig:msi-modified} 所示的四核实例：初始状态下，核心 1 以 M 态独占 \texttt{x = 13}，核心 2 以 M 态独占 \texttt{z = 7}，而核心 1、核心 2、核心 4 均以 S 态共享有效副本 \texttt{y = 17}。现在，核心 2 试图执行写入指令 \texttt{Store y = 5}：
+
+\begin{enumerate}
+  \item \textbf{检查本地状态发现共享约束}（图~\ref{fig:msi-store-s}）：核心 2 查表发现 \texttt{y} 当前处于 S 态，意味着其他核心可能存有副本，不能直接贸然覆写。
+  \item \textbf{广播失效消息清理远端副本}（图~\ref{fig:msi-invalidate}）：核心 2 的缓存控制器经互连网络发送失效广播，命令核心 1 与核心 4 将各自缓存中的 \texttt{y = 17} 标记为 \texttt{I}（失效态）。自此，核心 1 与核心 4 若后续再读取 \texttt{y}，将无法命中本地缓存，必须重新跨核拉取最新值。
+  \item \textbf{完成本地写入并晋升修改态 M}（图~\ref{fig:msi-modified}）：确认全机再无其他有效副本后，核心 2 安全地将本地缓存改写为 \texttt{y = 5}，并将该行状态切换为 \texttt{M}。至此，系统内针对 \texttt{x}、\texttt{y}、\texttt{z} 各自恰好保持着一份全局唯一且最新的真实状态。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_msi_store_s.jpg}
+\caption{四核 MSI 协议演进第一步：核心 2 拟向处于共享态 S 的变量 y 写入新值 5\vtag}
+\label{fig:msi-store-s}
+\end{figure}
+\srcnote{00:30:10--00:31:40}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_msi_invalidate.jpg}
+\caption{四核 MSI 协议演进第二步：写前广播使核心 1 与核心 4 的 y 副本全部转为失效态 I\vtag}
+\label{fig:msi-invalidate}
+\end{figure}
+\srcnote{00:31:40--00:32:18}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_msi_modified.jpg}
+\caption{四核 MSI 协议演进第三步：核心 2 更新本地值为 y=5 并晋升独占修改态 M\vtag}
+\label{fig:msi-modified}
+\end{figure}
+\srcnote{00:32:18--00:35:25}
+
+\begin{knowledgebox}{课堂深度追问：既然都要发广播消息，为何不直接把新值广播给其他缓存？}
+听众敏锐发问：写前失效同样需要向其他核心发广播，何不直接把 \texttt{y = 5} 广播出去顺便更新它们的副本？主讲人揭示了背后的关键性能洞见：瓶颈不在第一次写入，而在\textbf{同一核心随后连续发起的大量写入}。在正常设计的并行程序中，某段时间内特定数据往往由单个核心集中修改。采用写失效策略并赋予核心 2 独占的 M 态后，只要期间没有其他核心访问 \texttt{y}，核心 2 可以连续对 \texttt{y} 做成千上万次本地高速修改，\textbf{全程零跨核通信}，速度与独占整台单核机器无异；相反，若采用写更新广播策略，每一次本地赋值都要向全网群发数据包，瞬间就会把片上互连网络打满。
+\end{knowledgebox}
+
+\subsection{写回策略、64 字节缓存行粒度与真实工业界协议}
+
+在理解 MSI 核心机理的基础上，主讲人补充了四项对性能工程师做“信封背面估算”至关重要的工程事实：
+\begin{itemize}
+  \item \textbf{写回（Write-back）取代写直达（Write-through）}：现代多核缓存普遍采用写回策略——修改 M 态缓存行时并不立即把数据同步刷回慢速主存，而是仅保留在本地缓存中，直到该行被替换或被其他核心请求读取时才真正向外传递。
+  \item \textbf{以 64 字节缓存行而非单个变量为维护粒度}：为摊薄状态位存储与跨核通信开销，硬件不会为每个 4 字节整数单独追踪 M/S/I 状态，而是按整条\textbf{缓存行（在现代 x86 与 ARM 上通常为 64 字节）}统一管理一致性。
+  \item \textbf{MESI 与 MOESI 等扩展协议}：真实芯片通常在 M、S、I 之上扩充更多精细状态（如 E 表示未修改的独占态、O 表示共享但负责写回的所有者态），用以进一步削减只读后写入场景下的多余广播，但状态机与消息类型随之大幅膨胀。
+  \item \textbf{形式化验证的工业里程碑}：正如课程中两位教授所强调，真实多核缓存一致性协议的实现复杂到了骇人听闻的地步，曾是数十年来量产商用处理器最顽固的硬件缺陷温床；也正因如此，缓存一致性协议成为计算机史上\textbf{形式化验证（Formal Verification）}率先大规模落地商用验证的核心领域之一。
+\end{itemize}
+
+\begin{warningbox}{警惕 64 字节一致性粒度暗藏的性能陷阱}
+理解“一致性按 64 字节缓存行而非独立变量维护”对多核编程意义非凡：如果两个核心各自高频修改两个完全无关的局部变量，但这两个变量恰好在内存中彼此相邻、落入了同一条 64 字节缓存行内，硬件仍会判定两核在争夺同一缓存行的 M 态所有权，从而引发持续不断的跨核失效与行乒乓迁移（即后续课程将深入讨论的\textbf{伪共享，False Sharing}）。因此，在估算多核同步通信开销时，务必把内存地址的 64 字节缓存行边界纳入考量。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章打通了多核硬件维系共享内存抽象的底层逻辑：私有缓存将访存延迟从 80 至 200 余周期的 DRAM 拉回个位数周期，但未经协调的本地写会立刻造成多核数据视图分裂。MSI 协议通过为每条 64 字节缓存行维护 M、S、I 三态并严格执行“写前广播失效”规则，既保证了全局语义一致性，又通过 M 态独占所有权让连续本地写免受跨核通信拖累；真实处理器则在此之上演化出经过严格形式化验证的 MESI/MOESI 等高阶写回协议。
+
+% ============================================================================
+\section{并发平台总览与并行化试验场：递归斐波那契}
+\label{sec:platforms-fib}
+% ============================================================================
+
+了解底层共享内存硬件与缓存一致性之后，接下来的核心议题转向软件层：\textbf{我们究竟应该如何编写高效、正确且可维护的多核并行程序？}本章首先界定“并发平台（Concurrency Platform）”的抽象定位与四层谱系，然后引入一个极其简洁的教学试验场——递归斐波那契计算——作为后文横向评测四大并发平台的统一标尺。
+
+\subsection{为何需要并发平台及其四层抽象谱系}
+
+直接在底层处理器指令集（如 x86-64 相对宽松的硬件内存模型、原子指令与内存屏障）上徒手协调多个物理核心，不仅极其繁琐痛苦，而且极易埋下难以复现的并发缺陷。正因如此，工程实践普遍建立在\textbf{并发平台（Concurrency Platform）}之上——它是一套位于硬件原语与应用程序之间的软件抽象层，集中接管四项脏活累活：
+\begin{enumerate}
+  \item \textbf{抽象物理核心}：让程序不必硬编码具体机器的核数（无论是手机 6–8 核还是服务器 24 核）；
+  \item \textbf{封装同步原语}：屏蔽底层内存一致性与原子指令细节；
+  \item \textbf{管理核间通信协议}：规范共享数据的安全交换；
+  \item \textbf{执行动态负载均衡与资源复用}：当逻辑任务数远超物理核心数时，高效调度并均匀分配工作量。
+\end{enumerate}
+
+本讲沿着\textbf{抽象层级由低到高}的顺序，依次剖析工业界与学术界最具代表性的四大共享内存并发平台：
+\begin{itemize}
+  \item \textbf{Pthreads（及 WinAPI 线程 / JVM 原生线程）}：操作系统级底层线程 API，几乎所有高层并发平台的底层底座；
+  \item \textbf{Intel Threading Building Blocks（TBB）}：基于 C++ 模板库的任务级并行与工作窃取框架；
+  \item \textbf{OpenMP}：由行业联盟制定、依托编译器 \texttt{\#pragma} 指导语句实现的声明式语言扩展；
+  \item \textbf{Cilk / OpenCilk}：发源于 MIT 的极简语言关键字扩展，凭借可证明高效的工作窃取调度器与完善分析工具链，成为 MIT 6.172 全程使用的并行主力工具。
+\end{itemize}
+
+\begin{importantbox}{抽象演进的主线：从“管理物理线程”到“声明逻辑并行性”}
+观察上述四大平台的演进脉络可以发现一条清晰的抽象跃迁主线：在最底层的 Pthreads 中，程序员必须亲手创建线程、封包参数、手工划分工作并操心核数映射；而到了 TBB、OpenMP 直至最高层的 OpenCilk，程序员逐步退居高层，只需声明\textbf{“哪些计算逻辑上可以并发”}，将线程复用与动态负载均衡全权托付给经过数学证明的高效运行时调度器。
+\end{importantbox}
+
+\subsection{统一测试基准：斐波那契数列与递归调用树}
+
+为了在不被复杂业务逻辑干扰的前提下，直观对比四大并发平台的编码风格、模块化程度与调度哲学，课程选用经典的\textbf{斐波那契数列（Fibonacci Numbers）}作为统一标尺（见图~\ref{fig:fibonacci-def}）。该数列由 $\langle 0, 1, 1, 2, 3, 5, 8, 13, 21, 34, \dots \rangle$ 构成，每一项等于前两项之和，其形式化递推定义为：
+\begin{equation}
+\label{eq:fib-recurrence}
+F_0 = 0, \qquad F_1 = 1, \qquad F_n = F_{n-1} + F_{n-2} \quad (n > 1)
+\end{equation}
+其中：
+\begin{itemize}
+  \item $F_0$ 与 $F_1$ 表示递推的两个基础边界项，分别取值为 0 与 1；
+  \item $n$ 表示待求的斐波那契数列非负整数下标（当 $n > 1$ 时进入递推分支）；
+  \item $F_{n-1}$ 与 $F_{n-2}$ 分别表示第 $n$ 项的前两项子问题结果，二者相加即得 $F_n$。
+\end{itemize}
+
+历史上，该数列得名于意大利数学家比萨的列奥纳多（Leonardo di Pisa，1170–1250），“Fibonacci”正是拉丁语 \emph{filius Bonaccii}（“博纳奇之子”）的缩写；他于 1202 年出版的著作 \emph{Liber Abaci}（《计算之书》）将该数列引入西方数学界，而实际上印度数学家早在数个世纪之前便已研究过这一序列。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_fibonacci_def.jpg}
+\caption{斐波那契数列的数学递推定义及 1202 年《计算之书》历史背景介绍\vtag}
+\label{fig:fibonacci-def}
+\end{figure}
+\srcnote{00:41:35--00:43:05}
+
+将递推式~\eqref{eq:fib-recurrence} 直接直译为串行 C 代码，得到极简的递归实现（图~\ref{fig:fib-serial} 与清单~\ref{lst:fib-serial}）：
+\begin{lstlisting}[language=C, label={lst:fib-serial}, caption={直接对应递推关系的串行递归斐波那契 C 函数}]
+int64_t fib(int64_t n) {
+    if (n < 2) {
+        return n;
+    } else {
+        int64_t x = fib(n - 1);
+        int64_t y = fib(n - 2);
+        return (x + y);
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_fib_serial.jpg}
+\caption{串行递归斐波那契 C 程序源码与面向“算法警察”的免责声明提示\vtag}
+\label{fig:fib-serial}
+\end{figure}
+\srcnote{00:43:05--00:45:18}
+
+\begin{warningbox}{致“算法警察”的免责声明：算法择优永远优先于并行加速}
+幻灯片与讲师均专门附加了“Disclaimer to Algorithms Police”警示：直接递归求解斐波那契在算法复杂度上是极其糟糕的——计算 \texttt{fib(n-1)} 时本就会重复计算 \texttt{fib(n-2)}，导致海量重叠子问题被指数级重复展开；实际工程中用自底向上迭代仅需 $O(n)$ 线性时间，采用 $2 \times 2$ 矩阵快速幂甚至可达 $O(\log n)$ 对数时间。在真实性能工程中，\textbf{动手并行之前务必先确保底层算法处于最优渐近复杂度}。本讲刻意保留指数级递归骨架，仅将其视作“应用开发者给定且待并行化的分治计算树模型”。
+\end{warningbox}
+
+展开 \texttt{fib(4)} 的执行过程，可以看到一棵清晰的二叉树状递归调用结构（图~\ref{fig:fib-tree}）。该计算骨架之所以适合并行化，核心在于其纯函数式的分治独立性：在每一个非叶子节点上，求解左子树 \texttt{fib(n-1)} 与求解右子树 \texttt{fib(n-2)} \textbf{彼此完全独立、没有任何共享状态修改与数据干扰}，因此可以同时并发执行，待两棵子树各自返回结果后再汇合相加。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_fib_tree.jpg}
+\caption{fib(4) 递归调用展开树与左右子树无干扰并行计算的核心契机\vtag}
+\label{fig:fib-tree}
+\end{figure}
+\srcnote{00:45:18--00:46:05}
+
+\subsection{本章小结}
+
+本章界定了并发平台在屏蔽硬件弱内存细节、封装核间同步通信及动态负载均衡中的核心地位，确立了 Pthreads $\rightarrow$ TBB $\rightarrow$ OpenMP $\rightarrow$ OpenCilk 的四级对比框架，并以递归斐波那契作为统一并行化试验场：尽管指数级递归在实际应用中应被线性或对数算法替代，但其左右子树完全无干扰的分治结构，恰好为后续检验各大并发平台的表达力与调度能力提供了最纯净的试金石。
+
+% ============================================================================
+\section{底层操作系统线程：Pthreads 实战剖析与四大痛点}
+\label{sec:pthreads}
+% ============================================================================
+
+接下来正式踏入四大并发平台实战对比的第一站——最底层也最普及的操作系统线程标准 \textbf{Pthreads（POSIX Threads）}。通过对递归斐波那契进行最简 Pthreads 并行改造，我们将切身体会底层“DIY 并发平台”在运行开销、多核扩展性、代码模块化与工程可读性上暴露出的严峻痛点。
+
+\subsection{POSIX 线程标准定位与核心 API 语义}
+
+Pthreads 是 ANSI/IEEE POSIX 1003.1-2008 操作系统接口标准的线程规范，广泛实现于 Linux、macOS、iOS 乃至 Windows 兼容层之上（Windows 原生 WinAPI 线程与 JVM 基础持久线程在编程模型上亦与之高度相似）。从定位上看，Pthreads 属于典型的\textbf{“一切自己动手（Do-it-yourself）”并发平台}，同时也是后文 TBB、OpenMP、OpenCilk 等高层运行时在底层所依赖的基石。它以 C 函数库的形式对外暴露接口，但底层深度耦合操作系统内核调度与汇编级上下文切换，因此其控制流并不遵循普通 C 函数的单栈调用与返回语义——每个线程在逻辑上等价于一台独占虚拟处理器的独立执行流，再由操作系统按时间片复用到物理多核上，彼此通过共享内存通信。
+
+构建最基本的多线程派生与同步只需掌握两个核心函数（见图~\ref{fig:pthread-api}）：
+\begin{itemize}
+  \item \texttt{pthread\_create}：创建并启动一个新线程。其 4 个参数依次为：输出新线程标识符的指针 \texttt{pthread\_t *thread}；线程属性指针 \texttt{attr}（传 \texttt{NULL} 采用默认属性）；新线程启动后执行的回调函数指针 \texttt{void *(*func)(void *)}；以及传入该回调函数的唯一通用指针参数 \texttt{void *arg}。返回整型错误码（0 表示成功）。
+  \item \texttt{pthread\_join}：阻塞当前调用线程，直至句柄 \texttt{thread} 指定的目标子线程执行完毕并退出；第二个参数 \texttt{void **status} 用于接收目标线程的返回状态（传 \texttt{NULL} 忽略）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_pthread_api.jpg}
+\caption{Pthreads 两个最核心的线程生命周期管理函数 pthread\_create 与 pthread\_join 完整签名\vtag}
+\label{fig:pthread-api}
+\end{figure}
+\srcnote{00:50:20--00:52:15}
+
+\subsection{Pthreads 并行斐波那契实现剖析}
+
+为了把前文清单~\ref{lst:fib-serial} 中区区 8 行的串行 \texttt{fib} 改成 Pthreads 并行版，程序结构被迫大幅膨胀（见图~\ref{fig:pthread-fib-create} 与图~\ref{fig:pthread-fib-join}）：
+\begin{enumerate}
+  \item \textbf{手工封装参数结构体与回调函数}：由于 \texttt{pthread\_create} 仅允许传递单个 \texttt{void*} 指针，程序员不得不专门定义结构体 \texttt{thread\_args} 打包 \texttt{input} 与 \texttt{output} 两个字段，再额外编写包装函数 \texttt{thread\_func(void *ptr)}——在内部把 \texttt{ptr} 强制类型转换回结构体指针、取出输入调用 \texttt{fib(i)}，再把返回值写回 \texttt{output}。
+  \item \textbf{经验性小规模串行阈值}：在 \texttt{main} 中加入判断 \texttt{if (n < 30)}，当规模小于 30 时直接串行调用 \texttt{fib(n)}，因为此时工作量太小，根本不足以抵消创建新线程的高昂开销。
+  \item \textbf{顶层单次双路分叉与汇合}：当 $n \ge 30$ 时，将 \texttt{n - 1} 装入 \texttt{args.input}，调用 \texttt{pthread\_create} 启动一个子线程并发计算 \texttt{fib(n - 1)}；与此同时，主线程亲自计算 \texttt{fib(n - 2)}；最后调用 \texttt{pthread\_join} 阻塞等待子线程完工，把 \texttt{args.output} 累加到主线程结果中输出。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_pthread_fib_create.jpg}
+\caption{Pthreads 版斐波那契核心流程：结构体封包参数、阈值判定与派生工作线程执行 fib(n-1)\vtag}
+\label{fig:pthread-fib-create}
+\end{figure}
+\srcnote{00:52:15--00:54:35}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_pthread_fib_join.jpg}
+\caption{Pthreads 版斐波那契收尾同步：主线程算完 fib(n-2) 后调用 pthread\_join 汇总结果\vtag}
+\label{fig:pthread-fib-join}
+\end{figure}
+\srcnote{00:54:35--00:55:15}
+
+\subsection{深度剖析 Pthreads 的四大工程痛点}
+
+尽管这段 Pthreads 代码已经写得相当繁琐难看，它的实际性能与可维护性却令人大跌眼镜。主讲人一针见血地指出了底层线程编程的四大顽疾（见图~\ref{fig:pthread-issues}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_pthread_issues.jpg}
+\caption{Pthreads 底层线程编程的四大系统性缺陷：高开销、弱扩展、破坏模块化与原始封包\vtag}
+\label{fig:pthread-issues}
+\end{figure}
+\srcnote{00:56:05--01:01:40}
+
+\textbf{痛点一：线程创建开销巨大，迫使并发粒度粗化。}在操作系统中调用 \texttt{pthread\_create} 涉及内核态切换、栈空间分配与调度数据结构初始化，单次创建成本高达 $10^4$ 个时钟周期以上（数万周期）。这正是即便面对指数级复杂度的斐波那契算法，也必须在 $n < 30$ 时放弃创建线程的根本原因。虽可通过在程序启动时预先创建一批常驻工作线程并配合任务队列构建\textbf{线程池（Thread Pool）}来摊薄创建开销，但在 Pthreads 层面手写线程安全的任务队列与同步协议会让代码复杂度再次飙升。
+
+\textbf{痛点二：扩展性极差且受限于静态切分失衡。}仔细清点上述程序动用的计算资源：整套代码仅仅在顶层派生了 1 个子线程，连同主线程总共只用到\textbf{2 个核心}——面对 24 核服务器芯片，其余 22 个核心全程袖手旁观！更糟糕的是，即便在双核上，实测加速比也远远达不到理想的 2 倍，至多仅约 \textbf{1.5 倍}。原因在于并行运行时间由最慢的那条线程决定，而斐波那契递归树天然高度失衡：左子树 \texttt{fib(n - 1)} 的计算量大约是右子树 \texttt{fib(n - 2)} 的黄金比例 $\varphi \approx 1.6$ 倍。其理论双核加速比上界满足：
+\begin{equation}
+\label{eq:fib-imbalance}
+S_2 \le \frac{W(n)}{\max\bigl(W(n-1),\, W(n-2)\bigr)} = \frac{W(n)}{W(n-1)} \approx \varphi = \frac{1 + \sqrt{5}}{2} \approx 1.618
+\end{equation}
+其中：
+\begin{itemize}
+  \item $S_2$ 表示仅使用 2 个核心分别静态承担左右两棵子树时能够达到的最大加速比；
+  \item $W(n)$ 表示递归计算 \texttt{fib(n)} 所需的总工作量（与 $F_n$ 成正比）；
+  \item $\varphi = \frac{1 + \sqrt{5}}{2} \approx 1.618$ 表示黄金分割比，决定了计算 \texttt{fib(n - 2)} 的主线程提前完工后必须长时间空闲等待计算 \texttt{fib(n - 1)} 的子线程，叠加线程创建与同步开销后，实测加速比落在了约 1.5 倍。若想把负载均匀铺满 8 核或 24 核，手工重写 Pthreads 调度代码将是一场噩梦。
+\end{itemize}
+
+\textbf{痛点三：严重破坏代码模块化。}原本干净封装在单一 \texttt{fib} 函数内的递推逻辑与加法汇总，现在被肢解并重复散落在 \texttt{fib}、\texttt{thread\_func} 与 \texttt{main} 三个分离的代码区块中，任何需求变更都必须同步维护多处副本。
+
+\textbf{痛点四：手工参数封包倒退回 1957 年的编程体验。}没有正常的类型安全函数调用，不得不把入参出参塞进结构体、强转为 \texttt{void*} 传进回调再在内存里手动解包——幻灯片幽默地称其为\textbf{“1957 年的阴影（shades of 1957!）”}。1957 年正是 IBM 发布史上首个高级语言 Fortran 初版的年份：初版 Fortran 虽然引入了表达式与循环，却尚未发明“子程序（Subroutine）”调用抽象，程序员只能像写汇编一样手工通过内存约定传递参数，直到后续的 Fortran II 才补齐了今天视为理所当然的函数抽象。用裸 Pthreads 写并行算法，无异于在并行世界里重走一遍 1957 年的老路。
+
+\begin{knowledgebox}{线程池能解决什么、不能解决什么？}
+用线程池复用常驻工作线程，确实能将每次派生并发任务的延迟从“数万周期的内核线程创建”压低到“用户态队列入队/出队”；但线程池本身并不能消除回调封包的繁琐，也无法自动处理嵌套递归任务之间的复杂动态负载均衡——这正是下一章 Intel TBB 以及后续 OpenMP、OpenCilk 引入用户态\textbf{工作窃取（Work-Stealing）任务调度器}的直接动因。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章通过 POSIX 标准的 \texttt{pthread\_create} 与 \texttt{pthread\_join} 亲手实现了双线程版斐波那契，并系统暴露出底层线程编程的四大硬伤：单次创建耗时超 $10^4$ 周期迫使粒度粗化；顶层硬编码 2 线程既无法扩展至多核，又受限于斐波那契树约 1.6 倍的黄金比例失衡，使双核实测加速比被死死锁在 1.5 倍以内；同时递推逻辑被撕裂，手工 \texttt{void*} 封包更是令代码简明性倒退回 1957 年。这为转向任务级高层并发平台提供了最强有力的工程动机。
+
+% ============================================================================
+\section{C++ 任务抽象层：Intel 线程构建块（TBB）}
+\label{sec:tbb}
+% ============================================================================
+
+摆脱“1957 年式”的裸线程泥潭，向上攀登抽象阶梯的第一站是由 Intel 研发并开源的高性能 C++ 并行库——\textbf{Intel 线程构建块（Threading Building Blocks, TBB）}。TBB 在工业界广受欢迎，它虽仍以标准 C++ 库的形式架设在操作系统原生线程（如 Pthreads 或 Windows 线程）之上，却完成了一次至关重要的范式跃迁：把程序员的心智模型从“操控持久线程”升级为“编排轻量化任务”。
+
+\subsection{从线程到任务：工作窃取调度与 TBB 架构定位}
+
+传统线程（Thread）本质上是对物理核心的持久虚拟化——一个线程往往长期占据执行流并承担固定角色；而 TBB 将计算抽象为生命周期有限的\textbf{任务（Task）}，语义上更接近“可并发执行的函数调用与返回”（见图~\ref{fig:tbb-overview}）。程序员不再操心机器究竟有 4 核、8 核还是 24 核，只需把计算分解为嵌套任务对象提交给 TBB 运行时；底层由常驻工作线程池依托\textbf{工作窃取（Work-Stealing）调度算法}自动在各物理核心间动态均衡负载——空闲核心主动从繁忙核心的本地任务队列中“窃取”尚未执行的任务。值得一提的是，工作窃取这一核心思想不仅支撑着 TBB，也是后文 OpenMP 任务调度与 OpenCilk 的共同基石，其源头正是 MIT Charles Leiserson 课题组 25 余年前开创的 Cilk 研究。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_tbb_overview.jpg}
+\caption{Intel TBB 以 C++ 库形式架设在原生线程之上的任务抽象与工作窃取定位\vtag}
+\label{fig:tbb-overview}
+\end{figure}
+\srcnote{01:01:45--01:03:20}
+
+\subsection{TBB 并行斐波那契实战：FibTask 与引用计数机制}
+
+在 TBB 的低阶任务接口中，每一个并行任务都要被封装为一个继承自通用基类 \texttt{tbb::task} 的 C++ 类，通过构造函数绑定输入输出成员变量，并覆写 \texttt{execute()} 方法定义实际计算逻辑（见图~\ref{fig:tbb-refcount}、图~\ref{fig:tbb-root} 与清单~\ref{lst:tbb-fib}）：
+
+\begin{lstlisting}[language=C++, label={lst:tbb-fib}, caption={Intel TBB 基于显式任务对象与引用计数的并行斐波那契核心实现}]
+using namespace tbb;
+class FibTask : public task {
+public:
+    const int64_t n;
+    int64_t* const sum;
+    FibTask(int64_t n_, int64_t* sum_) : n(n_), sum(sum_) {}
+
+    task* execute() {
+        if (n < 2) {
+            *sum = n;
+        } else {
+            int64_t x, y;
+            FibTask& a = *new(allocate_child()) FibTask(n - 1, &x);
+            FibTask& b = *new(allocate_child()) FibTask(n - 2, &y);
+            set_ref_count(3); // 2 children + 1 implicit bookkeeping
+            spawn(b);
+            spawn_and_wait_for_all(a);
+            *sum = x + y;
+        }
+        return NULL;
+    }
+};
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_tbb_refcount.jpg}
+\caption{TBB 斐波那契任务类 FibTask 实现与 set\_ref\_count(3) 记账引用计数标注\vtag}
+\label{fig:tbb-refcount}
+\end{figure}
+\srcnote{01:03:20--01:05:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_tbb_root.jpg}
+\caption{TBB 主函数使用 allocate\_root 创建根任务并调用 spawn\_root\_and\_wait 启动并行计算\vtag}
+\label{fig:tbb-root}
+\end{figure}
+\srcnote{01:05:00--01:06:15}
+
+逐行审视这份 TBB 代码与 Pthreads 版本的异同，可以洞察许多微妙的工程细节：
+\begin{enumerate}
+  \item \textbf{全树递归并行，彻底突破双核天花板}：与 Pthreads 仅在 \texttt{main} 中硬编码派生 1 个子线程不同，\texttt{FibTask::execute()} 在递归树的每一层分支都调用 \texttt{allocate\_child()} 生成两个子任务 \texttt{a} 与 \texttt{b}，使整棵庞大的斐波那契调用树都能被工作窃取调度器动态铺满机器上的全部核心，彻底化解黄金比例左右子树失衡问题。
+  \item \textbf{独具特色的 \texttt{set\_ref\_count(3)}}：尽管当前任务只派生了 2 个子任务，TBB 却要求显式设置引用计数为 \textbf{3}——即 2 个子任务加上 1 个供运行时内部等待同步记账的隐式计数。主讲人也打趣称，这算是一种本可以自动隐藏却暴露给开发者的库设计怪癖。
+  \item \textbf{派生顺序与结合交换律}：代码先调用 \texttt{spawn(b)} 异步投递 \texttt{fib(n-2)}，接着调用方法 \texttt{spawn\_and\_wait\_for\_all} 启动任务 \texttt{a}（即 \texttt{fib(n-1)}）并阻塞等待两个子任务全部完工。课堂上有同学追问“先派生 \texttt{b} 再派生 \texttt{a} 是否有讲究？”答案是完全无关——因为两棵子树彼此独立且加法满足交换律与结合律，无论先派生谁，最终汇总的 \texttt{*sum = x + y} 语义严格一致。
+  \item \textbf{根任务启动入口}：在 \texttt{main} 函数中，程序通过定位构造 \texttt{new(task::allocate\_root()) FibTask(n, \&res)} 分配根任务，再调用 \texttt{task::spawn\_root\_and\_wait(a)} 驱动整棵并行树执行完毕。
+\end{enumerate}
+
+\subsection{TBB 的高层并发组件生态与局限评估}
+
+除了直接操控底层 \texttt{task} 类之外，TBB 在实际工程中更大的价值在于构建于任务引擎之上的丰富 C++ 泛型组件库：
+\begin{itemize}
+  \item \textbf{高层并行算法模板}：提供 \texttt{parallel\_for} 简化并行循环、\texttt{parallel\_reduce} 支撑类似 MapReduce 的并行归约汇总，以及 \texttt{pipeline} 与 \texttt{filter} 构造软件流水线及任务有向无环图（DAG）；
+  \item \textbf{线程安全并发容器}：内置支持多线程并发读写的映射表、队列与动态数组，免去手写细粒度锁的痛苦；
+  \item \textbf{同步与原子原语}：提供互斥锁（Locks）与原子更新（Atomic Updates）组件，兼顾精细底层控制需求。
+\end{itemize}
+
+\begin{knowledgebox}{纯库方案（TBB）的天花板：样板代码与编译器不透明性}
+与 Pthreads 相比，TBB 已经把程序员从线程生命周期管理与手工负载均衡中解放出来，实现了跨全核的动态扩展。然而，作为纯粹的 C++ 模板库（不修改编译器语法），它仍必须用显式任务类、定位 \texttt{new}、\texttt{set\_ref\_count(3)} 和回调方法 \texttt{execute()} 来“模拟”并行控制流，代码样板依然偏重；更重要的是，由于并行构造被封装在普通库调用背后，C++ 编译器很难像优化原生循环那样穿透库接口对并行代码实施深度编译期优化。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章介绍了工业级 C++ 并行库 Intel TBB：它建立在操作系统原生线程之上，将抽象层级由持久线程提升至短暂任务，并引入源自 MIT Cilk 的工作窃取算法实现全核动态负载均衡，使递归斐波那契能够自然铺满所有物理核心。与此同时，TBB 配套的 \texttt{parallel\_for}、\texttt{parallel\_reduce} 与并发容器大幅提升了工程实用性，但其作为纯库方案依然保留了较繁琐的任务类样板与显式记账引用计数（\texttt{set\_ref\_count(3)}）。
+
+% ============================================================================
+\section{编译指导语句扩展：OpenMP 声明式并行模型}
+\label{sec:openmp}
+% ============================================================================
+
+既然纯库方案不可避免地会带来笨重的结构体封包或任务类样板代码，那么如果让\textbf{编译器直接参与理解并行意图}，代码会变得多清爽？本章走进抽象阶梯的第三站——业界应用极为广泛的声明式并行标准 \textbf{OpenMP}。
+
+\subsection{行业联盟标准与编译指导语句（Pragma）设计哲学}
+
+与 Pthreads 和 TBB 作为外部链接库实现截然不同，\textbf{OpenMP 是一套面向 C、C++ 与 Fortran 的语言级扩展标准}（见图~\ref{fig:openmp-overview}），由行业联盟持续制定演进，必须获得编译器的显式原生支持——目前主流的开源与商业编译器（包括 GCC、Intel C 编译器 ICC、Clang 以及微软 Visual Studio）均内置了对 OpenMP 标准的支持。在底层执行上，OpenMP 编译器依然会将并行代码翻译并运行在操作系统原生线程（如 Pthreads）与工作窃取/线程池运行时之上，但向上为开发者同时提供了循环并行、任务并行与流水线并行三大抽象。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_openmp_overview.jpg}
+\caption{OpenMP 行业标准概览：主流编译器支持、Pragma 语言扩展与三大并行模式\vtag}
+\label{fig:openmp-overview}
+\end{figure}
+\srcnote{01:07:15--01:09:30}
+
+OpenMP 最具辨识度的语法机制是\textbf{编译器指导语句（Compiler Pragmas）}——以 \texttt{\#pragma omp ...} 开头的代码标注，直接贴在常规 C/C++ 语句或循环上方，指示编译器该如何并行解释并生成对应代码。OpenMP 创立之初秉持着一项优雅的设计理念：\textbf{渐进式可忽略性}——如果换用一台不支持 OpenMP 的旧编译器编译同一份源码，编译器只需忽略所有 \texttt{\#pragma omp} 标注，程序仍应保持完全一致的串行语义。不过主讲人也实事求是地补充：随着 OpenMP 近年不断叠加复杂新特性，现代版本中已经出现不少一旦被忽略便会破坏程序正确性的构造，早期的严格可忽略承诺在高级用法中已不再绝对成立。
+
+\subsection{OpenMP 并行斐波那契：极简改造与显式内存共享}
+
+用 OpenMP 改写串行递归斐波那契，我们第一次见到了真正接近原始串行代码简洁度的并行程序（见图~\ref{fig:openmp-fib} 与清单~\ref{lst:openmp-fib}）：
+
+\begin{lstlisting}[language=C, label={lst:openmp-fib}, caption={OpenMP 仅需三条 Pragma 标注即可完成的任务并行斐波那契函数}]
+int64_t fib(int64_t n) {
+    if (n < 2) {
+        return n;
+    } else {
+        int64_t x, y;
+#pragma omp task shared(x, n)
+        x = fib(n - 1);
+#pragma omp task shared(y, n)
+        y = fib(n - 2);
+#pragma omp taskwait
+        return (x + y);
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_openmp_fib.jpg}
+\caption{OpenMP 任务并行斐波那契完整代码：显式 shared 共享标注与 taskwait 屏障等待\vtag}
+\label{fig:openmp-fib}
+\end{figure}
+\srcnote{01:09:30--01:11:30}
+
+对照清单~\ref{lst:fib-serial} 的串行版本，OpenMP 既不需要手写 \texttt{thread\_args} 封包结构体，也不需要定义继承自 \texttt{task} 的 C++ 类，只需在两条递归调用和返回语句前插入三条编译指导语句：
+\begin{enumerate}
+  \item \texttt{\#pragma omp task shared(x, n)}：前缀 \texttt{omp} 声明这是一条 OpenMP 指令；关键字 \texttt{task} 告知编译器，紧随其后的整条语句 \texttt{x = fib(n - 1);} 是一个可异步调度的独立任务，不必阻塞等待其返回；子句 \texttt{shared(x, n)} 则\textbf{显式管理栈内存共享}——因为子任务不仅要读取父栈帧中的 \texttt{n}，还要将结果写回父栈帧的局部变量 \texttt{x}，开发者必须显式声明这两个变量在父子线程间共享内存。
+  \item \texttt{\#pragma omp task shared(y, n)}：对称地将 \texttt{y = fib(n - 2);} 标记为第二个独立任务，显式共享 \texttt{y} 与 \texttt{n}。
+  \item \texttt{\#pragma omp taskwait}：语义上等同于 Pthreads 的线程汇合 \texttt{pthread\_join} 以及 TBB 的等待方法 \texttt{spawn\_and\_wait\_for\_all}，在当前函数内设立同步屏障——控制流必须在此等待先前派生的所有子任务全部执行完毕，方可安全读取 \texttt{x} 和 \texttt{y} 并返回 \texttt{x + y}。
+\end{enumerate}
+
+\subsection{OpenMP 的高频工程指令与实践权衡}
+
+除任务并行外，OpenMP 在高性能科学计算（HPC）与工程代码中最常见、最受青睐的武器库还包括：
+\begin{itemize}
+  \item \textbf{并行循环指令}：\texttt{\#pragma omp parallel for} 是现实世界中使用频率最高的 OpenMP 标注，只需在规则的 \texttt{for} 循环上方加一行即可将迭代切分到多核并行执行；
+  \item \textbf{归约与调度控制}：内置 \texttt{reduction(+:sum)} 等声明式归约子句自动消除多线程累加竞争，并提供静态、动态、引导式等循环迭代调度与数据共享（\texttt{shared}/\texttt{private}/\texttt{firstprivate}）精细子句；
+  \item \textbf{完备的同步构造}：提供全员同步路障（Barriers）、硬件原子更新（Atomic Updates）以及互斥锁（Mutex Locks）。
+\end{itemize}
+
+\begin{importantbox}{从 Pthreads、TBB 到 OpenMP：编译器介入释放的表达力红利}
+对比三份并行斐波那契源码便一目了然：Pthreads 写满两栏才跑满 2 个核；TBB 跑满全核却仍需几十行 C++ 任务类与手动引用计数；OpenMP 通过让编译器接管参数捕获、任务打包与闭包生成，把核心并行改造浓缩到了仅仅 3 行 \texttt{\#pragma} 标注，同时完整保留了递归算法原本的清晰结构。
+\end{importantbox}
+
+\begin{warningbox}{警惕 OpenMP 中显式共享与私有子句的人为疏漏}
+OpenMP 要求开发者在 \texttt{shared(...)} 与 \texttt{private(...)} 子句中手动列举受影响的局部变量。在只有 \texttt{x}、\texttt{y}、\texttt{n} 三个变量的微型示例中这显得轻而易举，但当真实函数体长达百行、嵌套多层循环与指针引用时，漏写一个 \texttt{shared}（导致子任务意外操作未同步的私有拷贝，丢弃计算结果）或误共享一个循环临时变量（酿成隐蔽的数据竞争）都是极为常见的工程隐患。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章剖析了依托编译器 \texttt{\#pragma} 指导语句实现的行业标准 OpenMP。借助编译器自动完成上下文捕获与任务封装，OpenMP 仅用三条指令（\texttt{omp task shared} 与 \texttt{omp taskwait}）便实现了全核动态负载均衡的并行斐波那契，并配套了工业界高频使用的 \texttt{parallel for}、\texttt{reduction} 及同步路障生态；但在大型复杂函数中，显式标注变量共享属性的语法负担与部分新特性对“可忽略性”的背离，也留下了进一步精进语言抽象的空间。
+
+% ============================================================================
+\section{OpenCilk 与现代并行编程：语言语义、工作窃取与工具链}
+\label{sec:cilk}
+% ============================================================================
+
+终于来到抽象阶梯的最高站，也是 MIT 6.172 后续全部作业与多核实战项目所使用的主力平台——\textbf{Cilk 及其最新开源实现 OpenCilk}。不同于库方案（Pthreads、TBB）或外挂注释式指令（OpenMP），Cilk 直接为 C/C++ 注入了寥寥数个极简的一等语言关键字，并借由将并行语义深度融入 LLVM 编译器中间表示，在代码极简性、编译器优化深度、数学可证明的调度效率以及调试验证工具链四大维度同时树立了标杆。
+
+\subsection{OpenCilk 架构：Tapir/LLVM、Cheetah 运行时与工具链}
+
+Cilk 源自 MIT Charles E. Leiserson 课题组逾 25 年的持续深耕，不仅屡获学术与工程大奖，更直接催生了现代主流并行框架普遍采用的工作窃取（Work-Stealing）调度范式。本课程所采用的 \textbf{OpenCilk} 平台由三大核心支柱组成（见图~\ref{fig:opencilk}）：
+\begin{enumerate}
+  \item \textbf{基于 Tapir/LLVM 的并行优化编译器}：由 MIT 的 Tao B. Schardl（即第 5 讲客座讲师）、William S. Moses 与 Charles E. Leiserson 共同研发。正如第 6 讲末尾在并行 \texttt{normalize} 案例中惊鸿一瞥的 \texttt{detach}/\texttt{reattach}/\texttt{sync} 指令所示，Tapir 打破了传统框架把并行调用当成“编译器黑盒函数”的桎梏，直接将逻辑并行控制流嵌入 LLVM IR，使中端优化器能够对并行代码照常施展 LICM、SROA、内联与向量化，产出远胜传统黑盒方案的高质量机器码。
+  \item \textbf{Cheetah 高性能工作窃取运行时系统}：由圣路易斯华盛顿大学（Washington University in St. Louis）的 I-Ting Angelina Lee 教授团队研发（课程后续将安排专题客座讲座深入剖析其内部机制）。
+  \item \textbf{全流程并行诊断与分析生态}：内置精准定位数据竞争缺陷的竞争检测器 \textbf{Cilksan}、量化评估多核加速潜力的扩展性分析器 \textbf{Cilkscale}，以及用于安全并行累加共享全局状态的\textbf{归约器库（Reducer Library）}。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_opencilk.jpg}
+\caption{OpenCilk 完整技术栈组成：Tapir/LLVM 编译器、Cheetah 运行时及 Cilksan/Cilkscale 工具\vtag}
+\label{fig:opencilk}
+\end{figure}
+\srcnote{01:14:32--01:15:48}
+
+\subsection{极简三大关键字：嵌套并行、循环并行与“许可语义”}
+
+用 Cilk 实现嵌套分治并行斐波那契，几乎是对原始串行 C 代码的“最小扰动改造”——全文仅需增添两个关键字 \texttt{cilk\_spawn} 与 \texttt{cilk\_sync}（见图~\ref{fig:cilk-nested} 与清单~\ref{lst:cilk-fib}）：
+
+\begin{lstlisting}[language=C, label={lst:cilk-fib}, caption={Cilk 仅添加两个关键字完成的嵌套并行斐波那契实现}]
+int64_t fib(int64_t n) {
+    if (n < 2) {
+        return n;
+    } else {
+        int64_t x, y;
+        x = cilk_spawn fib(n - 1);
+        y = fib(n - 2);
+        cilk_sync;
+        return (x + y);
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_cilk_nested.jpg}
+\caption{Cilk 嵌套并行核心语义：cilk\_spawn 异步派生、cilk\_sync 汇合同步与许可而非强制原则\vtag}
+\label{fig:cilk-nested}
+\end{figure}
+\srcnote{01:15:48--01:17:30}
+
+这两个关键字的精确语义简洁得令人赞叹：
+\begin{itemize}
+  \item \texttt{cilk\_spawn} 置于函数调用之前，表明被调用的子函数（此处为 \texttt{fib(n - 1)}）\textbf{可以}与当前父调用者的后续语句（此处为 \texttt{y = fib(n - 2);}）并行执行，而不必像常规 C 调用那样阻塞父控制流；注意这里不需要对第二个调用也写 \texttt{cilk\_spawn}，因为父线程自身可以直接接手计算 \texttt{fib(n - 2)}，避免无谓的额外派生开销。
+  \item \texttt{cilk\_sync} 在当前函数内设立同步点：控制流不得越过该语句继续执行，直至本函数内先前 \texttt{cilk\_spawn} 出去的所有子任务全部返回。
+\end{itemize}
+
+幻灯片底部用加粗文字铭刻了 Cilk 最核心的语义铁律：\textbf{“Cilk 关键字授予并行执行的许可，而非强制命令并行执行（Cilk keywords grant permission for parallel execution. They do not command parallel execution.）”}。程序员只负责清晰暴露算法中客观存在的逻辑并行机会，至于某次具体的派生究竟是交由另一核并行窃取，还是留在本地核心像普通串行调用一样飞速执行，完全交由运行时按实时负载动态拍板。
+
+针对科学计算中最常见的规则循环，Cilk 在 \texttt{cilk\_spawn} 与 \texttt{cilk\_sync} 之上提供了第三个高频语法糖——\texttt{cilk\_for}（编译器底层会自动将其转化为分治式的 \texttt{cilk\_spawn}/\texttt{cilk\_sync} 树）。图~\ref{fig:cilk-loop} 给出了使用 \texttt{cilk\_for} 并行化 $n \times n$ 方阵\textbf{原地转置（In-place Matrix Transpose）}的优雅示例（清单~\ref{lst:cilk-transpose}），其数学定义为交换主对角线两侧对称元素：
+\begin{equation}
+\label{eq:matrix-transpose}
+A^{T}_{ji} = A_{ij}, \qquad 0 \le j < i < n
+\end{equation}
+其中：
+\begin{itemize}
+  \item $A$ 与 $A^{T}$ 分别表示转置前与转置后的 $n \times n$ 实数方阵（代码采用从 0 开始的 C 数组下标）；
+  \item $i$ 与 $j$ 分别表示矩阵下三角区域的行索引与列索引（满足 $0 \le j < i < n$），确保每对非对角对称元素 $(A[i][j],\, A[j][i])$ 恰好交换一次且不同外层行 $i$ 之间的交换互不冲突；
+  \item 将外层 \texttt{for} 替换为 \texttt{cilk\_for} 即可声明各行下三角交换逻辑彼此独立、允许并行执行。
+\end{itemize}
+
+\begin{lstlisting}[language=C, label={lst:cilk-transpose}, caption={基于 cilk\_for 实现的方阵原地转置循环并行示例（对应幻灯片第 61 页）}]
+// indices run from 0, not 1
+cilk_for (int i = 1; i < n; ++i) {
+    for (int j = 0; j < i; ++j) {
+        double temp = A[i][j];
+        A[i][j] = A[j][i];
+        A[j][i] = temp;
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_cilk_loop.jpg}
+\caption{Cilk 循环并行实例：使用 cilk\_for 对方阵下三角元素执行无冲突原地转置\vtag}
+\label{fig:cilk-loop}
+\end{figure}
+\srcnote{01:17:30--01:17:58}
+
+\subsection{串行投影语义、可证明高效的工作窃取与工程工具链}
+
+“许可而非强制”的语言设计，直接赋予了 Cilk 一项令无数并发工程师梦寐以求的黄金性质——\textbf{串行投影（Serial Projection）}（见图~\ref{fig:cilk-serial-sem}）。所谓串行投影，是指将一份合法 Cilk 程序中的所有并行关键字直接抹去（例如通过预处理器写入三条极简宏定义：\texttt{\#define cilk\_for for}、\texttt{\#define cilk\_spawn} 与 \texttt{\#define cilk\_sync}）后所得到的纯串行 C/C++ 程序。Cilk 严格保证：\textbf{一个 Cilk 程序的串行投影永远是该程序语义的一种合法解释}（且在单核上运行编译后的并行程序，其行为应与串行投影严格一致）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_cilk_serial_sem.jpg}
+\caption{Cilk 串行投影语义定义及通过三条预处理宏定义一键消去并行关键字的方法\vtag}
+\label{fig:cilk-serial-sem}
+\end{figure}
+\srcnote{01:17:58--01:18:33}
+
+在运行时调度层面，程序员通过 Cilk 关键字表达程序的\textbf{逻辑并行性（Logical Parallelism）}，而底层 Cilk 调度器则依托\textbf{工作窃取算法}在运行期间把动态生成的任务智能映射到物理片上多处理器的各个核心上（见图~\ref{fig:cilk-scheduling}）。针对 Cilk 所能表达的叉合式（Fork-Join）并行计算类别，工作窃取调度器已在理论上被严格证明具有\textbf{渐近最优的调度效率}——既能在多核间实现近乎完美的动态负载均衡，又将额外的同步与空间开销控制在极低界限内。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_cilk_scheduling.jpg}
+\caption{Cilk 调度架构：动态工作窃取调度器将程序逻辑并行性高效映射至物理多核硬件\vtag}
+\label{fig:cilk-scheduling}
+\end{figure}
+\srcnote{01:18:33--01:19:14}
+
+依托串行投影与结构化分叉合并语义，OpenCilk 为性能工程师打造了覆盖“逻辑正确性 $\rightarrow$ 并行无竞争 $\rightarrow$ 多核扩展性”全生命周期的三件套工程工作流（见图~\ref{fig:cilk-testing}、图~\ref{fig:cilksan} 与图~\ref{fig:cilkscale}）：
+\begin{enumerate}
+  \item \textbf{单线程串行回归测试}（图~\ref{fig:cilk-testing}）：由于串行投影语义等价，开发者可以先用普通 C/C++ 编译器（或 OpenCilk 自带的串行编译模式）把代码编译成完全确定性的单线程程序，使用熟悉的标准单步调试器与串行回归测试套件把基础算法逻辑漏洞彻底清零，无需在充满非确定调度交错的多线程环境里大海捞针。
+  \item \textbf{基于 Cilksan 的并行数据竞争检测}（图~\ref{fig:cilksan}）：C 语言的指针自由度仍可能让程序员无意间写出两个并发分支同时读写同一内存地址的确定性竞争（Determinacy Race）缺陷。使用开启 Cilksan 的 OpenCilk 编译器重新编译并运行测试，工具能够精准捕获并定位所有破坏并行安全性的竞争隐患，排查效率比徒手调试裸 Pthreads 竞态高出成百上千倍。
+  \item \textbf{基于 Cilkscale 的多核扩展性分析}（图~\ref{fig:cilkscale}）：在确保程序既正确又无竞争之后，再借助集成了剖析插桩的 Cilkscale 编译运行，即可自动生成扩展性报告，科学预测程序在更多核心（如从 8 核扩展到 24 核乃至更大规模机器）上的理论加速比与串行瓶颈所在。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_cilk_testing.jpg}
+\caption{利用 Cilk 串行投影在标准单线程编译器与回归测试环境下优先排除算法逻辑缺陷\vtag}
+\label{fig:cilk-testing}
+\end{figure}
+\srcnote{01:19:38--01:20:50}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_cilksan.jpg}
+\caption{启用 Cilksan 竞争检测工具链对并行程序执行自动化数据竞争捕获与精准定位\vtag}
+\label{fig:cilksan}
+\end{figure}
+\srcnote{01:20:50--01:21:25}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_31_cilkscale.jpg}
+\caption{启用 Cilkscale 扩展性分析工具评估程序在更大规模多核机器上的并行扩展潜力\vtag}
+\label{fig:cilkscale}
+\end{figure}
+\srcnote{01:21:25--01:21:45}
+
+\begin{importantbox}{Cilk 哲学精髓：解耦“正确性验证”与“并行调度性能”}
+裸线程编程之所以臭名昭著，是因为算法逻辑错误与线程交错引发的偶发竞态死死纠缠在一起。OpenCilk 通过“串行投影 + Cilksan 竞争检测 + Cilkscale 扩展性分析”三段式防线，将多核开发彻底解耦为三个正交阶段：先按串行程序调通算法正确性，再用 Cilksan 证明并行执行与串行语义严格等价，最后借 Cilkscale 消除串行瓶颈拉满多核加速比。
+\end{importantbox}
+
+\begin{knowledgebox}{为什么 OpenCilk（Tapir/LLVM）比传统并行框架更利于编译器优化？}
+在 Pthreads 或 TBB 等库方案中，线程创建与任务派生对底层 C/C++ 优化器而言是不透明的外部函数调用——优化器必须最坏假设这些调用会读写任意全局内存，从而被迫放弃大量跨循环不变量外提与标量替换。而 OpenCilk 依托 Tapir/LLVM 将分叉与汇合语义直接提升为 LLVM IR 一等公民，编译器得以看穿并行边界，在保证并行语义安全的同时照常施展第 6 讲所学的全套中端优化。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章全面剖析了 MIT 6.172 选用的核心并行平台 OpenCilk。它通过仅有的三个关键字（\texttt{cilk\_spawn}、\texttt{cilk\_sync} 与 \texttt{cilk\_for}）以“许可而非强制”的极简语义暴露程序逻辑并行性，依托 Tapir/LLVM 编译器与 Cheetah 工作窃取运行时实现可证明高效的多核动态调度；同时凭借严格的串行投影性质，配齐了单线程回归调试、Cilksan 竞争检测与 Cilkscale 扩展性分析三大工程利器，为后续多核项目实战奠定了坚实基础。
+
+% ============================================================================
+\section{总结与延伸}
+\label{sec:summary}
+% ============================================================================
+
+本讲完成了 MIT 6.172 从单核底层微优化向多核并行性能工程的宏大跨越。上半场我们下潜到硬件体系结构与器件物理，揭示了 2005 年频率墙迫使业界全面拥抱片上多处理器（CMP）的历史必然，并通过 MSI 协议看清了硬件如何以 64 字节缓存行为粒度在多核私有缓存间维系共享内存幻觉；下半场我们以递归斐波那契作为统一试金石，沿着抽象阶梯依次检阅了 Pthreads、Intel TBB、OpenMP 与 OpenCilk 四大共享内存并发平台。表~\ref{tab:platforms-comparison} 从五个核心工程维度对这四大平台进行了全景对照。
+
+\begin{table}[H]
+\centering
+\small
+\caption{四大主流共享内存并发平台核心特征与工程权衡全景对比}
+\label{tab:platforms-comparison}
+\begin{tabular}{@{}p{0.12\textwidth}p{0.15\textwidth}p{0.19\textwidth}p{0.20\textwidth}p{0.22\textwidth}@{}}
+\toprule
+平台 & 实现形态 & 核心编程抽象 & 负载均衡与扩展性 & 典型优势与主要短板 \\
+\midrule
+Pthreads（及 WinAPI） & 操作系统原生 C 函数库 & 持久线程（\texttt{create} 与 \texttt{join}） & 需手工切分与自建线程池；本讲 2 核示例限速约 1.5 倍 & 跨平台普适底层基石；但开销超 $10^4$ 周期、破坏模块化且需手工 \texttt{void*} 封包 \\
+Intel TBB & C++ 泛型模板库（架于原生线程上） & 显式任务对象与并发算法模板 & 内置源自 Cilk 的工作窃取动态负载均衡 & 高性能工业组件丰富（\texttt{parallel\_for}、并发容器）；任务类样板较重且对编译器不透明 \\
+OpenMP & 编译器 \texttt{\#pragma} 语言扩展 & 声明式编译指导语句（循环/任务） & 运行时线程池与任务调度动态均衡 & 主流编译器广泛支持、代码改动极小；需手动维护 \texttt{shared}/\texttt{private} 易疏漏 \\
+OpenCilk & 一等语言关键字与 Tapir/LLVM & 极简许可关键字（\texttt{spawn}、\texttt{sync}、\texttt{for}） & Cheetah 可证明高效的工作窃取调度器 & 严格串行投影、IR 级深度优化，配齐 Cilksan 与 Cilkscale；依赖专用 OpenCilk 编译器 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{关于四平台实测性能与多核工程的三点深层洞见}
+
+在课程末尾的互动问答中，有同学追问 TBB、OpenMP、OpenCilk 与 Pthreads 各自斐波那契版本的横向实测性能基准。主讲人给出了非常中肯的工程判断：\textbf{TBB、OpenMP 与 OpenCilk 三者的运行速度大致处于同一量级}——因为它们都把计算分解为了全树递归任务，且底层均搭载了成熟高质量的工作窃取运行时系统；真正明显落后的是本讲演示的 Pthreads 版本，但落后并非源于 POSIX 线程本身慢，而是因为手写 Pthreads 过于繁琐，示例被迫只在顶层做了一次 2 核静态切分而无法递归铺满全核。
+
+贯通整讲硬件原理与软件抽象，性能工程师应当牢记三条核心准则：
+\begin{enumerate}
+  \item \textbf{先守算法底线，再谈多核扩展}：正如“致算法警察的免责声明”所警示，把 $O(2^n)$ 的糟糕算法丢到 24 个核上并行，依然会被单核 $O(n)$ 甚至 $O(\log n)$ 算法秒杀；并行化永远是在优秀串行算法基础上的乘数放大器。
+  \item \textbf{写并行代码时心中常存 64 字节缓存行与 MSI 状态机}：共享内存只是硬件费尽心机维持的编程幻觉。多核只读共享数据几乎零开销，但一旦多核频繁争写同一条 64 字节缓存行，MSI/MESI 的写前失效广播便会瞬间将性能拖垮。
+  \item \textbf{把线程管理与动态调度交给高阶并发平台}：在绝大多数应用开发场景中，与其徒手用 Pthreads 重复造一个漏洞百出的线程池，不如充分利用 OpenCilk、OpenMP 或 TBB 等经过理论与工业双重检验的工作窃取平台，把宝贵精力聚焦于消除数据竞争、减少共享写争用与发掘充足逻辑并行度。
+\end{enumerate}
+
+\begin{practicebox}{MIT 6.172 多核项目实战四步落地清单}
+\begin{enumerate}
+  \item \textbf{先调优串行基线}：在添加任何 \texttt{cilk\_spawn} 或 \texttt{cilk\_for} 之前，先用单核算法优化与编译器诊断将串行基线压到尽可能高效，并建立完整的自动化正确性回归测试。
+  \item \textbf{暴露充沛的逻辑并行度}：在独立子问题与无循环携带依赖的循环上添加 \texttt{cilk\_spawn}/\texttt{cilk\_sync} 与 \texttt{cilk\_for}，遵循“许可而非强制”语义，放心交由工作窃取调度器平衡不规则子任务。
+  \item \textbf{先过串行投影，再过 Cilksan 体检}：先以串行模式验证改造未引入逻辑错误，再运行 Cilksan 竞争检测器彻底清除潜在的数据竞争缺陷，切忌凭肉眼猜测多线程安全。
+  \item \textbf{借 Cilkscale 定位扩展瓶颈并审视缓存一致性}：运行 Cilkscale 识别拖累多核加速比的串行关键路径，再结合缓存行局部性排查跨核共享写争用，逐步逼近多核硬件理论吞吐。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{后续课程衔接与延伸视野}
+
+本讲拉开了 MIT 6.172 多核与并行计算模块的序幕。在接下来的数讲中，课程将沿着本讲埋下的伏笔层层深入：我们将系统学习并行算法分析理论（Work 工作量与 Span 关键路径跨度、布伦特定理与并行度量化）、确定性数据竞争（Determinacy Races）的数学定义与 Cilksan 检测原理、如何借助归约器（Reducers）优雅化解共享累加冲突，并由 Cheetah 运行时作者 Angelina Lee 教授亲授工作窃取调度器的底层数据结构与实现细节，直接赋能紧随其后的 Project 2 多核并行屏保开发实战。
+
+\end{document}
