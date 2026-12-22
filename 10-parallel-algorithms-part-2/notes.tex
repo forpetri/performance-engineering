@@ -1,0 +1,870 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：并行算法分析（下）}
+\newcommand{\notesubtitle}{Lecture 10: Analysis of Parallel Algorithms II（并行归并排序、分治并行归并、工作优先原则与代入法证明）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲人：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-10-01（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:23:07（4987 秒）}
+\newcommand{\videourl}{https://youtu.be/CWG6VmWqOuE}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：系统完成 MIT 6.172 并行算法分析专题下篇——剖析归并排序的 C 工程实现与双指针归并，定量戳破朴素并行归并排序 $\Theta(\lg n)$ 微弱并行度陷阱；设计基于中位数二分查找的分治并行归并 \texttt{p\_merge}（证 $3n/4$ 规模上界），确立复杂度类 $\mathrm{NC}$ 与\textbf{工作优先原则}，并用代入法证明线性工作量，将并行归并排序跨度压至 $\Theta(\lg^3 n)$、并行度推升至 $\Theta(n/\lg^2 n)$。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{串行归并排序的 C 工程实现与内存细节}
+\label{sec:serial-ms}
+% ============================================================================
+
+本讲由 Charles E. Leiserson 教授主讲，是 MIT 6.172 并行算法分析专题的下篇。承接第 9 讲建立的并行递归分析方法与主方法工具箱，本讲选择最经典也最优雅的比较排序算法——\textbf{归并排序（Merge Sort）}作为完整解剖对象。与快速排序（Quicksort）或插入排序（Insertion Sort）不同，归并排序并非原地（In-Place）算法，它需要额外的辅助数组空间；但在所有基于元素两两比较的排序算法（区别于计数排序、基数排序等非比较排序）中，归并排序拥有渐近最优的 $\Theta(n \lg n)$ 最坏情况运行时间。为了给后续并行化与精细的指针偏移铺平道路，课程首先从一份短小精悍的 C 语言串行实现出发，逐行剖析了高性能 C 代码背后的软件工程纪律与编译器底层行为。
+
+\subsection{\texorpdfstring{\texttt{restrict}}{restrict} 指针契约、长度传参纪律与基例粗化}
+
+图~\ref{fig:serial-mergesort} 给出了串行归并排序函数 \texttt{merge\_sort} 的完整代码，其职责是将长度为 \texttt{n} 的无序输入数组 \texttt{A} 按非降序排列并输出至目标数组 \texttt{B}（完整清单见清单~\ref{lst:serial-ms}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_serial_mergesort.jpg}
+\caption{基础归并排序完整代码展示：输入输出指针分离、非原地特性与比较排序最优阶\vtag}
+\label{fig:serial-mergesort}
+\end{figure}
+\srcnote{00:00:44--00:02:18}
+
+\begin{lstlisting}[language=C, caption={MIT 6.172 标准串行归并排序 C 语言实现}, label={lst:serial-ms}]
+void merge_sort(int *restrict A,   // unsorted input array
+                int n,             // # elements in A (and B)
+                int *restrict B)   // sorted output array
+{
+    assert(n > 0);                 // check that # elements is positive
+    if (n == 1) {                  // should coarsen the recursion
+        B[0] = A[0]; return;       // 1-element array is sorted
+    }
+    int C[n];                      // create a temporary array C
+    merge_sort(A, n/2, C);         // sort the lower half of A into C
+    merge_sort(A+n/2, n-n/2, C+n/2); // sort the upper half of A into C
+    merge(C, n/2, C+n/2, n-n/2, B);  // merge the two halves into B
+}
+\end{lstlisting}
+
+别看这段代码仅有十几行，其中暗藏了四条 Leiserson 教授反复叮嘱的 C 语言性能工程好习惯：
+\begin{enumerate}
+  \item \textbf{用 \texttt{restrict} 解除编译器的别名顾虑}：形参 \texttt{int *restrict A} 与 \texttt{int *restrict B} 向编译器做出严格契约——两块数组内存绝无重叠。若缺少 \texttt{restrict}，编译器就不得不假设写入 \texttt{B[i]} 可能会意外篡改 \texttt{A[j]}，从而被迫放弃大量指令重排、寄存器缓存与向量化优化机会。
+  \item \textbf{紧邻数组传递长度的团队接口规范}：与高级语言将数组指针和长度自动打包为胖指针不同，C 语言的数组参数退化为裸首元素指针，必须显式传入元素个数。为了避免大型工程团队在多参数函数里弄混“哪个长度对应哪个数组”，Leiserson 教授约定了一套贯穿全讲的\textbf{参数位置纪律}：\textbf{每个数组的长度参数永远紧跟在该数组指针之后；若后续输出数组的长度已由前方输入参数隐式确定（如本例中 \texttt{B} 的长度必等于 \texttt{A} 的长度 \texttt{n}），则予以省略}。
+  \item \textbf{零运行开销的防御性断言}：函数首行的 \texttt{assert(n > 0);} 用于在调试阶段及早捕获非法空数组或负长度调用；在发布模式关闭断言（\texttt{-DNDEBUG}）后，它会被预处理器彻底抹除，不会带来任何运行时开销。
+  \item \textbf{教学基例与生产粗化的平衡}：代码中为了保持分析聚焦，采用单元素 \texttt{n == 1} 作为递归基例直接拷贝返回；但注释明确提醒 \texttt{should coarsen the recursion}——在真实生产级排序库中，当 \texttt{n} 缩小到常数阈值以下时应立即转入高度手工打磨的小规模串行排序（如插入排序或排序网络），避免海量微小递归帧吞噬性能。主讲人同时笑道：通常性能越高代码越复杂，因此每当遇到“既更简单又更快”的巧思时，工程师才格外珍视。
+\end{enumerate}
+
+\clearpage
+\subsection{栈上变长数组 \texorpdfstring{\texttt{int C[n]}}{int C[n]} 与编译器演进动态}
+
+当 \texttt{n > 1} 时，函数在当前作用域内声明了一块长度为 \texttt{n} 的临时数组 \texttt{int C[n];}（C99 变长数组，Variable-Length Array, VLA），用于暂存左右两半分别排好序的中间结果（见图~\ref{fig:stack-vla}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_stack_vla.jpg}
+\caption{临时变长数组栈上分配高亮：揭示调用栈直嵌与未来堆分配指针化的权衡\vtag}
+\label{fig:stack-vla}
+\end{figure}
+\srcnote{00:05:06--00:07:22}
+
+Leiserson 教授专门停下来补充了一段关于编译器底层实现演进的珍贵背景：
+\begin{itemize}
+  \item \textbf{当前 LLVM / OpenCilk 做法}：绝大多数 C 编译器（包括基于 LLVM 的 OpenCilk）会直接把整块变长数组 \texttt{C} 嵌入当前函数的调用栈帧（Call Stack Frame）之中。访问数组元素时可以直接相对栈指针偏移寻址，省去一次指针解引用，且函数返回时随栈帧弹出自动回收，无需调用堆分配器。
+  \item \textbf{潜在的 LLVM 演进方向}：编译器社区一直在讨论另一种实现——在幕后隐式通过 \texttt{malloc} 在堆上分配 \texttt{C}，而在调用栈帧里仅保存一个固定大小的指针，并在栈帧弹出前自动 \texttt{free}。这种改动对 C 语言语义完全透明，其核心动机是\textbf{维持定长栈帧（Constant-Size Stack Frames）}以简化栈管理与提升栈操作效率；至于由此引入的一次额外指针解引用，现代编译器的公共子表达式消除（CSE）通常能够将其轻松摊平。了解这些底层机制的演变，有助于工程师在面对超大规模数组导致栈溢出（Stack Overflow）风险时做出清醒判断。
+\end{itemize}
+
+\subsection{防漏项切分 \texorpdfstring{\texttt{n - n/2}}{n - n/2} 与一维连续子数组指针技巧}
+
+接下来两行递归调用（见图~\ref{fig:subarray-ptr}）展示了两项极其地道、能显著减少边界缺陷的 C 语言习惯用法：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_subarray_ptr.jpg}
+\caption{一维数组指针偏移切分高亮：演示向下取整互补划分与首地址加偏移等价写法\vtag}
+\label{fig:subarray-ptr}
+\end{figure}
+\srcnote{00:07:40--00:11:20}
+
+\begin{knowledgebox}{两项防止越界与漏元素的 C 惯用法}
+\begin{enumerate}
+  \item \textbf{用 \texttt{n / 2} 与 \texttt{n - n / 2} 替代 \texttt{floor}/\texttt{ceil}}：在 C 语言中，正整数除法 \texttt{n / 2} 自动向零截断，等价于 $\lfloor n/2 \rfloor$；于是右半部分的长度恰好是 $\lceil n/2 \rceil = n - \lfloor n/2 \rfloor$。写成 \texttt{n - n/2} 不仅免去了浮点数学函数调用，更重要的是让代码具备\textbf{自证守恒性}——肉眼把两半长度 \texttt{(n/2) + (n - n/2)} 一相加即可瞬间抵消得到 \texttt{n}，一眼确信既没有遗漏元素也没有重复覆盖，且编译器会通过 CSE 自动复用 \texttt{n/2} 的计算结果。
+  \item \textbf{用指针算术 \texttt{A + n/2} 表达一维子数组}：不同于其他高级语言需要传递“原数组 + 下界 + 上界”三元组，C 语言的一维子数组在物理内存中是严格连续的（这与第 9 讲中二维非连续子矩阵必须额外传递行步长 $n_M$ 截然不同！）。因此只需传递子数组首元素指针与长度即可；而 \texttt{A + n/2} 与 \texttt{\&A[n/2]} 在语法上完全等价，编译器生成的机器码一字不差，但前者敲击更简练。
+\end{enumerate}
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章以 MIT 6.172 的标准串行归并排序 \texttt{merge\_sort} 为蓝本，梳理了高性能 C 语言递归实现的四项工程基石：\texttt{restrict} 无别名契约、紧邻指针的长度传参纪律、栈上变长数组 \texttt{int C[n]} 的底层实现权衡，以及兼具防错自证与简洁性的一维连续子数组划分写法 \texttt{(A + n/2, n - n/2)}。接下来，我们将深入归并排序真正承担“重体力活”的核心引擎——串行归并子例程 \texttt{merge}。
+
+% ============================================================================
+\section{双指针串行归并过程与线性复杂度分析}
+\label{sec:serial-merge}
+% ============================================================================
+
+在归并排序中，外层递归框架只负责把问题不断一分为二，真正完成元素比较、重排与落盘的“重头戏”全都在底层的 \texttt{merge} 子例程里。本章先完整呈现双指针串行 \texttt{merge} 的紧凑 C 代码，再通过 8 元素实例逐步追踪其执行状态，并严格证明其线性时间复杂度 $\Theta(n)$——这既是理解串行归并为何极速的关键，也是下一章诊断朴素并行归并排序性能瓶颈的直接伏笔。
+
+\subsection{紧凑双指针 \texorpdfstring{\texttt{merge}}{merge} 代码与逐步追踪演示}
+
+图~\ref{fig:serial-merge-code} 展示了串行归并子例程 \texttt{merge} 的代码与初始演示场景（由于篇幅紧凑，幻灯片刻意省去了行内注释；完整代码见清单~\ref{lst:serial-merge}）。函数接收两个已经各自按非降序排好序的输入数组 \texttt{A}（长度 \texttt{na}）与 \texttt{B}（长度 \texttt{nb}），将全部 $n = n_a + n_b$ 个元素合并写入有序输出数组 \texttt{C}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_serial_merge_code.jpg}
+\caption{有序数组双指针归并源码展示：三段紧凑循环配合长度各为 4 的初始示例数组\vtag}
+\label{fig:serial-merge-code}
+\end{figure}
+\srcnote{00:12:20--00:13:55}
+
+\begin{lstlisting}[language=C, caption={双指针后置自增串行归并子例程 merge}, label={lst:serial-merge}]
+void merge(int *restrict A, int na,
+           int *restrict B, int nb,
+           int *restrict C) {
+    while (na > 0 && nb > 0) {
+        if (*A <= *B) {
+            *C++ = *A++; na--;
+        } else {
+            *C++ = *B++; nb--;
+        }
+    }
+    while (na > 0) {
+        *C++ = *A++; na--;
+    }
+    while (nb > 0) {
+        *C++ = *B++; nb--;
+    }
+}
+\end{lstlisting}
+
+请重点欣赏清单~\ref{lst:serial-merge} 的核心执行机制：
+\begin{itemize}
+  \item \textbf{主比较循环}：由于 \texttt{A} 和 \texttt{B} 各自有序，两者并集中的全局最小元素必然只可能出现在 \texttt{A} 的当前首部（\texttt{*A}）或 \texttt{B} 的当前首部（\texttt{*B}）。主循环 \texttt{while (na > 0 \&\& nb > 0)} 每次仅需做一次标量比较：若 \texttt{*A <= *B}（注意使用 \texttt{<=} 还可顺带保持归并排序的\textbf{稳定性}，即相等元素维持原有相对次序），便通过紧凑语句 \texttt{*C++ = *A++; na--;} 将较小元素拷贝至输出当前位置，同时同步推进 \texttt{A}、\texttt{C} 指针并递减剩余计数 \texttt{na}；否则对称地从 \texttt{B} 取出并推进 \texttt{B}。
+  \item \textbf{双尾部收尾循环}：一旦某一个输入数组率先耗尽（\texttt{na == 0} 或 \texttt{nb == 0}），主循环立刻终止。随后紧跟的两个独立 \texttt{while} 循环中至多只有一个会被真正进入，将另一数组尚未处理完的全部剩余元素按序直接拷贝至 \texttt{C} 的末尾。
+\end{itemize}
+
+课堂以两个长度各为 4 的有序数组 \texttt{A = [3, 12, 19, 46]} 与 \texttt{B = [4, 14, 21, 23]} 归并至长度为 8 的输出数组 \texttt{C} 进行了全程动画演示：
+\begin{enumerate}
+  \item 首轮比较 \texttt{3 <= 4}，将 \texttt{3} 拷入 \texttt{C[0]}（主讲人提醒：动画中把已处理的 \texttt{3} 擦除只是为了帮观众聚焦剩余元素，实际内存里 \texttt{A} 中的数值并未被抹除，只是拷贝出去并前移了指针）；
+  \item 随后依次比较选出 \texttt{4}、\texttt{12}、\texttt{14}、\texttt{19}、\texttt{21}、\texttt{23} 填入输出数组，此时数组 \texttt{B} 宣告耗尽（\texttt{nb == 0}），主循环退出；
+  \item 进入第一个尾部收尾循环 \texttt{while (na > 0)}，将 \texttt{A} 中仅剩的最大元素 \texttt{46} 直接拷入 \texttt{C[7]}，得到最终有序输出 \texttt{C = [3, 4, 12, 14, 19, 21, 23, 46]}（见图~\ref{fig:serial-merge-done}）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_serial_merge_done.jpg}
+\caption{双指针归并最终结果状态：全部 8 个元素有序落位并标出线性时间复杂度结论\vtag}
+\label{fig:serial-merge-done}
+\end{figure}
+\srcnote{00:15:25--00:16:15}
+
+\subsection{线性时间复杂度证明与固有串行直觉}
+
+归并总计 $n = n_a + n_b$ 个元素究竟耗时多少？只需应用一条极其简洁的计数不变量即可严格证明，如方程~\eqref{eq:serial-merge} 所示：
+
+\begin{equation}
+\label{eq:serial-merge}
+n = n_a + n_b, \qquad T_{\mathrm{merge}}(n_a, n_b) = \Theta(n_a + n_b) = \Theta(n).
+\end{equation}
+\begin{itemize}
+  \item 其中 $n_a$ 与 $n_b$ 分别表示两个有序输入数组 \texttt{A} 与 \texttt{B} 的元素个数，$n = n_a + n_b$ 表示待归并的总元素数；
+  \item $T_{\mathrm{merge}}(n_a, n_b)$ 表示串行 \texttt{merge} 的运行时间；由于清单~\ref{lst:serial-merge} 中三个 \texttt{while} 循环的循环体均只包含常数 $\Theta(1)$ 条操作，且每执行任意一次循环体都必然恰有 1 个新元素写入输出数组 \texttt{C}，故三段循环总迭代次数严格等于 $n$，从而总耗时精确为 $\Theta(n)$。
+\end{itemize}
+
+\begin{knowledgebox}{比较排序下界与串行归并的工程定位}
+Leiserson 教授在开篇特意区分了\textbf{比较排序（Comparison Sort）}与\textbf{非比较排序（如计数排序、基数排序）}：仅依赖元素两两比较获取顺序信息的任何算法，其决策树高度决定最坏情况工作量下界为 $\Omega(n \lg n)$。串行归并排序借由 $\Theta(n)$ 线性归并精准触达了这一理论下界；尽管它不像快速排序那样原地操作而需额外辅助数组，但其最坏情况性能稳定、天然支持顺序流式读写，非常适合作为多核并行排序的理想基座。
+\end{knowledgebox}
+
+\begin{importantbox}{极简高效背后的隐忧：“看上去天生串行”的双指针依赖}
+在单核处理器上，清单~\ref{lst:serial-merge} 堪称教科书级的飞速代码——顺序流式访问三块连续内存，硬件预取器命中率极高，循环体寥寥数条指令。但请留意它隐含的数据依赖链：\textbf{下一步究竟从 \texttt{A} 还是从 \texttt{B} 取元素，严格取决于前一步比较后两根指针分别停在了何处}。这种步步紧扣的迭代依赖，让串行 \texttt{merge} 表面上显得“天生无法并行”，而这一错觉恰恰构成了下一章所有戏剧性转折的导火索。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章剖析了双指针串行归并子例程 \texttt{merge} 的三循环结构，结合长度为 4 的数组 \texttt{A = [3, 12, 19, 46]} 与 \texttt{B = [4, 14, 21, 23]} 归并为 8 元素有序数组 \texttt{C} 的完整演示，借助“每次常数时间循环体恰好输出一个元素”的不变量严格证明了 $T_{\mathrm{merge}}(n) = \Theta(n)$。串行归并固然飞快，但一旦将它原封不动放进并行归并排序里，会发生怎样意想不到的后果？下一章将用主方法给出震撼答案。
+
+% ============================================================================
+\section{朴素并行归并排序的直觉陷阱与微弱并行度}
+\label{sec:naive-pms}
+% ============================================================================
+
+回到外层 \texttt{merge\_sort} 函数，若问任何一个刚学完 Cilk 语法的工程师“如何把归并排序并行化”，几乎所有人都会毫不犹豫地脱口而出：\textbf{把左右两个互不干扰的递归排序调用并行执行！}本章将先展示这种“两行代码即完工”的朴素并行归并排序及其极具迷惑性的并行动画，再借助工作量/跨度定律与主方法无情揭穿其致命真相——它的并行度竟然只有微弱不堪的 $\Theta(\lg n)$！
+
+\subsection{两行代码并行化与隐藏的区间重叠竞态陷阱}
+
+如图~\ref{fig:naive-pmergesort} 所示，只需在第一次递归调用 \texttt{merge\_sort(A, n/2, C)} 前加上 \texttt{cilk\_spawn}，并在末尾调用 \texttt{merge} 之前补上一条 \texttt{cilk\_sync} 屏障，就瞬间获得了一版可以编译运行的并行归并排序。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_naive_pmergesort.jpg}
+\caption{朴素并行化改造代码高亮：仅在左半递归前加派生并在归并前加同步屏障\vtag}
+\label{fig:naive-pmergesort}
+\end{figure}
+\srcnote{00:17:15--00:19:15}
+
+在兴奋之余，课堂上有同学立刻提出了一个极有价值的安全性追问：两个并行执行的 \texttt{merge\_sort} 同时向同一个临时数组 \texttt{C} 写入数据，难道不会引发确定性竞争吗？答案是\textbf{不会}——前提是区间划分完全精准：左半递归仅写入 \texttt{C[0 .. n/2 - 1]}，右半递归仅写入 \texttt{C[n/2 .. n - 1]}，两者访问的物理地址集合严格互不相交。
+
+\begin{warningbox}{排序代码中最隐蔽的经典竞态 Bug：串行正确却并行竞态}
+Leiserson 教授借此敲响了一记极具实战价值的警钟：在手写并行排序或分治数组切分时，\textbf{倘若因为一两处的差一错误（Off-by-One）导致左半区和右半区在 \texttt{C} 上多排了几个重叠元素，串行投影下代码仍然能产出 100\% 正确的有序结果}（因为重叠区域不过被排了两遍），测试完全察觉不到异常！然而一旦开启多核并行，重叠单元就会瞬间爆发凶险的写—写确定性竞争。因此，编写完任何数组切分并行代码后，务必第一时间用第 8 讲的 \texttt{Cilksan}（\texttt{-fsanitize=cilk}）做全路径竞争检测。
+\end{warningbox}
+
+\subsection{无限并行动画的假象与 1970 年代的历史误区}
+
+如果仅凭肉眼观看这版朴素并行归并排序的递归展开动画，很容易产生一种“它拥有取之不尽的海量并行度”的错觉。课程以一个长度为 8 的无序数组 \texttt{[19, 3, 12, 46, 33, 4, 21, 14]} 为例，假定拥有无限多处理器，直观演示了完整的逻辑并行过程（见图~\ref{fig:anim-split} 与图~\ref{fig:anim-merge}）：
+\begin{itemize}
+  \item \textbf{自顶向下二分阶段（图~\ref{fig:anim-split}）}：数组从规模 $n$ 迅速分裂为 2 个 $n/2$、4 个 $n/4$，直至 8 个长度为 $n/8 = 1$ 的叶节点同时触底；整棵递归树的叶层看上去热火朝天、千军万马齐头并进。
+  \item \textbf{自底向上归并阶段（图~\ref{fig:anim-merge}）}：叶层两两归并为 \texttt{[3, 19]}、\texttt{[12, 46]}、\texttt{[4, 33]}、\texttt{[14, 21]}，再逐层合并为两个长度为 4 的有序段，最终在顶层合并为有序结果 \texttt{[3, 4, 12, 14, 19, 21, 33, 46]}（真实调度中各分支会异步推进，动画仅为清晰呈现逻辑层级而对齐绘制）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_anim_split.jpg}
+\caption{无限并行递归分裂阶段演示：八元素数组逐层二分展开为海量并发叶节点\vtag}
+\label{fig:anim-split}
+\end{figure}
+\srcnote{00:19:50--00:21:20}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_anim_merge.jpg}
+\caption{无限并行自底向上归并终态：各级并发合并最终汇总为顶部单次全局串行归并\vtag}
+\label{fig:anim-merge}
+\end{figure}
+\srcnote{00:21:30--00:23:55}
+
+Leiserson 教授风趣地回顾了一段真实的计算史：早在 1970 至 1980 年代并行计算尚处萌芽、工作量/跨度定量理论尚未建立之际，不少极具声望的学者曾在论文中大肆盛赞“只要像这样派生归并排序和快速排序的递归调用，就能轻而易举获得海量并行度”——全都是被叶层看似壮观的并发假象给迷惑了。生活在拥有定量并行理论的今天，我们绝不能靠拍脑袋下结论，必须拿出主方法速查表（见图~\ref{fig:master-cheatsheet-10}，在线速查单 \texttt{https://tinyurl.com/mm-cheat}）算一笔明白账！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_master_cheatsheet.jpg}
+\caption{复温主方法三种情形速查表：为定量拆解并行归并排序递推式做好工具准备\vtag}
+\label{fig:master-cheatsheet-10}
+\end{figure}
+\srcnote{00:24:03--00:24:50}
+
+\subsection{工作量、跨度定量诊断与 \texorpdfstring{$\Theta(\lg n)$}{Theta(lg n)} 微弱并行度}
+
+首先考察总工作量 $T_1(n)$（见图~\ref{fig:naive-work}）。依据第 8 讲的串行投影定理，\texttt{cilk\_spawn} 与 \texttt{cilk\_sync} 不引入渐近阶数开销，排序 $n$ 个元素需要求解 2 个规模为 $n/2$ 的子排序问题，再加上耗时 $\Theta(n)$ 的串行归并 \texttt{merge}，从而得到方程~\eqref{eq:naive-work}：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_naive_work.jpg}
+\caption{朴素并行版本工作量推导结果：主方法情形 2 确认总工作量维持最优对数线性阶\vtag}
+\label{fig:naive-work}
+\end{figure}
+\srcnote{00:25:20--00:27:45}
+
+\begin{equation}
+\label{eq:naive-work}
+T_1(n) = 2\,T_1\!\left(\frac{n}{2}\right) + \Theta(n) = \Theta(n \lg n).
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_1(n)$ 表示朴素并行归并排序在单处理器上的总工作量，参数 $a = 2$、$b = 2$；
+  \item 临界叶函数为 $n^{\log_2 2} = n^1 = n$，而合并代价 $f(n) = \Theta(n) = \Theta(n^1 \lg^0 n)$，精准命中主方法情形 2（$k = 0$），故总工作量保持最优的 $\Theta(n \lg n)$。
+\end{itemize}
+
+紧接着考察关键路径跨度 $T_\infty(n)$（见图~\ref{fig:naive-span}）。在课堂投票中，仍有不少同学凭直觉误选了 $\Theta(\lg n)$ 或 $\Theta(n \lg n)$。然而严格写出递推式便一目了然：由于左右两个规模为 $n/2$ 的递归调用完全并联，追踪 DAG 中的最长路径只能穿过二者中耗时较长的那一条（即 $\max(T_\infty(n/2), T_\infty(n/2)) = T_\infty(n/2)$，递推系数 $a$ 从 $2$ 降为 $1$）；但随后必须串行等待长度为 $n$ 的 \texttt{merge} 全部执行完毕，它直接贡献了高达 $\Theta(n)$ 的单层跨度！由此立得方程~\eqref{eq:naive-span}：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_naive_span.jpg}
+\caption{朴素并行版本跨度推导结果：主方法情形 3 揭示顶层串行归并锁定线性跨度\vtag}
+\label{fig:naive-span}
+\end{figure}
+\srcnote{00:29:05--00:32:15}
+
+\begin{equation}
+\label{eq:naive-span}
+T_\infty(n) = T_\infty\!\left(\frac{n}{2}\right) + \Theta(n) = \Theta(n), \qquad
+\frac{T_1(n)}{T_\infty(n)} = \frac{\Theta(n \lg n)}{\Theta(n)} = \Theta(\lg n).
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_\infty(n)$ 表示朴素并行归并排序的关键路径跨度，参数 $a = 1$、$b = 2$，临界叶函数退化为 $n^{\log_2 1} = n^0 = 1$；
+  \item 顶层合并跨度 $f(n) = \Theta(n) = \Omega(n^{0 + \epsilon})$（取 $\epsilon = 1$）且显然满足正则条件 $1 \cdot (n/2) \le c \cdot n$（取 $c = 1/2 < 1$），精准命中主方法情形 3（根主导），整棵树的跨度被最顶层的单次串行归并彻底主宰为 $\Theta(n)$；
+  \item 最终理论并行度 $T_1(n) / T_\infty(n)$ 惨跌至 $\Theta(\lg n)$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_naive_puny.jpg}
+\caption{朴素并行版本并行度诊断结论：对数级微弱并行度迫使我们必须并行化归并过程\vtag}
+\label{fig:naive-puny}
+\end{figure}
+\srcnote{00:32:18--00:34:50}
+
+图~\ref{fig:naive-puny} 再次亮出了我们在第 9 讲见过的刺眼标签——\textbf{“微弱不堪（PUNY!）”}。试想即便对十亿（$2^{30}$）个元素排序，朴素并行归并排序的理论并行度上限也不过区区 30 左右，扣除调度开销后在 64 核服务器上根本跑不满多核算力！主方法以不容置疑的数学严密性指明了唯一的破局方向：\textbf{真正卡住咽喉的瓶颈就是串行 \texttt{merge}，我们必须把归并过程本身彻底并行化！}
+
+\subsection{本章小结}
+
+本章展示了仅靠两行 \texttt{cilk\_spawn}/\texttt{cilk\_sync} 改造而成的朴素并行归并排序，提醒了数组区间重叠会导致“串行正确而并行竞态”的经典陷阱，并通过主方法定量戳穿了 1970 年代“叶层并发即海量并行”的历史幻觉：尽管工作量维持在 $\Theta(n \lg n)$（情形 2），顶层串行 \texttt{merge} 却令跨度命中情形 3 退化为 $\Theta(n)$，把并行度死死压制在微弱的 $\Theta(\lg n)$。要拯救并行归并排序，就必须攻克看似天生串行的归并子过程。
+
+% ============================================================================
+\section{分治并行归并的算法构思与 \texorpdfstring{$3n/4$}{3n/4} 划分上界}
+\label{sec:pmerge-design}
+% ============================================================================
+
+如何把第 2 章中那个步步紧扣、看似天生串行的双指针 \texttt{merge} 改造成高并发算法？课堂上同学们提出了双端扫描、双指针等各色构想，而 Leiserson 教授在揭晓答案前，特意送给全场一条笑称“能保你从求职面试一路受用终生”的幽默金句：
+
+\begin{knowledgebox}{Leiserson 的算法面试“必杀技”：拿不准就沉思后回答“分治”}
+主讲人风趣地传授道：“今后无论在课堂还是技术面试中，只要有人问你某道难题该采用什么算法策略而你毫无头绪，请务必托着下巴、装出深思熟虑的样子，缓缓吐出四个字——\textbf{分治策略（Divide and Conquer）}（另一个备选则是动态规划）。因为真正普适的基础算法范式本就屈指可数，而分治在并行计算中命中的概率高得惊人——看看这招把我送到了哪儿：我现在是 MIT 的教授！”
+\end{knowledgebox}
+
+玩笑归玩笑，分治思想确实为并行归并打开了柳暗花明的新天地。本章将完整推导分治并行归并 \texttt{p\_merge} 的中位数二分切分机制，并严格证明其最核心的数学护城河——\textbf{较大子问题规模绝不超过 $3n/4$}。
+
+\subsection{取较大数组中位数并在另一数组二分查找}
+
+给定两个已排好序的输入数组 \texttt{A}（长度 $n_a$）与 \texttt{B}（长度 $n_b$），总元素数为 $n = n_a + n_b$。注意它们在一般递归调用中\textbf{未必等长}；不失一般性，我们首先假设 \texttt{A} 是两者中较长（或等长）的那个数组，即满足 $n_a \ge n_b$（若输入不满足，只需交换两者角色即可）。
+
+分治并行归并的第一步并非去耗费额外代价求两个数组联合后的全局中位数，而是采取一种轻巧得多的\textbf{近似均衡切分策略}（见图~\ref{fig:pmerge-idea}）：
+\begin{enumerate}
+  \item \textbf{在较大数组 \texttt{A} 中 $O(1)$ 选取枢轴（Pivot）}：直接取 \texttt{A} 的中点下标 $m_a = \lfloor n_a / 2 \rfloor$（课堂笑称变量名 \texttt{ma} 是 \texttt{median of A} 的缩写而非“妈妈”，同时提醒工程代码里应尽量使用自解释的长命名，幻灯片缩写实属版面妥协）。由于 \texttt{A} 已经有序，枢轴值 \texttt{A[ma]} 天然满足：\texttt{A} 左侧元素 \texttt{A[0 .. ma - 1]} 均 $\le \texttt{A[ma]}$，右侧元素 \texttt{A[ma + 1 .. na - 1]} 均 $\ge \texttt{A[ma]}$。
+  \item \textbf{在较小数组 \texttt{B} 中执行二分查找（Binary Search）}：利用 \texttt{B} 的有序性，仅需 $O(\lg n_b) = O(\lg n)$ 时间即可在 \texttt{B} 中精确定位枢轴 \texttt{A[ma]} 应当插入的切分缝隙下标 $m_b \in [0, n_b]$。该切分保证：\texttt{B[0 .. mb - 1]} 全部 $\le \texttt{A[ma]}$，而 \texttt{B[mb .. nb - 1]} 全部 $\ge \texttt{A[ma]}$（注意 $m_b$ 可以取到边界 $0$ 或 $n_b$，即 \texttt{B} 的切分可能是极度不均匀的）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_pmerge_idea.jpg}
+\caption{中位数二分切分核心原理图：取较大数组中心元素并在较短数组中定位插入缝隙\vtag}
+\label{fig:pmerge-idea}
+\end{figure}
+\srcnote{00:38:25--00:41:15}
+
+一旦确定了 $m_a$ 与 $m_b$，整个归并问题瞬间发生神奇的解耦：
+\begin{itemize}
+  \item 枢轴 \texttt{A[ma]} 在最终有序输出数组 \texttt{C} 中的确切位置已一步到位——左侧恰好有 $m_a$ 个来自 \texttt{A} 的元素和 $m_b$ 个来自 \texttt{B} 的元素都不大于它，因此它直接落位在 \texttt{C[ma + mb]}！
+  \item 原先的归并任务被彻底切分为两个\textbf{完全独立的子归并任务}：左子任务将 \texttt{A[0 .. ma - 1]} 与 \texttt{B[0 .. mb - 1]} 归并写入 \texttt{C[0 .. ma + mb - 1]}；右子任务将 \texttt{A[ma + 1 .. na - 1]} 与 \texttt{B[mb .. nb - 1]} 归并写入 \texttt{C[ma + mb + 1 .. n - 1]}。两个子任务访问的输入与输出区域严格分离，可以毫无顾忌地通过 \texttt{cilk\_spawn} 并行递归！
+\end{itemize}
+
+\subsection{为什么较大子问题规模恒不超过 \texorpdfstring{$3n/4$}{3n/4}？}
+
+此时一个尖锐的疑问浮出水面：既然 \texttt{A} 的切分虽然对半均匀，但二分查找在 \texttt{B} 中找到的 $m_b$ 却可能落在极端边缘（$m_b = 0$ 或 $m_b = n_b$），这种“一半均匀、一半可能全偏”的切分会不会导致递归树严重退化？答案是否定的！这正是为何我们必须强制要求\textbf{在较大数组 \texttt{A}（$n_a \ge n_b$）中选取中位数}的精妙所在（见图~\ref{fig:pmerge-3-4}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_pmerge_3_4.jpg}
+\caption{双路并行递归切分与规模上界图：证明较大子归并任务至多包含总元素数的四分之三\vtag}
+\label{fig:pmerge-3-4}
+\end{figure}
+\srcnote{00:41:20--00:44:25}
+
+让我们把这一关键不等式严格写下来（方程~\eqref{eq:pmerge-bound}）：
+
+\begin{equation}
+\label{eq:pmerge-bound}
+n = n_a + n_b,\quad n_a \ge n_b \implies n_a \ge \frac{n}{2}
+\implies \frac{1}{4} n \le \text{较小子问题规模} \le \text{较大子问题规模} \le \frac{3}{4} n.
+\end{equation}
+\begin{itemize}
+  \item 其中 $n_a$ 与 $n_b$ 分别表示较大数组 \texttt{A} 与较小数组 \texttt{B} 的元素个数，$n = n_a + n_b$ 表示当前待归并总元素数；
+  \item 条件 $n_a \ge n_b$ 保证了较大数组 \texttt{A} 至少占据总元素数的一半，即 $n_a \ge n/2$；
+  \item 枢轴将 \texttt{A} 精准一分为二，因此无论 \texttt{B} 被拆得多么极端（哪怕 $m_b = 0$ 或 $m_b = n_b$），左右两个子归并任务各自都必然分得至少一半的 \texttt{A} 元素，即至少 $n_a / 2 \ge (1/4) n$ 个元素（忽略枢轴本身常数 1）；
+  \item 既然较小的一侧已经分走了至少 $1/4$ 的总元素数，那么剩下的较大子归并任务所含元素总数至多只能占总规模的 $1 - 1/4 = 3/4$，即不超过 $3n/4$！
+\end{itemize}
+
+\begin{importantbox}{分治算法不必追求“完美 50/50 切分”的深刻哲学}
+求两个有序数组联合后的精确全局中位数固然可以实现完美的 $1/2$ 对半切分，但实现复杂且常数因子更大。Leiserson 教授指出，分治算法真正需要的是\textbf{任意常数比例的平衡切分}（如本例的 $[1/4, 3/4]$ 区间）——只要每次递归都能保证最坏情况下问题规模按一个严格小于 $1$ 的常数因子（$3/4$）几何缩减，递归树高就被稳稳锁死在 $O(\log_{4/3} n) = O(\lg n)$！一次极其简单的二分查找就已经完全够用。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章运用分治范式成功打破了串行归并的步进依赖锁链：在确保 $n_a \ge n_b$ 的前提下，取较大数组 \texttt{A} 的中位数 \texttt{A[ma]} 作为枢轴，并在较小数组 \texttt{B} 中以 $O(\lg n)$ 二分查找定位切分点 $m_b$，直接将枢轴落位于 \texttt{C[ma + mb]} 并衍生出两路互不相交的并行子归并。借助 $n_a \ge n/2$ 的简单不等式，我们严格证明了任意一次切分都能将两个子问题的规模牢牢限制在 $[1/4, 3/4]$ 的平衡区间内。下一章将把这一优美的几何蓝图精确翻译为工业级 C/OpenCilk 代码。
+
+% ============================================================================
+\section{\texorpdfstring{\texttt{p\_merge}}{p\_merge} 完整代码实现、边界偏移与回归测试纪律}
+\label{sec:pmerge-code}
+% ============================================================================
+
+将第 4 章中清晰优雅的几何切分图转化为无越界、无漏项、无竞态的 C/OpenCilk 实现，是性能工程最考验功力的环节之一。正如 Leiserson 教授在课堂上坦承的：并行归并 \texttt{p\_merge} 整体只有区区十几行代码，真正容易让人栽跟头的并非并行语法本身，而是二分查找的边界条件以及 \texttt{A}、\texttt{B} 两侧微妙的非对称偏移索引。本章将逐段拆解 \texttt{p\_merge} 的完整源码，并总结主讲人强调的叶节点粗化与回归测试铁律。
+
+\subsection{单次交换归一化与叶节点粗化切回串行}
+
+\texttt{p\_merge} 沿用了与串行 \texttt{merge} 完全一致的接口签名（清单~\ref{lst:pmerge}），入口处首先面临两个关键分支处理（见图~\ref{fig:pmerge-swap}）：
+\begin{enumerate}
+  \item \textbf{用一次自递归优雅保证 $n_a \ge n_b$}：当传入的数组长度满足 \texttt{na < nb} 时，函数直接调用 \texttt{p\_merge(B, nb, A, na, C); return;}，把 \texttt{A} 与 \texttt{B} 互换角色后重新进入自身。初学者可能会担心这种无条件递归是否会陷入死循环——答案显然不会，因为互换之后下一次进入时必然满足 \texttt{na > nb}，条件 \texttt{na < nb} 立刻为假，从而只会执行最多 1 次额外函数调用，换来了免去双份重复分支代码的极大清爽度。
+  \item \textbf{空数组基例与生产粗化阈值}：经过上述归一化后，\texttt{na} 已经是 \texttt{na} 与 \texttt{nb} 中的较大值，因此只需判断 \texttt{if (na == 0) return;} 即可涵盖两个数组同时为空的递归基例（若 \texttt{na == 0} 且 $n_a \ge n_b \ge 0$，必有 \texttt{nb == 0}）。而在实际生产工程中，绝不应让递归一直拆到 \texttt{na == 0}——课堂明确建议在 \texttt{na} 降至某个经实测调优的常数阈值（例如小于 10、50 或 100）时直接切回第 2 章的高速串行 \texttt{merge(A, na, B, nb, C)}，一举抹平底层海量微小递归调用与派生开销。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_pmerge_swap.jpg}
+\caption{并行归并入口长度归一化高亮：通过单次互换自调用消除双份对称代码\vtag}
+\label{fig:pmerge-swap}
+\end{figure}
+\srcnote{00:44:30--00:45:30}
+
+\subsection{二分查找定位、枢轴落位与 \texttt{A}/\texttt{B} 非对称偏移}
+
+通过入口归一化与基例判断后，接下来三行代码完成了枢轴选取与定位（见图~\ref{fig:pmerge-bsearch}）：先计算中点下标 \texttt{int ma = na / 2;}，再调用 \texttt{int mb = binary\_search(A[ma], B, nb);} 找出枢轴在 \texttt{B} 中的插入位置 \texttt{mb}，随即将枢轴直接写入最终目标槽位 \texttt{C[ma + mb] = A[ma];}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_pmerge_bsearch.jpg}
+\caption{中位数二分查找与枢轴直接落位高亮：一次定位即可确定最终输出槽位\vtag}
+\label{fig:pmerge-bsearch}
+\end{figure}
+\srcnote{00:46:40--00:48:15}
+
+\begin{warningbox}{二分查找是软件工程中“臭名昭著”的藏 Bug 高发区}
+虽然幻灯片为了聚焦主逻辑略去了 \texttt{binary\_search} 的具体实现，Leiserson 教授仍郑重提醒：二分查找是计算机科学史上最臭名昭著的易错基础算法之一，无数经验丰富的工程师都曾在闭区间/开区间边界、中点溢出或相等元素落点上留下隐蔽缺陷。在实现 \texttt{binary\_search(x, B, nb)} 时，务必明确其精确规约：返回值 \texttt{mb} 必须满足 $0 \le m_b \le n_b$，使得 \texttt{B[0 .. mb - 1]} 全部 $\le x$ 且 \texttt{B[mb .. nb - 1]} 全部 $\ge x$（或严格 $>$），并针对空数组 \texttt{nb == 0}、全小于枢轴、全大于枢轴及全相等元素做详尽边界测试。
+\end{warningbox}
+
+紧随枢轴落位之后的双路并行递归调用，是整段代码中最需要聚精会神核对下标之处（见图~\ref{fig:pmerge-recurse} 与清单~\ref{lst:pmerge}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_pmerge_recurse.jpg}
+\caption{并行归并双路递归偏移高亮：展示数组 A 扣减枢轴而数组 B 紧接切分点的非对称性\vtag}
+\label{fig:pmerge-recurse}
+\end{figure}
+\srcnote{00:48:18--00:51:50}
+
+\begin{lstlisting}[language=C, caption={MIT 6.172 分治并行归并 p\_merge 完整 C/OpenCilk 实现}, label={lst:pmerge}]
+void p_merge(int *restrict A, int na,
+             int *restrict B, int nb,
+             int *C)
+{
+    if (na < nb) {
+        p_merge(B, nb, A, na, C); return;
+    }
+    if (na == 0) return;
+    int ma = na/2;
+    int mb = binary_search(A[ma], B, nb);
+    C[ma+mb] = A[ma];
+    cilk_spawn p_merge(A, ma, B, mb, C);
+    p_merge(A+ma+1, na-ma-1, B+mb, nb-mb, C+ma+mb+1);
+    cilk_sync;
+}
+\end{lstlisting}
+
+请仔细比对清单~\ref{lst:pmerge} 第 12 行与第 13 行中 \texttt{A}、\texttt{B}、\texttt{C} 三个指针偏移量与长度参数的精妙不对称性：
+\begin{itemize}
+  \item \textbf{左半区递归（第 12 行）}：采用半开区间约定，处理 \texttt{A[0 .. ma - 1]}（长度 \texttt{ma}）与 \texttt{B[0 .. mb - 1]}（长度 \texttt{mb}），输出写入 \texttt{C[0 .. ma + mb - 1]}，恰好紧贴枢轴槽位 \texttt{C[ma + mb]} 左侧。
+  \item \textbf{右半区递归（第 13 行）}：\textbf{数组 \texttt{A} 存在减 1 偏移，而数组 \texttt{B} 没有减 1！}因为枢轴 \texttt{A[ma]} 是从 \texttt{A} 中抽离并已直接写入 \texttt{C[ma + mb]} 的，所以 \texttt{A} 的右半区必须跳过下标 \texttt{ma}，从 \texttt{A + ma + 1} 起步，剩余长度为 \texttt{na - ma - 1}；反观 \texttt{B} 中并未抽走任何元素，切分点 \texttt{mb} 只是落在两个元素之间的缝隙，故 \texttt{B} 的右半区直接从 \texttt{B + mb} 起步，剩余长度为 \texttt{nb - mb}；相应地，输出目标也要跳过已填好的枢轴，从 \texttt{C + ma + mb + 1} 起步。同样可以做一次元素守恒自检：左半区元素数 $(m_a + m_b)$ + 枢轴 $1$ + 右半区元素数 $(n_a - m_a - 1) + (n_b - m_b) = n_a + n_b$，严丝合缝！
+  \item \textbf{第二个调用是否加 \texttt{cilk\_spawn}}：与第 9 讲一致，第二路直接由父函数同步调用；主讲人补充道，即便程序员为了视觉对称给第二路也加上 \texttt{cilk\_spawn}，OpenCilk 编译器在优化阶段也能自动消去末尾多余派生，生成完全等价的高效机器码。
+\end{itemize}
+
+\subsection{单元测试先行与缺陷回归测试纪律}
+
+针对上述繁琐的指针下标算术，Leiserson 教授专门强调了一套工业级软件验证工作流：千万不要把刚写好的 \texttt{p\_merge} 直接塞进整套 \texttt{p\_merge\_sort} 里去大海捞针般联调，而应当第一时间针对 \texttt{p\_merge} 编写独立的单元测试集，向它倾泻大量随机规模测试用例以及各类退化边界用例（空数组、单元素、全重复值、完全不相交值域等）。
+
+\begin{practicebox}{MIT 6.172 缺陷修复四步回归纪律（Regression Testing Discipline）}
+一旦在测试或运行中发现了一个 Bug，务必严格按以下四步闭环处理，绝不可跳步：
+\begin{enumerate}
+  \item \textbf{先写复现测试}：在修改任何业务代码之前，专门编写一个能精准触发该缺陷的单元测试用例；
+  \item \textbf{确认红灯失败}：运行当前有缺陷的代码，亲眼验证新测试确实报错失败（确保测试真的抓住了病根，而非形同虚设）；
+  \item \textbf{修复业务缺陷}：动手修正代码中的下标或逻辑错误；
+  \item \textbf{确认绿灯并永久纳入回归测试集}：重新运行全套测试确认通过，并将该用例永久留存在回归测试套件中，保证该缺陷在未来重构中永不复发。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章逐行拆解了分治并行归并 \texttt{p\_merge} 的完整 C/OpenCilk 实现：通过单次互换自调用确保 $n_a \ge n_b$，指出生产中应在 \texttt{na} 小于 10、50 或 100 等阈值时粗化切回串行 \texttt{merge}，并精细核对了 \texttt{A} 扣减枢轴（\texttt{A+ma+1, na-ma-1}）而 \texttt{B} 紧贴缝隙（\texttt{B+mb, nb-mb}）的非对称指针算术。在正式计算 \texttt{p\_merge} 的工作量与跨度之前，一个更根本的理论问题摆在眼前：每层递归都插进了一次 $O(\lg n)$ 的二分查找，这会不会把总工作量从 $\Theta(n)$ 拖垮成 $\Theta(n \lg n)$？由此引出了并行算法设计最核心的指导原则——工作高效性与工作优先原则。
+
+% ============================================================================
+\section{工作高效性、复杂度类 NC 与工作优先原则}
+\label{sec:work-first}
+% ============================================================================
+
+在正式进入 \texttt{p\_merge} 的工作量递推分析前，课堂上发生了两段极富人情味的插曲：先是 Leiserson 教授打算发起工作量投票时误用了跨度投票模板，笑称“这不是你们没听懂，是我的锅”；紧接着在推导工作优先原则时，他敏锐发现幻灯片上不小心把工作开销比值 $\lambda$ 写倒了，当场暂停共享屏幕立刻修正后重新讲解。正是这番对符号定义近乎苛刻的严谨，凸显了本章概念在并行性能工程中的核心地位——\textbf{衡量一个并行算法是否成功，绝不能只盯着多核扩展曲线有多漂亮，而必须首先拿它的单核工作量 $T_1$ 与最优串行算法 $T_S$ 正面硬碰硬！}
+
+\subsection{复杂度类 NC 的理论魅力与多核工程鸿沟}
+
+早期并行计算理论学者曾一度只关心“借助海量处理器，能否把一个问题压缩到极致短的时间内解决”，而不太在意总工作量膨胀了多少。他们发现许多经典问题能够在\textbf{多对数时间（Polylogarithmic Time）}——即形如 $O(\lg n)$、$O(\lg^2 n)$、$O(\lg^3 n)$ 等关于 $\lg n$ 的多项式时间——内求解，只要允许投入\textbf{多项式数量（如 $O(n^2)$ 或 $O(n^3)$ 个）的处理器}。由此诞生了计算复杂性理论中赫赫有名的复杂度类 \textbf{NC（Nick's Class）}：所有能够使用多项式个处理器在多对数时间内求解的判定问题集合。
+
+在理论计算机科学视角下，$\mathrm{NC}$ 极其迷人：显然有 $\mathrm{NC} \subseteq \mathrm{P}$（单核处理器模拟多项式个处理器运行多对数步仍是多项式时间），但 $\mathrm{NC}$ 是否真包含于 $\mathrm{P}$（即 $\mathrm{NC} \stackrel{?}{=} \mathrm{P}$）至今仍是悬而未决的重大公开难题，并与著名的 $\mathrm{P} \ne \mathrm{NP}$ 问题息息相关。Leiserson 教授高度鼓励同学们选修计算复杂性理论课以拓宽视野，但随即话锋一转指出残酷的工程现实：\textbf{在真实多核硬件上，处理器核心数 $P$ 往往远远小于输入规模 $n$（$P \ll n$），更遑论动辄 $n^2$、$n^3$ 的多项式个处理器！}一个为了追求对数级跨度而把工作量从 $O(n)$ 挥霍成 $O(n^2)$ 的 $\mathrm{NC}$ 算法，在 64 核服务器上只会跑得比单核串行算法慢上成千上万倍。
+
+\subsection{工作开销 \texorpdfstring{$\lambda(n)$}{lambda(n)} 与工作高效性形式化定义}
+
+为了用数学语言严格区分“华而不实的伪并行算法”与“真正有工程价值的并行算法”，课程给出了如图~\ref{fig:work-efficiency} 所示的严谨定义（并整理于方程~\eqref{eq:work-overhead} 与表~\ref{tab:work-eff-levels}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_work_efficiency.jpg}
+\caption{工作开销与工作高效性定义幻灯片：严格区分工作高效与渐近工作高效两级标准\vtag}
+\label{fig:work-efficiency}
+\end{figure}
+\srcnote{00:59:32--01:01:45}
+
+\begin{equation}
+\label{eq:work-overhead}
+\begin{aligned}
+\lambda(n) &= \frac{T_1(n)}{T_S(n)} \ge 1, \\
+\text{工作高效：} T_1(n) &= T_S(n) + o\big(T_S(n)\big), \qquad
+\text{渐近工作高效：} T_1(n) = \Theta\big(T_S(n)\big).
+\end{aligned}
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_S(n)$ 表示针对规模为 $n$ 的输入，已知\textbf{最优串行算法}的运行时间；
+  \item $T_1(n)$ 表示待评估并行算法在单个处理器上执行同一输入时的总工作量；
+  \item $\lambda(n) = T_1(n) / T_S(n)$ 表示该并行算法的最坏情况\textbf{工作开销（Work Overhead）}，其值必然 $\ge 1$（否则把并行算法直接放到单核上跑就成了新的最优串行算法）；
+  \item 当 $T_1(n) \approx T_S(n)$（即 $\lambda(n) \to 1$）时称算法是\textbf{工作高效（Work Efficient）}的；当工作量与最优串行同阶（即 $\lambda(n) = \Theta(1)$）时称其是\textbf{渐近工作高效（Asymptotically Work Efficient）}的。
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{并行算法工作效率三级谱系对比与多核工程价值评判}
+\label{tab:work-eff-levels}
+\small
+\begin{tabular}{@{}p{0.19\textwidth}p{0.23\textwidth}p{0.18\textwidth}p{0.28\textwidth}@{}}
+\toprule
+\textbf{效率等级} & \textbf{数学判据} & \textbf{工作开销 $\lambda(n)$} & \textbf{多核工程定位与策略} \\
+\midrule
+工作高效（Work Efficient） & $T_1(n) = T_S(n) + o(T_S(n))$ & 随 $n$ 增大趋近于 $1$ & 最理想标杆；单核几乎不输最优串行，多核即获净收益 \\
+渐近工作高效（Asymptotically） & $T_1(n) = \Theta(T_S(n))$ & 有界常数 $c \ge 1$ & 理论达标；可通过叶节点粗化与代码打磨逼近工作高效 \\
+非工作高效（Work Inefficient） & $T_1(n) = \omega(T_S(n))$ & 随 $n$ 发散（如 $\lg n$） & 严重浪费算力；大规模下核数再多也难敌优秀串行代码 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Leiserson 教授坦言，自己个人更偏爱严格意义上的\textbf{工作高效}，而非仅仅满足于相差常数倍的\textbf{渐近工作高效}；但在工程实践中，先设计出渐近工作高效的算法骨架，再依托 OpenCilk 的低开销运行时与叶节点粗化技术把常数因子一路压低，往往就能在大规模 $n$ 下逼近甚至追平最优串行代码。
+
+\subsection{工作优先原则（Work-First Principle）与三条铁律}
+
+为什么工作开销 $\lambda$ 哪怕只是常数倍（例如 $\lambda = 10$）也足以对真实加速比造成毁灭性打击？把第 8 讲的工作定律（Work Law，$T_P \ge T_1 / P$）与工作开销定义 $\lambda = T_1 / T_S$ 联立，立刻得到震撼人心的\textbf{工作优先原则（Work-First Principle）}（见图~\ref{fig:work-first} 与方程~\eqref{eq:work-first}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_work_first.jpg}
+\caption{工作优先原则完整推导与教训：揭示工作开销如何按比例永久吞噬多核处理器算力\vtag}
+\label{fig:work-first}
+\end{figure}
+\srcnote{01:04:00--01:08:25}
+
+\begin{equation}
+\label{eq:work-first}
+T_P \ge \frac{T_1}{P} = \lambda \cdot \frac{T_S}{P}
+\implies \text{相对最优串行的真实加速比 } \frac{T_S}{T_P} \le \frac{P}{\lambda}.
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_P$ 表示并行程序在 $P$ 个处理器核心上的实际运行时间，$T_1$ 为单核工作量，$T_S$ 为最优串行时间；
+  \item $\lambda = T_1 / T_S$ 表示工作开销因子；
+  \item 不等式表明：无论投入多少处理器核心 $P$、无论跨度压得多低，相对最优串行代码的真实加速比上限永远被硬生生砍掉一个 $1 / \lambda$ 因子！
+\end{itemize}
+
+代入主讲人举的直观算例来感受这条铁律的威力：假设你写出了一个并发扩展性近乎完美的并行程序（相对自己的单核运行时间 $T_1$ 获得了漂亮的线性加速比），但它的单核工作量却比优秀串行代码慢了 10 倍（即工作开销 $\lambda = 10$，效率仅 10\%）。那么：
+\begin{itemize}
+  \item 当你豪掷 \textbf{10 个处理器核心}运行它时，耗时最多刚刚追平单核最优串行代码（净加速比 $1\times$）；
+  \item 想要相对最优串行代码勉强取得区区 $2\times$ 加速，你竟不得不烧掉整整 \textbf{20 个处理器核心}！
+\end{itemize}
+
+\begin{importantbox}{学术论文与性能评审中的“诚实基准”铁律}
+Leiserson 教授尖锐批评了学术界与工业界常见的一类不诚实评测手法：只汇报并行代码相对自身单核 $T_1$ 的“自比加速比”（哪怕算法本身慢如蜗牛也能画出一条笔直的 32 倍加速直线），却绝口不提它相对领域内最优串行算法 $T_S$ 的真实差距！严谨的性能工程必须同时测量并透明披露 $T_S$ 与 $T_1$——只有看清了工作开销 $\lambda$，你才能判断程序跑不快究竟是因为缺少并行度，还是因为从一开始就背负了过多的无效工作量。当然，在极少数天生难以严格工作高效并行的问题上，如果牺牲约 5\% 的串行工作量就能顺畅解锁 32 核并行扩展，这种微小的受控让步在工程上依然非常划算。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章从复杂度类 $\mathrm{NC}$ 的理论局限切入，正式定义了工作开销 $\lambda(n) = T_1(n) / T_S(n)$ 以及工作高效与渐近工作高效两级标准，并结合工作定律推导出统领多核设计的\textbf{工作优先原则}（$T_P \ge \lambda \cdot T_S / P$）：当 $\lambda = 10$ 时，需投入 10 核才刚追平串行、20 核才仅获 2 倍加速，因此必须始终\textbf{把优化工作量放在第一位，并行度放在第二位}。带着这份苛刻的标尺，下一章我们将正式检验 \texttt{p\_merge} 是否经受得住工作高效性的严峻考验。
+
+% ============================================================================
+\section{并行归并及完整并行归并排序的递推求解}
+\label{sec:pms-analysis}
+% ============================================================================
+
+现在，所有悬念汇聚于最后一道数学关卡：分治并行归并 \texttt{p\_merge} 在每层递归都要执行一次耗时 $\Theta(\lg n)$ 的二分查找，它的总工作量究竟会不会膨胀成非工作高效的 $\Theta(n \lg n)$，还是能奇迹般地守住线性工作量 $\Theta(n)$？它的跨度与并行度又分别是多少？当把 \texttt{p\_merge} 装回归并排序主干构成完整的 \texttt{p\_merge\_sort} 后，最终的全局复杂度能否彻底洗刷第 3 章“微弱并行度”的耻辱？本章将逐一给出无懈可击的数学解答。
+
+\subsection{“棘手递推式”与代入法完整归纳证明 \texorpdfstring{$T_1(n) = \Theta(n)$}{T1(n) = Theta(n)}}
+
+回顾第 4 章证明的划分界：每次 \texttt{p\_merge} 将总计 $n$ 个元素切分为两个子问题，其规模分别为 $\alpha n$ 与 $(1 - \alpha) n$，且切分比例 $\alpha$ 恒满足 $1/4 \le \alpha \le 3/4$（不同递归节点的 $\alpha$ 可以互不相同），外加二分查找与常数级开销 $\Theta(\lg n)$。于是工作量满足方程~\eqref{eq:pmerge-work-rec}（见图~\ref{fig:pmerge-hairy}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_pmerge_hairy.jpg}
+\caption{并行归并工作量非对称递推式：比例参数变动导致主方法失效并被标为棘手递推\vtag}
+\label{fig:pmerge-hairy}
+\end{figure}
+\srcnote{01:08:40--01:11:45}
+
+\begin{equation}
+\label{eq:pmerge-work-rec}
+T_1(n) = T_1(\alpha n) + T_1\big((1 - \alpha) n\big) + \Theta(\lg n), \qquad \frac{1}{4} \le \alpha \le \frac{3}{4}.
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_1(n)$ 表示分治并行归并 \texttt{p\_merge} 处理总计 $n = n_a + n_b$ 个元素的串行工作量；
+  \item $\alpha \in [1/4, 3/4]$ 表示左子归并所占的元素比例，相应右子归并所占比例为 $1 - \alpha \in [1/4, 3/4]$；
+  \item $\Theta(\lg n)$ 表示当前层执行二分查找 \texttt{binary\_search} 及常数级枢轴落位的额外代价。
+\end{itemize}
+
+在课堂投票中，不少同学试图往主方法情形 1 或情形 2 里硬套，但 Leiserson 教授立刻指出：\textbf{主方法对此完全不适用！}原因在于主方法严格要求递推式具有等规模形式 $a\,T(n/b) + f(n)$，而方程~\eqref{eq:pmerge-work-rec} 的两个子问题不仅规模不等，比例 $\alpha$ 还随数据分布动态变化。主讲人给这类无法套用主方法的递推式起了一个令人过目不忘的“专业俗称”——\textbf{棘手递推式（Hairy Recurrence）}；同时提醒，如果天真地把两项都放缩成 $2\,T_1(3n/4)$ 再套主方法，只会得到远远松弛的错误超线性上界，根本无法证明工作高效。
+
+面对棘手递推式，我们可以动用递归树、Akra--Bazzi 定理或\textbf{代入法（Substitution Method，即数学归纳法）}求解。幻灯片完整给出了教科书级的代入法证明（见图~\ref{fig:substitution-proof}）！这里藏着一个极其经典的高阶归纳技巧：如果直接猜 $T_1(k) \le c_1 k$，代入后会在右边多出一个无法消去的 $+\Theta(\lg n)$ 尾巴导致归纳失败；\textbf{必须加强归纳假设，主动减去一个低阶对数项}——设存在常数 $c_1, c_2 > 0$，对一切 $k < n$ 均有 $T_1(k) \le c_1 k - c_2 \lg k$，于是代入递推式展开得到方程~\eqref{eq:substitution-proof}：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_substitution_proof.jpg}
+\caption{代入法数学归纳完整推导过程：通过减去低阶对数项成功抵消二分查找开销证得线性工作量\vtag}
+\label{fig:substitution-proof}
+\end{figure}
+\srcnote{01:11:50--01:12:25}
+
+\begin{equation}
+\label{eq:substitution-proof}
+\begin{aligned}
+T_1(n) &\le c_1(\alpha n) - c_2 \lg(\alpha n) + c_1(1 - \alpha) n - c_2 \lg\big((1 - \alpha) n\big) + \Theta(\lg n) \\
+       &= c_1 n - c_2 \lg(\alpha n) - c_2 \lg\big((1 - \alpha) n\big) + \Theta(\lg n) \\
+       &= c_1 n - c_2 \Big(\lg\big(\alpha(1 - \alpha)\big) + 2 \lg n\Big) + \Theta(\lg n) \\
+       &= c_1 n - c_2 \lg n - \Big(c_2 \big(\lg n + \lg(\alpha(1 - \alpha))\big) - \Theta(\lg n)\Big) \\
+       &\le c_1 n - c_2 \lg n.
+\end{aligned}
+\end{equation}
+\begin{itemize}
+  \item 其中 $c_1, c_2 > 0$ 为待定正常数，$\alpha \in [1/4, 3/4]$ 保证了乘积 $\alpha(1 - \alpha) \in [3/16, 1/4]$，因此 $\lg(\alpha(1-\alpha))$ 是一个有界负常数（下界不低于 $\lg(3/16) \approx -2.415$）；
+  \item 对足够大的 $n$，括号内 $\lg n + \lg(\alpha(1-\alpha)) = \Theta(\lg n) > 0$，只需选取足够大的 $c_2$ 即可使 $c_2(\lg n + \lg(\alpha(1-\alpha)))$ 彻底压倒并吞噬掉末尾的二分查找开销 $\Theta(\lg n)$，使最后一步不等式严格成立；
+  \item 接着选取足够大的 $c_1$ 覆盖所有小规模基例，从而证得 $T_1(n) = O(n)$；又因输出 $n$ 个元素显然满足平凡下界 $T_1(n) = \Omega(n)$，最终严格证毕 \textbf{$T_1(n) = \Theta(n)$}！
+\end{itemize}
+
+\begin{warningbox}{切忌对棘手递推式做粗暴的 $2\,T_1(3n/4)$ 上界放缩}
+课堂上有同学追问：既然 $\alpha$ 与 $1 - \alpha$ 均不超过 $3/4$，能否干脆将方程~\eqref{eq:pmerge-work-rec} 放缩为 $T_1(n) \le 2\,T_1(3n/4) + \Theta(\lg n)$ 再套用主方法？Leiserson 教授一针见血地指出了其中的陷阱：若真如此放缩，$a = 2, b = 4/3$ 会导出临界指数 $\log_{4/3} 2 \approx 2.41$，从而只能得到极其宽松的废上界 $O(n^{2.41})$，彻底丢失了“两半之和恒守恒为 $n$”的核心约束！分析工作量时必须守住 $\alpha + (1 - \alpha) = 1$ 的总量守恒，这正是代入法不可替代的威力所在。
+\end{warningbox}
+
+\begin{knowledgebox}{直觉透视：为什么每层 $O(\lg n)$ 的二分查找没有累加出 $\Theta(n \lg n)$？}
+尽管在递归树的根节点我们付出了一笔 $\Theta(\lg n)$ 的二分查找费用，但越往递归树的底层走，每个节点面临的子数组规模呈几何衰减，底层虽然叶节点数量多达 $\Theta(n)$，但每个叶节点处的二分查找规模仅为 $\Theta(1)$！整棵树各层二分查找开销之和呈现出“树顶单次贵但节点极少、树底节点多但单次极廉价”的完美收敛级数，最终总和被严格收敛在线性阶 $\Theta(n)$ 内——这意味着 \texttt{p\_merge} \textbf{令人惊叹地保持了渐近工作高效性}！
+\end{knowledgebox}
+
+\subsection{并行归并跨度 \texorpdfstring{$O(\lg^2 n)$}{O(lg2 n)} 与并行度 \texorpdfstring{$\Theta(n / \lg^2 n)$}{Theta(n / lg2 n)}}
+
+攻克了工作量之后，并行归并 \texttt{p\_merge} 的跨度分析则显得行云流水（见图~\ref{fig:pmerge-span}）。由于左右两路递归子归并完全并联执行，关键路径必然穿过两者中规模较大的那一路；而在最坏情况下，较大子问题的规模不超过 $3n/4$（方程~\eqref{eq:pmerge-bound}）。将其作为上界不等式并按等式用主方法求解，立得方程~\eqref{eq:pmerge-span}：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_pmerge_span.jpg}
+\caption{并行归并跨度递推求解：缩减因子四分之三倒数命中主方法情形 2 得平方对数跨度\vtag}
+\label{fig:pmerge-span}
+\end{figure}
+\srcnote{01:14:00--01:16:35}
+
+\begin{equation}
+\label{eq:pmerge-span}
+T_\infty(n) \le T_\infty\!\left(\frac{3}{4} n\right) + \Theta(\lg n) = O(\lg^2 n), \qquad
+\frac{T_1(n)}{T_\infty(n)} = \Theta\!\left(\frac{n}{\lg^2 n}\right).
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_\infty(n)$ 表示并行归并 \texttt{p\_merge} 的关键路径跨度，参数 $a = 1$；
+  \item 留意规模缩减因子的标准写法：$\frac{3}{4} n = \frac{n}{4/3}$，故缩减因子 $b = 4/3 > 1$；
+  \item 临界叶函数为 $n^{\log_{4/3} 1} = n^0 = 1$，而每层二分查找跨度 $f(n) = \Theta(\lg n) = \Theta(n^0 \lg^1 n)$，精准命中主方法情形 2（$k = 1$），多乘一层 $\lg n$ 得到 $T_\infty(n) = O(\lg^2 n)$（最坏输入下紧确为 $\Theta(\lg^2 n)$）；
+  \item 结合线性工作量 $T_1(n) = \Theta(n)$，\texttt{p\_merge} 自身的并行度跃升至 $\Theta(n / \lg^2 n)$（见图~\ref{fig:pmerge-par}），在大规模数组上提供了极为丰沛的并发潜力！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_pmerge_par.jpg}
+\caption{并行归并完整指标汇总：兼得线性工作高效性与多项式对数跨度的超高并行度\vtag}
+\label{fig:pmerge-par}
+\end{figure}
+\srcnote{01:16:38--01:17:08}
+
+\subsection{完整并行归并排序 \texorpdfstring{\texttt{p\_merge\_sort}}{p\_merge\_sort} 的终极复杂度}
+
+最后一步水到渠成：将第 3 章朴素并行归并排序末尾的串行 \texttt{merge} 替换为刚刚诞生的 \texttt{p\_merge}，便构成了完整的双层并行归并排序 \texttt{p\_merge\_sort}（代码见图~\ref{fig:pms-work}）。把 \texttt{p\_merge} 的工作量 $\Theta(n)$ 与跨度 $\Theta(\lg^2 n)$ 代入归并排序递推式（见图~\ref{fig:pms-work}、图~\ref{fig:pms-span} 与图~\ref{fig:pms-par}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_pms_work.jpg}
+\caption{完整并行归并排序源码与工作量验证：替换并行归并后仍稳守最优对数线性工作量\vtag}
+\label{fig:pms-work}
+\end{figure}
+\srcnote{01:17:10--01:18:25}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_pms_span.jpg}
+\caption{完整并行归并排序跨度求解：主方法情形 2 扩展形式导出立方对数跨度\vtag}
+\label{fig:pms-span}
+\end{figure}
+\srcnote{01:19:58--01:21:25}
+
+在课堂上关于 \texttt{p\_merge\_sort} 跨度的最后一次 Slack 投票中，$\Theta(\lg^2 n)$ 与 $\Theta(\lg^3 n)$ 票数一路胶着，Leiserson 教授甚至用赛马解说般的口吻现场播报战况——最终虽然 $\Theta(\lg^2 n)$ 险胜一鼻之差，数学真理却站在了 $\Theta(\lg^3 n)$ 一边！因为 $T_\infty(n) = T_\infty(n/2) + \Theta(\lg^2 n)$ 中，$a = 1, b = 2 \implies n^{\log_2 1} = 1$，而 $f(n) = \Theta(\lg^2 n) = \Theta(n^0 \lg^2 n)$ 命中主方法情形 2（$k = 2$），必须再叠乘一层对数成为 $\Theta(\lg^{2+1} n) = \Theta(\lg^3 n)$。综合工作量、跨度与并行度，完整并行归并排序的最终定理见方程~\eqref{eq:pms-final}：
+
+\begin{equation}
+\label{eq:pms-final}
+\begin{aligned}
+T_1(n) &= 2\,T_1\!\left(\frac{n}{2}\right) + \Theta(n) = \Theta(n \lg n), &
+T_\infty(n) &= T_\infty\!\left(\frac{n}{2}\right) + \Theta(\lg^2 n) = \Theta(\lg^3 n), \\
+\frac{T_1(n)}{T_\infty(n)} &= \frac{\Theta(n \lg n)}{\Theta(\lg^3 n)} = \Theta\!\left(\frac{n}{\lg^2 n}\right).
+\end{aligned}
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_1(n) = \Theta(n \lg n)$ 由主方法情形 2（$a = 2, b = 2, k = 0$）得出，证明 \texttt{p\_merge\_sort} 是\textbf{渐近工作高效}的（配合基例粗化可在工程上逼近串行归并排序单核速度）；
+  \item $T_\infty(n) = \Theta(\lg^3 n)$ 由主方法情形 2（$a = 1, b = 2, k = 2$）得出，成功将朴素版本的线性跨度 $\Theta(n)$ 指数级压缩为多对数跨度；
+  \item 理论并行度 $T_1(n) / T_\infty(n) = \Theta(n / \lg^2 n)$（见图~\ref{fig:pms-par}），彻底告别了朴素版本微弱的 $\Theta(\lg n)$ 并行度。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_pms_par.jpg}
+\caption{完整并行归并排序最终性能全景：以立方对数跨度换来近线性量级的丰沛并行度\vtag}
+\label{fig:pms-par}
+\end{figure}
+\srcnote{01:21:26--01:22:15}
+
+\begin{importantbox}{理论极限前瞻：能否将并行度进一步推至 $\Theta(n / \lg n)$？}
+课程尾声，Leiserson 教授留下了一个耐人寻味的进阶注脚：借助更精巧的算法设计（例如在归并时同步并行切分多个块而非单一中位数），并行归并排序的跨度还能进一步压缩至 $\Theta(\lg^2 n)$、理论并行度提高到 $\Theta(n / \lg n)$，且依然保持渐近工作高效性；但天下没有免费的午餐——其实际常数级\textbf{工作开销 $\lambda$ 会有所增大}。结合第 6 章的工作优先原则与第 9 讲“舍弃过剩并行度换取低工作开销”的哲学，在现代多核处理器上，经过叶节点粗化的 \texttt{p\_merge\_sort} 往往已经给出了速度与简洁性的最佳平衡点。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章完成了全讲最硬核的数学闭环：针对 \texttt{p\_merge} 的非对称工作量递推式（棘手递推式，$1/4 \le \alpha \le 3/4$），通过加强归纳假设 $T_1(k) \le c_1 k - c_2 \lg k$ 的代入法严格证明了 $T_1(n) = \Theta(n)$ 的渐近工作高效性；随后以 $b = 4/3$ 命中主方法情形 2（$k = 1$）得出并行归并跨度 $O(\lg^2 n)$；最终将其嵌入 \texttt{p\_merge\_sort}，经主方法情形 2（$k = 2$）求得 $\Theta(\lg^3 n)$ 跨度与 $\Theta(n / \lg^2 n)$ 并行度，完美实现了工作高效与高并发的双赢。
+
+% ============================================================================
+\section{总结与延伸}
+\label{sec:summary}
+% ============================================================================
+
+随着第 10 讲落幕，MIT 6.172 为期三讲的\textbf{并行计算理论与并行算法分析核心专题}（第 8 讲竞争与工作量/跨度理论、第 9 讲并行循环与分治矩阵乘法、第 10 讲并行归并排序与工作优先原则）也画上了圆满句号。表~\ref{tab:lec10-cheatsheet} 完整汇总了本讲演进脉络中的全部串行与并行归并/排序算法，直观展现每一次架构升级在工作量、跨度、并行度与工程代价上的跃迁轨迹。
+
+\begin{table}[H]
+\centering
+\caption{MIT 6.172 第 10 讲归并排序与并行归并演进全景对比速查表}
+\label{tab:lec10-cheatsheet}
+\small
+\begin{tabular}{@{}p{0.23\textwidth}p{0.14\textwidth}p{0.14\textwidth}p{0.14\textwidth}p{0.23\textwidth}@{}}
+\toprule
+\textbf{算法版本} & \textbf{工作量 $T_1$} & \textbf{跨度 $T_\infty$} & \textbf{并行度 $T_1/T_\infty$} & \textbf{求解工具与工程评价} \\
+\midrule
+串行归并 \texttt{merge} & $\Theta(n)$ & $\Theta(n)$ & $\Theta(1)$ & 计数不变量；单核访存极快，作粗化基例 \\
+串行归并排序 \texttt{merge\_sort} & $\Theta(n \lg n)$ & $\Theta(n \lg n)$ & $\Theta(1)$ & 主方法情形 2（$k=0$）；比较排序基准 $T_S$ \\
+朴素并行归并排序（仅派生排序） & $\Theta(n \lg n)$ & $\Theta(n)$ & $\Theta(\lg n)$ & 跨度命中情形 3；并行度微弱，卡死于串行归并 \\
+分治并行归并 \texttt{p\_merge} & $\Theta(n)$ & $\Theta(\lg^2 n)$ & $\Theta(n/\lg^2 n)$ & 工作量代入法证明；跨度 $b=4/3$ 情形 2（$k=1$） \\
+完整并行归并排序 \texttt{p\_merge\_sort} & $\Theta(n \lg n)$ & $\Theta(\lg^3 n)$ & $\Theta(n/\lg^2 n)$ & 跨度情形 2（$k=2$）；渐近工作高效且高并发 \\
+进阶并行归并排序（多点划分） & $\Theta(n \lg n)$ & $\Theta(\lg^2 n)$ & $\Theta(n/\lg n)$ & 理论并行度更高但常数工作开销 $\lambda$ 偏大 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+回望整个并行算法分析（上、下）两讲的精髓，四条彼此呼应的方法论支柱值得每位性能工程师铭刻于心：
+\begin{enumerate}
+  \item \textbf{永远用定量递推替代直觉拍脑袋}：1970 年代的早期研究者被递归树叶层千军万马的画面蒙蔽，误以为朴素并行归并排序已具备海量并行度；唯有用主方法写出 $T_\infty(n) = T_\infty(n/2) + \Theta(n) = \Theta(n)$，才能一针见血地揪出顶层串行归并这一真正瓶颈。
+  \item \textbf{用分治打破看似固有的串行依赖}：双指针 \texttt{merge} 看似只能逐元素推进，但通过“较大数组中位数 + 较小数组二分查找”即可实现常数比例平衡切分（$[1/4, 3/4]$），无需昂贵的全局精确中位数便将跨度从线性骤降至平方对数级。
+  \item \textbf{恪守工作优先原则，诚实对标 $T_S$}：任何并行优化都必须受工作定律 $T_P \ge \lambda \cdot T_S / P$ 的铁腕约束。在追求更高并发之前，首要任务永远是守住工作高效性（压低 $\lambda \to 1$），并借助叶节点粗化（如 \texttt{p\_merge} 在 \texttt{na} 降至 10、50 或 100 时切回串行 \texttt{merge}）将渐近工作高效转化为真实的单核高性能。
+  \item \textbf{严守 C 工程纪律与测试防线}：从 \texttt{restrict} 契约、数组紧跟长度的接口规范、\texttt{n - n/2} 自证守恒切分，到用 \texttt{Cilksan} 捕杀“串行正确却并行竞态”的重叠切片缺陷，再到先红灯后修复的回归测试闭环——卓越的并行性能永远建立在滴水不漏的工程正确性之上。
+\end{enumerate}
+
+\begin{practicebox}{并行算法分析三讲（L08--L10）综合自检与实战迁移清单}
+\begin{itemize}
+  \item \textbf{瓶颈诊断先算跨度}：当多核程序在核数增加后加速比停滞时，先区分是“工作开销 $\lambda$ 过大”（单核就已经慢于优秀串行代码）还是“某段看似不起眼的串行合并步骤触发了主方法情形 3 线性跨度”。
+  \item \textbf{递推分析工具升级}：遇到标准等分递推 $a\,T(n/b) + f(n)$ 时，熟练区分情形 1、情形 2（务必掌握含 $\lg^k n$ 扩展形式）与情形 3；遇到不等分或动态比例的“棘手递推式”时，果断切换至代入法（善用减去低阶项加强归纳假设的技巧）或递归树分析。
+  \item \textbf{代码卫生与粗化落点}：在自己实现并行排序、并行归并或并行图遍历时，是否做到了“数组指针紧跟长度、加注 \texttt{restrict}、小规模叶节点粗化切回最优串行子例程、用 \texttt{Cilksan} 消除隐蔽重叠竞争，并为每一个修复过的二分查找或边界 Bug 留下永久回归测试”？
+  \item \textbf{思考延伸（与并行快速排序对比）}：对比本讲的并行归并排序与第 8 讲 Cilkscale 演示过的并行快速排序——为何朴素并行快速排序如果仍采用串行分区（Partition）也会落入与第 3 章相同的 $\Theta(n)$ 跨度与 $\Theta(\lg n)$ 微弱并行度陷阱？提示：若要彻底并行化分区步骤，便需要借助另一项极其重要的并行算法原语——\textbf{并行前缀和（Parallel Prefix Sum / Scan）}。
+\end{itemize}
+\end{practicebox}
+
+\subsection{从理论闭环到工程落地：三讲并行计算专题回顾}
+
+至此，MIT 6.172 的三讲并行计算专题构成了一个严丝合缝的工程方法论闭环：第 8 讲用仙人掌栈、确定性竞争与 \texttt{Cilksan} 守住了正确性底线，并用工作量/跨度定律与贪心调度定理确立了线性加速的数学条件；第 9 讲揭示了并行循环分治展开、粒度粗化权衡与主方法速解技巧，并通过无临时矩阵分治乘法证明“牺牲过剩并行度换取低访存开销”的实用价值；第 10 讲则以并行归并排序的完整演进为主线，示范了如何打破看似固有的串行归并依赖、如何攻克主方法失效的棘手递推式，最终以\textbf{工作优先原则}为全部多核优化立下最高准则——先让单核工作量无可挑剔，再以充足而克制的并行度释放现代多核处理器的全部潜能。
+
+\end{document}
