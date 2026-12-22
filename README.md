@@ -27,6 +27,7 @@
 | 第 08 章 | 竞争条件与并行度理论（仙人掌栈、确定性竞争与 Cilksan、追踪 DAG、工作量/跨度定律、Cilkscale 与贪心调度定理） | [08-races-and-parallelism](08-races-and-parallelism/)（[TeX](08-races-and-parallelism/notes.tex) / [PDF](08-races-and-parallelism/notes.pdf)） |
 | 第 09 章 | 并行算法分析（上）（`cilk_for` 分治展开、跨度相加律、循环粒度 G 权衡、主方法与含/无临时矩阵分治矩阵乘法） | [09-parallel-algorithms-part-1](09-parallel-algorithms-part-1/)（[TeX](09-parallel-algorithms-part-1/notes.tex) / [PDF](09-parallel-algorithms-part-1/notes.pdf)） |
 | 第 10 章 | 并行算法分析（下）（并行归并排序、分治并行归并 `p_merge` 与 3n/4 上界、复杂度类 NC、工作优先原则与代入法证明） | [10-parallel-algorithms-part-2](10-parallel-algorithms-part-2/)（[TeX](10-parallel-algorithms-part-2/notes.tex) / [PDF](10-parallel-algorithms-part-2/notes.pdf)） |
+| 第 11 章 | 性能测量与计时（DVFS 噪声、汇总统计与几何平均、`time`/`clock_gettime`/插桩/采样、硬件计数器与 `RDTSC`、回归建模及系统静默化） | [11-measurement-and-timing](11-measurement-and-timing/)（[TeX](11-measurement-and-timing/notes.tex) / [PDF](11-measurement-and-timing/notes.pdf)） |
 
 ### 目录布局
 
@@ -95,7 +96,13 @@ Notebook/                                      # 仓库根目录（整门课程�
 │   ├── cover.jpg
 │   └── figures/
 │       └── fig_*.jpg
-└── 11-<short-topic>/                          # 后续章节按相同结构扩展
+├── 11-measurement-and-timing/                 # 第 11 章独立目录
+│   ├── notes.tex
+│   ├── notes.pdf
+│   ├── cover.jpg
+│   └── figures/
+│       └── fig_*.jpg
+└── 12-<short-topic>/                          # 后续章节按相同结构扩展
 ```
 
 > **章节命名约定**：每章目录统一采用 `NN-short-topic`（两位补零序号 + 全小写 `kebab-case` 短横线连接，无空格），例如 `01-intro-matrix-multiplication`、`02-bentley-rules-for-optimizing-work`，便于跨平台脚本、Git 与终端按章节顺序排列。
