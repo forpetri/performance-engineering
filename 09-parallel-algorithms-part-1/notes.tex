@@ -1,0 +1,955 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：并行算法分析（上）}
+\newcommand{\notesubtitle}{Lecture 09: Analysis of Parallel Algorithms I（并行循环、粒度权衡、主方法与分治矩阵乘法）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲人：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-09-29（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:24:16（5056 秒）}
+\newcommand{\videourl}{https://youtu.be/gkTYaPANx_I}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：系统展开 MIT 6.172 并行算法分析专题的第一部分——从 OpenCilk 并行循环 \texttt{cilk\_for} 的分治递归展开机制与满二叉树追踪 DAG 切入，深入推导嵌套循环跨度相加律、循环粒度 $G$ 的精确工作量/跨度权衡模型与扁平派生的 $\sqrt{n}$ 瓶颈，系统梳理主方法（Master Method）三种情形，并逐层解剖双层循环、含临时矩阵分治与无临时矩阵分治三类并行矩阵乘法的复杂度与工程实测取舍。
+\end{tcolorbox}
+\vspace{0.6cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{并行循环的分治实现与原地转置分析}
+\label{sec:ploop}
+% ============================================================================
+
+本讲由 Charles E. Leiserson 教授主讲，紧承第 8 讲建立的工作量（$T_1$）、跨度（$T_\infty$）与贪心调度理论，正式进入\textbf{并行算法分析（Analysis of Parallel Algorithms）}的核心实战。课程伊始，Leiserson 教授先简要明确了期中测验 Quiz 1 的基本规范（定于 10 月 15 日在 Gradescope 上进行，采用开卷形式，允许查阅包括讲义、教材和互联网检索在内的任何“无生命资料”，但严禁向任何他人求助），并特别提示本讲与后续两讲的核心理论均已系统收录于《算法导论》（CLRS）第 4 版第 26 章中。随后，课程围绕“如何把一段看似普通的并行循环转化为可量化分析的执行追踪 DAG”这一主线，从经典的方阵原地转置出发，揭开 OpenCilk 编译器实现 \texttt{cilk\_for} 的底层奥秘。
+
+\subsection{方阵原地转置的并行化与上三角迭代陷阱}
+
+考虑一个 $n \times n$ 阶二维方阵 \texttt{A} 的原地转置操作：将每个元素 \texttt{A[i][j]} 与其对称位置 \texttt{A[j][i]} 互换。如图~\ref{fig:transpose-loop} 所示，只需把外层按行索引 \texttt{i} 遍历的循环改写为 \texttt{cilk\_for (int i = 1; i < n; ++i)}，内层则保持串行循环 \texttt{for (int j = 0; j < i; ++j)}，在循环体内部交换 \texttt{A[i][j]} 与 \texttt{A[j][i]} 即可。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_transpose_loop.jpg}
+\caption{方阵原地转置并行循环示例：外层行索引并行遍历而内层仅扫过严格下三角区域\vtag}
+\label{fig:transpose-loop}
+\end{figure}
+\srcnote{00:04:32--00:07:35}
+
+在正式推导复杂度之前，Leiserson 教授用一段自己早年在耶鲁大学读本科时的真实趣事点明了内层循环边界 \texttt{j < i} 的必要性：倘若粗心地让 \texttt{i} 和 \texttt{j} 各自遍历完整的 \texttt{0} 到 \texttt{n - 1}，那么每对非对角元素都会被交换两次——第一次交换完成了转置，第二次交换又把它换回了原位，整段代码最终沦为一个极其缓慢的恒等函数（Identity Function）。此外，从并行安全性的角度看，将迭代空间限定在严格下三角 \texttt{0 <= j < i < n} 同样消除了数据竞争：不同的行号 \texttt{i} 所访问的坐标对 \texttt{(i, j)} 与 \texttt{(j, i)} 互不相交，因此外层 \texttt{cilk\_for} 的各次迭代可以完全无锁地并发执行，无需任何额外同步原语。
+
+\subsection{OpenCilk 如何用分治递归实现并行循环}
+
+要分析图~\ref{fig:transpose-loop} 中 \texttt{cilk\_for} 的工作量与跨度，必须首先弄清 OpenCilk 编译器在幕后究竟将它翻译成了怎样的代码。直觉上，初学者往往会误以为编译器会写一个串行 \texttt{for} 循环逐一派生出 $n - 1$ 个子任务；然而，第 3 章很快就会证明这种“扁平派生”会导致跨度退化为线性。实际上，在开启 \texttt{-O1} 及以上优化级别时，OpenCilk 编译器采用的是\textbf{折半二分治递归（Divide-and-Conquer Recursion）}策略，将 \texttt{cilk\_for} 自动转化为图~\ref{fig:ploop-impl} 所示的两个协作函数。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_ploop_impl.jpg}
+\caption{OpenCilk 并行循环的底层分治展开：递归控流函数 ploop 与被提升的循环体 loop\_body\vtag}
+\label{fig:ploop-impl}
+\end{figure}
+\srcnote{00:07:40--00:10:55}
+
+编译器首先把原始循环体封装进一个辅助函数 \texttt{loop\_body(int i, double **A)}（即循环体提升，Loop Body Lifting），再生成一个通用的递归分治驱动器 \texttt{ploop(int lo, int hi, double **A)}，如清单~\ref{lst:ploop} 所示：
+
+\begin{lstlisting}[language=C, caption={OpenCilk 编译器对 cilk\_for 的分治递归展开示意（忽略粗化粒度）}, label={lst:ploop}]
+void ploop(int lo, int hi, double **A) {
+    if (hi > lo + 1) {
+        int mid = lo + (hi - lo) / 2;
+        cilk_spawn ploop(lo, mid, A);
+        ploop(mid, hi, A);
+        cilk_sync;
+    } else {
+        loop_body(lo, A);
+    }
+}
+\end{lstlisting}
+
+这段短短数行的分治结构蕴含着精妙的工程细节：当区间长度 \texttt{hi - lo > 1} 时，函数计算中点 \texttt{mid}，派生左半区间 \texttt{[lo, mid)}，同时由当前父任务继续递归处理右半区间 \texttt{[mid, hi)}，最后通过 \texttt{cilk\_sync} 汇合两侧结果；当区间缩减至单元素（\texttt{hi == lo + 1}）时，触底执行单次迭代 \texttt{loop\_body(lo, A)}。值得注意的是，中点计算刻意采用 \texttt{lo + (hi - lo) / 2} 而非 \texttt{(lo + hi) / 2}，以防 \texttt{lo} 与 \texttt{hi} 均接近整型上限时求和溢出。
+
+\subsection{追踪 DAG 结构与满二叉树节点计数}
+
+将清单~\ref{lst:ploop} 在输入规模 $n$ 下的执行过程绘制为计算追踪 DAG，便得到图~\ref{fig:ploop-dag} 呈现的经典结构：上半部分是一棵自顶向下不断二分的\textbf{满二叉树（Full Binary Tree）}，树中每一个内部节点都代表一次折半切分与 \texttt{cilk\_spawn} 派发开销；树的最底层则是代表 $n - 1$ 次外层循环迭代的叶节点，它们各自对应一段长度不等的串行内层循环链——对于行索引 $i = 1, 2, \dots, n - 1$，第 $i$ 个叶节点恰好执行 $i$ 次交换操作，因此在图中呈现出从左向右由短变长的斜坡状叶层；下半部分则是镜像对称的 \texttt{cilk\_sync} 归约汇合树。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_ploop_dag.jpg}
+\caption{并行循环分治执行追踪图：上部满二叉树循环控流与底部递增长度的内层串行链\vtag}
+\label{fig:ploop-dag}
+\end{figure}
+\srcnote{00:11:00--00:14:00}
+
+有了清晰的 DAG 拓扑，单层外并行原地转置的工作量、跨度与并行度便可以借助基础图论定理严格推导（见图~\ref{fig:transpose-analysis}）。在工作量方面，所有 $n - 1$ 个叶节点内层循环的总迭代次数构成等差数列 $\sum_{i=1}^{n-1} i = n(n-1)/2 = \Theta(n^2)$。那么上方用于循环控制的分治二叉树会引入多少额外工作量呢？根据《算法导论》（CLRS）附录第 1180 页给出的基础定理：\textbf{任何一棵拥有 $L$ 个叶节点的满二叉树，其内部节点数恰好等于 $L - 1$}（每两个子树合并成一棵，共需合并 $L - 1$ 次）。此处叶节点数 $L = n - 1$，因此内部控制节点总数为 $n - 2$，加上底部对称的同步开销，全部循环控制工作量仅为 $\Theta(n)$。当它与叶层工作量 $\Theta(n^2)$ 相加时，低阶项被高阶项完全吸收，总工作量仍精确保持在 $\Theta(n^2)$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_transpose_analysis.jpg}
+\caption{单层外并行转置的复杂度分析：控制树开销被叶层吸收而跨度受制于最长内层循环\vtag}
+\label{fig:transpose-analysis}
+\end{figure}
+\srcnote{00:14:05--00:22:10}
+
+在跨度方面，追踪 DAG 中最长的一条有向路径必然沿着最深的分治控制分支向下走到最右侧的叶节点（即 $i = n - 1$ 对应的内层循环），再经由汇合树返回根节点。分治满二叉树的高度为 $\Theta(\lg n)$，最右侧叶节点内部的串行循环执行 $n - 1 = \Theta(n)$ 步，两者叠加后低阶的对数项再次被线性项主导。综合工作量与跨度，单层外并行转置的渐近性能满足方程~\eqref{eq:transpose-work-span}：
+
+\begin{equation}
+\label{eq:transpose-work-span}
+T_1(n) = \Theta(n^2) + \Theta(n) = \Theta(n^2), \qquad
+T_\infty(n) = \Theta(\lg n) + \Theta(n) = \Theta(n), \qquad
+\frac{T_1(n)}{T_\infty(n)} = \Theta(n).
+\end{equation}
+\begin{itemize}
+  \item 其中 $n$ 表示待转置方阵的维度（行数与列数），外层共执行 $n - 1$ 次并行迭代；
+  \item $T_1(n)$ 表示串行总工作量，由叶层 $\Theta(n^2)$ 次元素交换与满二叉树控流 $\Theta(n)$ 开销共同构成；
+  \item $T_\infty(n)$ 表示关键路径跨度，由分治递归树深度 $\Theta(\lg n)$ 与最长单行内层循环 $\Theta(n)$ 叠加而成；
+  \item 比值 $T_1(n) / T_\infty(n) = \Theta(n)$ 表示该并行实现的理论最大并行度。
+\end{itemize}
+
+\begin{knowledgebox}{满二叉树计数定理与分治控流的工程启示}
+任何含 $L$ 个叶节点的满二叉树都恰有 $L - 1$ 个内部节点（CLRS 附录第 1180 页）。这意味着：只要循环体单次迭代的工作量是 $\Omega(1)$，\texttt{cilk\_for} 分治展开所产生的控制节点总数至多与迭代次数同阶，绝不会在渐近意义上恶化算法的工作量复杂度；同时，树高被对数级 $\Theta(\lg L)$ 牢牢压住，这正是分治展开远胜于逐一派生的根本数学原因。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章以方阵原地转置为切入点，剖析了 OpenCilk 编译器在底层将 \texttt{cilk\_for} 展开为折半二分治递归函数 \texttt{ploop} 的核心机制。借助满二叉树内部节点数为 $L - 1$ 的性质，我们证明了单层外并行转置的循环控制开销仅为 $\Theta(n)$，不会改变 $\Theta(n^2)$ 的总工作量；但其关键路径跨度受限于最长的内层串行循环 $i = n - 1$，停留在 $\Theta(n)$，从而使理论并行度被锁定在 $\Theta(n)$。
+
+% ============================================================================
+\section{双层嵌套并行循环与跨度相加律}
+\label{sec:nested-loops}
+% ============================================================================
+
+如果 $n$ 并不是很大，或者目标机器拥有成百上千个处理器核心，单层外并行转置仅 $\Theta(n)$ 的并行度可能尚不足以填满全部算力。一个自然而然的追问是：既然内层 \texttt{for (int j = 0; j < i; ++j)} 的每一次交换彼此也完全独立，我们能否直接把内层循环同样改写为 \texttt{cilk\_for}，构成\textbf{双层嵌套并行循环}？本章将通过严格推导揭示嵌套并行循环的\textbf{跨度相加律}，同时借助一个反直觉的向量加法实例，曝光渐近符号 $\Theta$ 背后容易被忽视的致命常数开销。
+
+\subsection{双层并行转置与嵌套循环的跨度相加律}
+
+将图~\ref{fig:transpose-loop} 的内层循环也替换为 \texttt{cilk\_for} 后，便得到图~\ref{fig:nested-loops} 展示的双层并行原地转置代码。从执行追踪 DAG 的视角看，原先处于最底层的每一条长度为 $i$ 的串行链，现在都被替换成了一棵拥有 $i$ 个单步叶节点的微型分治满二叉树。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_nested_loops.jpg}
+\caption{双层嵌套并行转置的复杂度分析：内外层循环控制跨度直接相加并释放高阶并行度\vtag}
+\label{fig:nested-loops}
+\end{figure}
+\srcnote{00:22:15--00:28:35}
+
+在计算总工作量时，每一棵内层分治二叉树拥有 $i$ 个叶节点与 $i - 1$ 个内部节点，总节点数为 $2i - 1 = \Theta(i)$；将全部 $n - 1$ 棵内层树的节点数累加，再计入外层分治树的 $\Theta(n)$ 控流开销，总工作量依旧保持为 $\Theta(n^2)$。而在计算跨度时，我们需要追踪从外层根节点出发、直达某棵最深内层树叶节点、再逐级同步返回外层根节点的完整最长路径：
+\begin{itemize}
+  \item 外层 \texttt{cilk\_for} 拥有 $n - 1$ 次迭代，其分治展开树高贡献 $\Theta(\lg n)$ 跨度；
+  \item 位于外层叶节点处启动的最深内层 \texttt{cilk\_for}（对应 $i = n - 1$）同样拥有 $n - 1$ 次迭代，其分治展开树高再贡献 $\Theta(\lg n)$ 跨度；
+  \item 最底层的单次元素交换仅需 $\Theta(1)$ 常数时间。
+\end{itemize}
+因此，嵌套并行循环遵循一条极为简洁的\textbf{跨度相加律（Spans of Nested Loops Add）}，如方程~\eqref{eq:nested-loop-span} 所示：
+
+\begin{equation}
+\label{eq:nested-loop-span}
+T_1(n) = \Theta(n^2), \qquad
+T_\infty(n) = \Theta(\lg n) + \Theta(\lg n) + \Theta(1) = \Theta(\lg n), \qquad
+\frac{T_1(n)}{T_\infty(n)} = \Theta\!\left(\frac{n^2}{\lg n}\right).
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_1(n)$ 表示双层嵌套并行转置的总工作量，内外两层分治树控制开销在渐近意义下仍为 $\Theta(n^2)$；
+  \item $T_\infty(n)$ 表示嵌套后的总跨度，等于外层循环跨度 $\Theta(\lg n)$、内层循环跨度 $\Theta(\lg n)$ 与单步交换 $\Theta(1)$ 之和；
+  \item $\Theta(n^2 / \lg n)$ 表示双层并行后的理论最大并行度，较单层并行的 $\Theta(n)$ 实现了数量级跃升。
+\end{itemize}
+
+\begin{importantbox}{理论并行度暴涨背后的工程警报：$\Theta(n^2)$ 次派生开销}
+虽然方程~\eqref{eq:nested-loop-span} 在纸面上呈现出令人振奋的 $\Theta(n^2 / \lg n)$ 超高并行度，但 Leiserson 教授当场泼了一盆清醒的冷水：为了给单次仅执行 3 条赋值语句的 \texttt{swap} 铺设内层分治树，双层 \texttt{cilk\_for} 在运行时凭空制造了接近 $n^2 / 2$ 个 \texttt{cilk\_spawn} 派生操作！在课堂使用的 OpenCilk Beta 版本中，一次 \texttt{cilk\_spawn} 的运行时开销大约相当于普通函数调用的 10 倍。将极轻量级的标量交换与沉重的任务派生按 1:1 绑在一起，在渐近符号 $\Theta(n^2)$ 里看似“只是常数因子”，在真实硬件上却会让程序慢上数倍甚至一个数量级。
+\end{importantbox}
+
+\clearpage
+\subsection{向量加法反例：当派生开销吞噬渐近收益}
+
+为了把“隐藏在 $\Theta$ 符号中的派生常数开销”剥离到极致，课程引入了一个结构更简单的一维向量加法示例（见图~\ref{fig:vadd-overhead}）：通过单层 \texttt{cilk\_for (int i = 0; i < n; ++i)} 执行 \texttt{A[i] += B[i]}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_vadd_overhead.jpg}
+\caption{向量加法并行循环剖析：单次加法极轻导致逐迭代派生引入极其显著的工作量开销\vtag}
+\label{fig:vadd-overhead}
+\end{figure}
+\srcnote{00:28:40--00:30:55}
+
+从纯渐近分析看，这段向量加法似乎无可挑剔：总工作量 $T_1(n) = \Theta(n)$，跨度 $T_\infty(n) = \Theta(\lg n)$，并行度高达 $\Theta(n / \lg n)$。然而，幻灯片特意在 $T_1(n) = \Theta(n)$ 旁标注了一句醒目的红色警示——\textbf{“包含极其显著的开销（Includes substantial overhead!）”}。原因显而易见：单次 \texttt{A[i] += B[i]} 在现代 CPU 上甚至不到 1 个时钟周期（配合 SIMD 向量化时一次指令还能处理 4 到 8 个双精度元素），但如果分治树一直递归拆分到单元素叶节点，就会产生 $n - 1$ 次递归分叉与同步，并且彻底破坏了编译器对连续循环展开和自动向量化的机会。更糟的是，每一次细粒度派生还要经历函数调用帧切换与任务队列维护，单次迭代原本极高的缓存预取效率与指令级并行度也随之支离破碎。这种“为了榨干最后一点微不足道的跨度，却让总工作量膨胀数倍”的做法，恰恰违背了性能工程最核心的权衡原则。
+
+\subsection{本章小结}
+
+本章证明了双层嵌套 \texttt{cilk\_for} 满足\textbf{跨度相加律}，能将原地转置的跨度从 $\Theta(n)$ 骤降至 $\Theta(\lg n)$、并行度拉升至 $\Theta(n^2 / \lg n)$。然而，透过内层细粒度派生与一维向量加法反例，我们也看清了渐近记号 $\Theta$ 的盲区：当单次迭代本身的开销极小，而每次 \texttt{cilk\_spawn} 又附带约 10 倍普通函数调用的运行时成本时，无节制地递归至单元素叶节点会招致灾难性的常数因子膨胀。如何精确拿捏递归终止的“粒度”尺度，正是下一章要彻底解决的核心问题。
+
+% ============================================================================
+\section{循环粒度权衡：粗化递归、扁平派生与性能准则}
+\label{sec:grainsize}
+% ============================================================================
+
+既然把分治树拆到单元素叶节点会带来沉重的派生开销，解决思路便呼之欲出：\textbf{在叶节点处适可而止地停止递归，改用紧凑的串行循环一次处理 $G$ 次连续迭代}。这种技术称为\textbf{叶节点粗化（Coarsening the Leaves）}，而常数 $G$ 则被称为\textbf{循环粒度（Grainsize）}。本章将完整推导粒度 $G$ 对工作量与跨度的定量影响，剖析为什么绝对不能用扁平循环逐一派生来替代分治树，并系统提炼 Leiserson 教授总结的 6 条并行算法性能工程黄金法则。
+
+\subsection{\texorpdfstring{\texttt{\#pragma cilk grainsize}}{pragma cilk grainsize} 与自动粒度启发式}
+
+在 OpenCilk 中，程序员可以通过在 \texttt{cilk\_for} 之前插入编译指导指令 \texttt{\#pragma cilk grainsize G} 来显式指定粗化粒度（见图~\ref{fig:coarsening-pragma}）。此时，编译器生成的分治控流函数 \texttt{ploop} 会将递归终止条件从 \texttt{hi > lo + 1} 放宽为 \texttt{hi > lo + G}；一旦区间长度缩减至不超过 $G$，便直接落入底部的串行 \texttt{for (int i = lo; i < hi; ++i)} 循环一口气执行完毕，从而让编译器得以对这连续的 $G$ 次迭代尽情施展指令流水、循环展开与 SIMD 向量化优化。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_coarsening_pragma.jpg}
+\caption{并行循环叶节点粗化机制：使用 pragma cilk grainsize G 在叶层回归高效串行循环\vtag}
+\label{fig:coarsening-pragma}
+\end{figure}
+\srcnote{00:31:00--00:32:50}
+
+在绝大多数日常开发场景下，程序员其实并不需要手动猜测并写死 \texttt{G}。Leiserson 教授指出，当未提供 \texttt{grainsize} 指令时，OpenCilk 运行时会启用一套极其聪明的\textbf{自动粒度启发式规则}：它在循环入口读取当前系统的工作线程（核）数量 $P$，自动将整个迭代空间切分为大约 $8 P$ 个任务块（即默认粒度 $G \approx \min(2048, \lceil n / (8P) \rceil)$ 的思想原型），既为负载均衡保留了 8 倍核数级别的充足并行松弛度，又将派生开销压低到微乎其微的水平。只有当循环体迭代工作量严重不均（如不规则三角形或稀疏图）或需要极致调优时，才需要人工介入设定粒度。
+
+\subsection{循环粒度 \texorpdfstring{$G$}{G} 的精确工作量与跨度权衡模型}
+
+为了在理论上彻底看清最优粒度 $G$ 应当如何选择，让我们把渐近记号暂时搁置一旁，引入两个精确的工程常数参数（见图~\ref{fig:grainsize-tradeoff}）：
+\begin{itemize}
+  \item 设 $I$ 为执行\textbf{单次串行循环迭代}的时间成本，于是每个包含 $G$ 次迭代的粗化叶节点耗时为 $G \cdot I$；
+  \item 设 $S$ 为分治树中\textbf{每个内部节点执行一次分叉派生与同步}的时间开销，并假定全部 $n$ 次迭代被均匀划分为 $n / G$ 个粗化叶节点。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_grainsize_tradeoff.jpg}
+\caption{循环粒度 G 的精确权衡分析：增大 G 摊薄派生工作量但线性抬高叶层跨度\vtag}
+\label{fig:grainsize-tradeoff}
+\end{figure}
+\srcnote{00:32:55--00:40:45}
+
+再次应用满二叉树节点计数定理：$n / G$ 个粗化叶节点恰好对应 $(n / G) - 1$ 个内部派生节点，而整棵满二叉树的高度恰好为 $\lg(n / G)$。由此立刻写出含精确常数因子的工作量与跨度解析式，如方程~\eqref{eq:grainsize-tradeoff} 所示：
+
+\begin{equation}
+\label{eq:grainsize-tradeoff}
+T_1(n) = n \cdot I + \left(\frac{n}{G} - 1\right) S, \qquad
+T_\infty(n) = G \cdot I + \lg\!\left(\frac{n}{G}\right) S.
+\end{equation}
+\begin{itemize}
+  \item 其中 $n$ 表示总迭代次数，$G$ 表示每个叶节点打包串行执行的粒度大小；
+  \item $I$ 表示单次迭代的纯计算时间，$S$ 表示分治树单个内部节点的派生与控制开销；
+  \item $T_1(n)$ 表明总工作量由固有计算 $n \cdot I$ 与控制开销 $(n / G - 1) S$ 构成，工作量开销占比约为 $(S / I) / G$；
+  \item $T_\infty(n)$ 表明关键路径跨度由单个粗化叶节点的串行时间 $G \cdot I$ 与树高控制时间 $\lg(n / G) S$ 共同决定。
+\end{itemize}
+
+方程~\eqref{eq:grainsize-tradeoff} 清晰地揭示了一对根本矛盾：
+\begin{enumerate}
+  \item \textbf{为了压低工作量开销}，我们需要让控制开销远小于有效计算，即要求 $G \gg S / I$。例如，在工程上如果希望将派生带来的额外工作量开销控制在 10\% 以内，只需令 $G \approx 10 \cdot (S / I)$ 即可。
+  \item \textbf{为了维持高并行度（低跨度）}，我们又希望 $G$ 尽可能小，否则单个叶节点的串行耗时 $G \cdot I$ 将主导跨度 $T_\infty(n)$。
+\end{enumerate}
+两者折中之后，当取 $G = \Theta(S / I)$ 时，总工作量接近最优的 $n \cdot I$，而跨度为 $T_\infty(n) = \Theta(S \cdot (1 + \lg(n/G)))$。此时系统的有效并行度相比理想无开销模型被“折减（Derated）”了一个比例因子 $S / I$：
+\[
+\frac{T_1(n)}{T_\infty(n)} \approx \frac{n \cdot I}{S \cdot \lg(n/G)} = \Theta\!\left(\frac{n}{\lg n}\right) \Big/ \left(\frac{S}{I}\right).
+\]
+\begin{itemize}
+  \item 其中 $T_1(n) / T_\infty(n)$ 表示计入派生开销后的折减并行度，$n$ 表示循环总迭代次数；
+  \item $I$ 表示单次迭代的纯计算开销，$S$ 表示单次分治派生的运行时控制开销，$G$ 表示叶节点粗化粒度；
+  \item 因子 $S / I$ 表示单次派生与单次迭代的开销比值，决定理想并行度 $\Theta(n / \lg n)$ 被折减的幅度。
+\end{itemize}
+这一结论赋予了性能工程师极强的直觉：当单次迭代成本 $I$ 远小于派生开销 $S$ 时（例如向量加法），我们必须把 $G$ 放大到 $S / I$ 的数倍乃至 10 倍，主动放弃一部分用不上的过剩并行度，换取接近零开销的串行执行效率；只要剩余并行度仍远大于处理器的物理核数（如达到 10 倍核数），多核线性加速比就丝毫不受损失。
+
+\subsection{反面教材：为何扁平循环逐一派生注定失败}
+
+初学者在手写并行循环时，极易写出一种看似更简洁的替代方案——\textbf{扁平循环派生（Flat Loop Spawning）}：不用递归分治树，而是写一个普通的串行 \texttt{for} 循环，每跨过步长 $G$ 就直接 \texttt{cilk\_spawn} 出一个子任务块（见图~\ref{fig:flat-spawn-puny}）。这种写法究竟错在哪里？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_flat_spawn_puny.jpg}
+\caption{扁平循环逐一派生在 G=1 时的退化：串行派生链导致跨度为线性而并行度仅常数级\vtag}
+\label{fig:flat-spawn-puny}
+\end{figure}
+\srcnote{00:40:55--00:43:40}
+
+不妨先观察最极端的 $G = 1$ 情形：父线程必须按顺序逐个循环 $n$ 次，才能把所有 $n$ 个子任务全部派生出去。在追踪 DAG 中，这形成了一条长达 $n$ 步的串行派生链，每一个分支任务都像鱼骨一样挂在这条主干上。结果工作量 $T_1(n) = \Theta(n)$，而跨度 $T_\infty(n)$ 竟然也高达 $\Theta(n)$，最终并行度 $T_1(n)/T_\infty(n) = \Theta(1)$——幻灯片毫不留情地用硕大的红字将其评判为\textbf{“微弱不堪（PUNY!）”}。
+
+那么，如果像前面那样调大粗化粒度 $G$，能否拯救扁平派生呢？如图~\ref{fig:flat-spawn-sqrt} 所示，当按步长 $G$ 切分时，串行派生主干的长度缩短为 $n / G$，而最后一个被派生的叶任务块需要执行 $G$ 步串行计算。两者相加得到方程~\eqref{eq:flat-spawn}：
+
+\begin{equation}
+\label{eq:flat-spawn}
+T_1(n) = \Theta(n), \qquad
+T_\infty(n) = \Theta\!\left(\frac{n}{G} + G\right) \ge \Theta\!\left(\sqrt{n}\right) \quad \text{（当 } G = \sqrt{n} \text{ 时取等）}.
+\end{equation}
+\begin{itemize}
+  \item 其中 $n / G$ 表示外层串行循环逐一派发任务块所形成的线性控制链长度；
+  \item $G$ 表示单个粗化叶任务块内部连续执行迭代的串行跨度；
+  \item 由均值不等式可知，当且仅当两项平衡即 $G = \sqrt{n}$ 时跨度取得最小值 $\Theta(\sqrt{n})$，相应并行度上限仅为 $\Theta(\sqrt{n})$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_flat_spawn_sqrt.jpg}
+\caption{扁平循环派生的最优粒度分析：即使精心选取 G=sqrt(n) 也仅能获得 sqrt(n) 并行度\vtag}
+\label{fig:flat-spawn-sqrt}
+\end{figure}
+\srcnote{00:43:40--00:45:45}
+
+即使拼尽全力把粒度调优到数学极值 $G = \sqrt{n}$，扁平派生所换来的 $\Theta(\sqrt{n})$ 并行度相比分治树的 $\Theta(n / \lg n)$ 依然相去甚远——更重要的是，你不仅需要人工推导与输入规模 $n$ 强耦合的 $\sqrt{n}$ 粒度，还白白丧失了分治树对数级跨度的天然优势。因此，性能工程的第一铁律便是：\textbf{永远用分治递归或 \texttt{cilk\_for} 派生并行循环，绝不要写扁平循环 \texttt{cilk\_spawn}}。
+
+\subsection{并行算法性能工程的 6 条实战准则}
+
+在结束并行循环专题之际，Leiserson 教授将前面所有的数学洞察凝练为 6 条极具可操作性的工程准则（分别对应图~\ref{fig:perf-tips-1} 与图~\ref{fig:perf-tips-2}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_perf_tips_1.jpg}
+\caption{并行算法性能工程前三项准则：压低跨度达 10 倍核数、舍过剩并行换低开销、优先分治\vtag}
+\label{fig:perf-tips-1}
+\end{figure}
+\srcnote{00:46:20--00:47:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_perf_tips_2.jpg}
+\caption{并行算法性能工程后三项准则：粗化叶节点、优先并行外层循环并警惕调度负担开销\vtag}
+\label{fig:perf-tips-2}
+\end{figure}
+\srcnote{00:47:15--00:48:25}
+
+\begin{practicebox}{Leiserson 并行算法性能工程 6 条实战准则}
+\begin{enumerate}
+  \item \textbf{优先压低跨度以最大化并行度}：在目标机器上，力争让算法的理论并行度至少达到处理器物理核数的 10 倍（提供充足的并行松弛度）。
+  \item \textbf{果断牺牲过剩并行度来削减工作量开销}：只要并行度远超硬件核数，就应通过粗化等手段将多余并行度转化为更低的常数因子，切忌为了纸面上的极限跨度把总工作量拖垮。
+  \item \textbf{优先使用分治递归与 \texttt{cilk\_for}，杜绝扁平派生}：用对数级树高替代线性派生链。
+  \item \textbf{在分治算法的叶节点调用串行基例或内联粗化}：当递归子问题规模缩小至阈值以下时，直接切换为高度优化的串行循环（允许编译器内联与向量化），避免为微小任务支付函数调用与派生开销。
+  \item \textbf{嵌套循环优先并行外层而非内层}：若外层循环已能提供足够的并行度，切勿盲目把内层循环也改成 \texttt{cilk\_for}，因为每并行化一次内层循环，总派生次数都会成倍暴增。
+  \item \textbf{时刻监控调度与运行时开销}：借助第 8 讲介绍的 Cilkscale 负担跨度（Burdened Span）等工具进行实测验证，切勿仅凭纸面渐近式下结论。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章通过 \texttt{\#pragma cilk grainsize G} 与精确常数模型 $T_1(n) = nI + (n/G - 1)S$、$T_\infty(n) = GI + \lg(n/G)S$，定量揭示了叶节点粗化在摊薄派生开销与维持高并行度之间的黄金平衡（$G \approx 10 \cdot S / I$），并解释了 OpenCilk 运行时自动切分为约 8 倍核数任务块的启发式原理。随后，我们从数学上宣判了扁平循环逐一派生的死刑（最优仅达 $\Theta(\sqrt{n})$ 并行度），并以 6 条实战准则收束并行循环专题。接下来的篇章将把这套分析武器投向性能工程的“试金石”——并行矩阵乘法。
+
+% ============================================================================
+\section{并行矩阵乘法入门：双层循环与强弱扩展}
+\label{sec:matmul-loops}
+% ============================================================================
+
+方阵乘法贯穿了整门 MIT 6.172 课程：第 1 讲借它展示了语言运行时与缓存分块的巨大威力，本讲则以它为舞台，展开并行循环、分治递归、主方法分析以及“用过剩并行度换取访存效率”这一核心工程哲学的巅峰对决。本章首先界定问题定义，给出最直观的双层并行循环矩阵乘法及其复杂度分析，并借此厘清并行计算领域两个高频却常被混淆的概念——\textbf{强扩展（Strong Scaling）}与\textbf{弱扩展（Weak Scaling）}。
+
+\subsection{方阵乘法定义与 \texorpdfstring{$n = 2^k$}{n = 2k} 尺寸假设}
+
+给定两个 $n \times n$ 实方阵 $A = (a_{ij})$ 与 $B = (b_{ij})$，求乘积矩阵 $C = A \cdot B = (c_{ij})$，其标准定义如图~\ref{fig:matmul-def} 所示：输出矩阵中的每一个元素 $c_{ij}$ 都等于 $A$ 的第 $i$ 行与 $B$ 的第 $j$ 列的内积。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_matmul_def.jpg}
+\caption{方阵乘法数学定义与尺寸简化假设：假定阶数 n 为 2 的整数次幂以便分治剖析\vtag}
+\label{fig:matmul-def}
+\end{figure}
+\srcnote{00:48:28--00:48:48}
+
+为了在算法推导中聚焦核心思想而不被奇偶边界处理分散注意力，课堂首先假定 $n = 2^k$（即矩阵阶数为 2 的整数次幂）。Leiserson 教授同时强调，这绝不意味着分治算法在工程上只能处理 2 的幂次尺寸——在真实库实现中，只需在递归切分时用 $\lfloor n/2 \rfloor$ 与 $\lceil n/2 \rceil$ 进行近等分矩形划分，或在外部按块补零（Padding），便可无缝推广至任意长宽的矩形矩阵。
+
+\subsection{双层 \texorpdfstring{\texttt{cilk\_for}}{cilk\_for} 实现与 \texorpdfstring{$k$}{k} 轴防竞态原则}
+
+最直接的并行化方式，是将经典三重嵌套循环中的外两层（行索引 \texttt{i} 与列索引 \texttt{j}）改写为 \texttt{cilk\_for}，而刻意保留最内层的累加维度 \texttt{for (int k = 0; k < n; ++k)} 为串行循环（见图~\ref{fig:matmul-loops}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_matmul_loops.jpg}
+\caption{双层 cilk\_for 并行矩阵乘法：外两层并行而内层累加轴串行以避免写入确定性竞争\vtag}
+\label{fig:matmul-loops}
+\end{figure}
+\srcnote{00:48:48--00:51:50}
+
+为什么不能把最内层的 \texttt{k} 循环也顺手改成 \texttt{cilk\_for}？根据第 8 讲的确定性竞争理论，内层循环体执行的是 \texttt{C[i][j] += A[i][k] * B[k][j]}，所有不同的 \texttt{k} 迭代都会同时对同一个内存地址 \texttt{C[i][j]} 执行读—改—写操作。倘若将 \texttt{k} 并行化，就会立刻爆发严重的\textbf{写—写确定性竞争}（除非引入归约器 Reducer 或显式树形归约）。保持 \texttt{i}、\texttt{j} 并行而 \texttt{k} 串行，则不同 \texttt{(i, j)} 迭代分别写入互不重叠的 \texttt{C[i][j]} 单元，对 \texttt{A} 和 \texttt{B} 仅做只读访问，从而天生无竞争。
+
+运用前两章建立的嵌套循环跨度相加律，双层并行循环矩阵乘法的复杂度可以瞬间得出，如方程~\eqref{eq:matmul-def} 所示：
+
+\begin{equation}
+\label{eq:matmul-def}
+\begin{aligned}
+c_{ij} &= \sum_{k=1}^{n} a_{ik} b_{kj}, & T_1(n) &= \Theta(n^3), \\
+T_\infty(n) &= \Theta(\lg n) + \Theta(\lg n) + \Theta(n) = \Theta(n), & \frac{T_1(n)}{T_\infty(n)} &= \Theta(n^2).
+\end{aligned}
+\end{equation}
+\begin{itemize}
+  \item 其中 $c_{ij}$ 表示乘积矩阵 $C$ 第 $i$ 行第 $j$ 列的元素，由长度为 $n$ 的内积求和得到；
+  \item $T_1(n) = \Theta(n^3)$ 表示总乘加工作量，与经典串行三重循环同阶；
+  \item $T_\infty(n)$ 表示总跨度，等于外层 \texttt{i} 树高 $\Theta(\lg n)$、次外层 \texttt{j} 树高 $\Theta(\lg n)$ 与最内层串行 \texttt{k} 循环 $\Theta(n)$ 之和，由 $\Theta(n)$ 主导；
+  \item 比值 $T_1(n) / T_\infty(n) = \Theta(n^2)$ 表示该算法的理论并行度。
+\end{itemize}
+
+代入具体工程规模来感受这一数字：对于 $1000 \times 1000$ 阶的方阵乘法，双层并行循环的理论并行度高达 $n^2 = 10^6$（即 1000000，百万级）！哪怕放在现代顶尖的百核服务器甚至数千核集群上，百万级并行度也已远远超出硬件核心数多个数量级。
+
+\subsection{强扩展（Strong Scaling）与弱扩展（Weak Scaling）辨析}
+
+在课堂提问互动环节，有学生敏锐地提出疑问：如果单次 $n$ 阶乘法的工作量增长极快、并行度随问题规模 $n$ 增大而水涨船高，我们在评测多核程序扩展性时究竟该固定问题规模，还是让问题规模随核数同步增大？Leiserson 教授借此清晰区分了并行计算领域的两个核心评测范式：
+
+\begin{knowledgebox}{强扩展（Strong Scaling）与弱扩展（Weak Scaling）的本质区别}
+\begin{itemize}
+  \item \textbf{强扩展（Strong Scaling）}：保持\textbf{总问题规模 $n$ 固定不变}，不断增加处理器核心数 $P$，考察运行时间 $T_P$ 能否按 $1/P$ 比例线性缩短。这直接对应贪心调度定理中的线性加速条件 $P \ll T_1(n)/T_\infty(n)$，难度更高，也最能暴露算法自身的跨度瓶颈与同步开销。
+  \item \textbf{弱扩展（Weak Scaling）}：在增加核心数 $P$ 的同时，按比例\textbf{放大问题规模}使得每个核心分摊的工作量 $T_1(n)/P$ 保持恒定，考察运行时间 $T_P$ 能否维持为常数而不恶化。现实中许多算法虽然在固定小规模下强扩展表现平平，但一旦进入大规模弱扩展区间（如本例并行度随 $n^2$ 剧增），便能轻松获得漂亮的扩展曲线。
+\end{itemize}
+\end{knowledgebox}
+
+尽管双层并行循环在 $1000 \times 1000$ 矩阵上已经拥有高达 $10^6$ 的惊人并行度，它却继承了朴素三重循环最致命的硬伤——\textbf{糟糕的缓存空间与时间局部性}（回顾第 1 讲：按列步进访问矩阵 $B$ 会导致大规模缓存行失效，即使交换循环次序为 \texttt{i-k-j} 也仍需依赖显式缓存分块）。有没有一种既能天生契合多级缓存层级（缓存无关，Cache-Oblivious），又能同时释放超高并行度的算法架构？答案正是下一章要精细打磨的\textbf{分治递归矩阵乘法}。
+
+\subsection{本章小结}
+
+本章以 $n = 2^k$ 方阵乘法为模型，展示了双层 \texttt{cilk\_for} 并行实现为何必须保持最内层 \texttt{k} 轴串行以杜绝写—写确定性竞争，并利用跨度相加律得出其工作量 $\Theta(n^3)$、跨度 $\Theta(n)$ 与高达 $\Theta(n^2)$（在 $1000 \times 1000$ 规模下约 $10^6$）的并行度。同时，本章厘清了强扩展与弱扩展的核心差异，并指出双层循环虽不缺并行度却受困于缓存局部性，从而顺理成章地引出分治矩阵乘法。
+
+% ============================================================================
+\section{分治矩阵乘法实现：零拷贝子矩阵索引与宏技巧}
+\label{sec:matmul-dac-impl}
+% ============================================================================
+
+为了同时兼顾优异的多级缓存局部性与充沛的并行度，课程从第 1 讲的缓存分块思想更进一步，转向\textbf{分治递归矩阵乘法（Divide-and-Conquer Matrix Multiplication）}。然而，要把黑板上简洁的四分块矩阵代数公式，落地成零多余内存拷贝、高度紧凑、可供编译器放心优化的 C/OpenCilk 代码，绝非易事。本章将跟随 Leiserson 教授逐行剖析分治矩阵乘法的工程实现细节：从 $2 \times 2$ 递归块分解、行主序非连续子矩阵的零拷贝步长索引，到 C99 \texttt{restrict} 指针修饰、2 的幂位运算断言边界提醒，以及巧用预处理器记号粘贴运算符 \texttt{\#\#} 与并行归并子例程 \texttt{m\_add}。
+
+\subsection{\texorpdfstring{$2 \times 2$}{2x2} 分治块分解与 8 次半规模子乘法}
+
+将 $n \times n$ 阶输入矩阵 $A$、$B$ 与输出矩阵 $C$ 各自沿行列中线均分为 4 个 $(n/2) \times (n/2)$ 阶象限子矩阵（见图~\ref{fig:matmul-recursive}），则矩阵乘积 $C = A \cdot B$ 可以等价改写为如下分块恒等式：
+\[
+\begin{pmatrix} C_{00} & C_{01} \\ C_{10} & C_{11} \end{pmatrix}
+=
+\begin{pmatrix} A_{00} & A_{01} \\ A_{10} & A_{11} \end{pmatrix}
+\begin{pmatrix} B_{00} & B_{01} \\ B_{10} & B_{11} \end{pmatrix}
+=
+\begin{pmatrix} A_{00} B_{00} & A_{00} B_{01} \\ A_{10} B_{00} & A_{10} B_{01} \end{pmatrix}
++
+\begin{pmatrix} A_{01} B_{10} & A_{01} B_{11} \\ A_{11} B_{10} & A_{11} B_{11} \end{pmatrix}.
+\]
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_matmul_recursive.jpg}
+\caption{分治递归矩阵乘法分解：将 n 阶方阵乘法拆解为 8 次半规模子乘法与 1 次矩阵加法\vtag}
+\label{fig:matmul-recursive}
+\end{figure}
+\srcnote{00:51:55--00:53:20}
+
+仔细观察等式右端：整次计算被精准拆分为\textbf{8 次规模为 $(n/2) \times (n/2)$ 的独立子矩阵乘法}，外加\textbf{1 次规模为 $n \times n$ 的矩阵加法}。其中前 4 次子乘法可以直接累加到目标矩阵 $C$ 的四个象限中；为了避免后 4 次子乘法与前 4 次子乘法同时写入 $C$ 而引发确定性竞争，我们首先采用最自然的空间换并发思路——动态分配一块同尺寸的临时矩阵 $D$，令后 4 次子乘法写入 $D$，从而让全部 8 个子问题得以完全并行地递归展开！待全部 8 个子乘法通过 \texttt{cilk\_sync} 完成后，再调用并行矩阵加法将 $D$ 逐元素累加回 $C$ 并释放 $D$。
+
+\subsection{行主序非连续子矩阵的零拷贝步长索引}
+
+在将上述分块公式写入 C 语言时，迎面而来的第一道工程难题是：\textbf{如何表示并传递子矩阵 $A_{rc}$？}如果天真地为每一个子矩阵重新 \texttt{malloc} 内存并把元素逐个拷贝出来，再在计算完毕后拷回，那么递归树每一层都会耗费巨大的 $\Theta(n^2)$ 内存拷贝与带宽开销，不仅严重拖慢性能，还会让代码变得冗长丑陋。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_submatrix_layout.jpg}
+\caption{行主序大矩阵中非连续子矩阵内存布局：仅依赖底层主矩阵行步长即可实现零拷贝寻址\vtag}
+\label{fig:submatrix-layout}
+\end{figure}
+\srcnote{00:53:20--00:55:02}
+
+真正的高性能做法是\textbf{零拷贝原位视图（Zero-Copy Submatrix Indexing）}。如图~\ref{fig:submatrix-layout} 所示，假定一个子矩阵 $A$ 嵌套在底层行主序（Row-Major）存储的原始大矩阵 $M$ 中，大矩阵每行包含 $n_M$ 个元素。虽然子矩阵 $A$ 自身的宽度仅为 $n$（$n \le n_M$），导致子矩阵的相邻两行在物理内存中并不连续，但它们之间的地址间距（行步长，Leading Dimension / Stride）却永远严格等于大矩阵的原始行宽 $n_M$！因此，只需知道子矩阵左上角首元素指针 \texttt{A} 以及底层大矩阵的行步长 $n_M$，子矩阵内任意第 $i$ 行第 $j$ 列的元素便可通过 \texttt{A[n\_M * i + j]} 直接寻址——令人惊叹的是，这个索引公式里甚至完全不需要出现子矩阵自身的边长 $n$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_quadrant_ptrs.jpg}
+\caption{四象限子矩阵首地址通项推导：仅由象限坐标、底层行步长与当前半边长唯一确定\vtag}
+\label{fig:quadrant-ptr}
+\end{figure}
+\srcnote{00:55:02--00:58:00}
+
+基于同一原理，将当前规模为 $n \times n$ 的子矩阵 $A$ 进一步四等分时（见图~\ref{fig:quadrant-ptr}），四个象限子矩阵 $A_{rc}$（$r, c \in \{0, 1\}$ 分别表示上下行与左右列象限编号）的首地址指针可以直接由方程~\eqref{eq:quadrant-ptr} 统一表达：
+
+\begin{equation}
+\label{eq:quadrant-ptr}
+A(i, j) \equiv A[n_M \cdot i + j], \qquad
+A_{rc} = A + (r \cdot n_M + c) \cdot \left(\frac{n}{2}\right), \quad r, c \in \{0, 1\}.
+\end{equation}
+\begin{itemize}
+  \item 其中 $A$ 表示当前 $n \times n$ 子矩阵左上角首元素在底层数组中的内存指针；
+  \item $n_M$ 表示最外层原始大矩阵 $M$ 的完整行宽（行步长），在整棵递归树传递过程中始终保持不变；
+  \item $r \in \{0, 1\}$ 表示上下象限索引（向下偏移半边长 $n/2$ 行，对应内存偏移 $r \cdot n_M \cdot (n/2)$）；
+  \item $c \in \{0, 1\}$ 表示左右象限索引（向右偏移半边长 $n/2$ 列，对应内存偏移 $c \cdot (n/2)$）。
+\end{itemize}
+
+\begin{importantbox}{原位步长索引与 C99 \texttt{restrict} 指针契约}
+利用方程~\eqref{eq:quadrant-ptr}，整棵递归树中的所有输入子矩阵完全共享同一份底层物理数组，零拷贝、零多余内存占用。同时，由于不同矩阵 $A$、$B$、$C$ 的原始行步长（$n_A, n_B, n_C$）可能彼此独立（尤其是临时矩阵 $D$ 的行步长等于当前递归阶数 $n$ 而非最外层的 $n_C$！），函数签名必须为每个矩阵各自传入对应的行步长，并为指针加上 C99 关键字 \texttt{restrict}，向编译器庄严承诺输出矩阵 \texttt{C} 与输入矩阵 \texttt{A}、\texttt{B} 绝不存在内存别名重叠，从而放开手脚执行寄存器缓存与 SIMD 向量化。
+\end{importantbox}
+
+\subsection{\texorpdfstring{\texttt{mm\_dac}}{mm\_dac} 粗化基例、位运算断言陷阱与记号粘贴宏}
+
+按照第 3 章性能准则第 4 条（粗化叶节点），递归函数 \texttt{mm\_dac} 绝不应一直细分到 $n = 1$ 的标量乘法，而是在规模降到某个经验阈值 \texttt{THRESHOLD}（例如使三个子矩阵恰好常驻 L1 缓存的尺寸）以下时，立即转入高度优化的串行基例函数 \texttt{mm\_base}（见图~\ref{fig:mm-dac-base}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_mm_dac_base.jpg}
+\caption{递归分治 mm\_dac 代码骨架：含 2 的幂断言检查与叶节点粗化基例 mm\_base\vtag}
+\label{fig:mm-dac-base}
+\end{figure}
+\srcnote{00:58:00--01:01:28}
+
+在图~\ref{fig:mm-dac-base} 的代码开头，有两处极富 MIT 6.172 特色的 C 语言细节值得放大审视。其一是检验阶数 $n$ 是否为 2 的幂的经典位运算断言：\texttt{assert((n \& (-n)) == n);}（回顾第 3 讲位运算技巧：\texttt{n \& (-n)} 会提取出二进制补码中最低位的 \texttt{1}，若它等于 \texttt{n} 自身，则说明 \texttt{n} 至多只有一个比特为 \texttt{1}）。其二是在计算 \texttt{n/2} 时，部分程序员习惯将其手写为右移 \texttt{n >> 1}，而主讲人专门提醒了 C 标准中的一条暗礁。
+
+\begin{warningbox}{两处隐藏的 C 语言边界陷阱：\texttt{n == 0} 断言盲区与负数右移 UB}
+\begin{enumerate}
+  \item \textbf{位技巧断言的零值漏洞}：表达式 \texttt{(n \& (-n)) == n} 虽然能筛出所有非 2 的幂的正整数，但当 \texttt{n == 0} 时却会意外通过断言（因为 \texttt{0 \& 0 == 0} 为真）！课堂特意点出这一细微缺陷：若需严格限定正整数且为 2 的幂，更严谨的写法应加上 \texttt{n > 0}（或使用 \texttt{n > 0 \&\& (n \& (n - 1)) == 0}）。
+  \item \textbf{有符号负整数右移未定义/实现定义行为}：切忌在有符号整数 \texttt{int} 上盲目用 \texttt{>> 1} 替代 \texttt{/ 2}；现代编译器面对无符号或可证非负的除 2 操作会自动生成高效移位指令，无需人工冒触发平台相关行为或 UB 的风险。
+\end{enumerate}
+\end{warningbox}
+
+解决了索引与基例后，若直接在 8 次递归调用中反复手写 \texttt{C + (r * n\_C + c) * (n / 2)}，代码很快就会淹没在繁杂的算术符号里，既难读又极易抄错下标。为此，Leiserson 教授展示了一个令 C 程序员眼前一亮的预处理器巧技——\textbf{记号粘贴运算符（Token Pasting Operator）\texttt{\#\#}}（见图~\ref{fig:token-pasting}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_token_pasting.jpg}
+\caption{利用 C 预处理器记号粘贴运算符 \#\# 定义宏 X(M,r,c) 以极简形式生成四象限指针\vtag}
+\label{fig:token-pasting}
+\end{figure}
+\srcnote{01:02:28--01:04:22}
+
+通过预先设定 \texttt{\#define n\_D n}（临时矩阵 \texttt{D} 的行步长就是当前边长 \texttt{n}），再定义宏 \texttt{\#define X(M, r, c) (M + (r * (n\_ \#\# M) + c) * (n / 2))}，预处理器会在编译前将 \texttt{X(A, 1, 0)} 自动拼接展开为 \texttt{(A + (1 * (n\_A) + 0) * (n / 2))}，把 \texttt{X(D, 0, 1)} 自动展开为 \texttt{(D + (0 * (n\_D) + 1) * (n / 2))}！整个 8 路并行递归主体瞬间变得如数学教科书般清爽可读（见清单~\ref{lst:mm-dac-temp}），且记得在函数末尾使用 \texttt{\#undef X} 与 \texttt{\#undef n\_D} 及时清理宏作用域，避免污染后续代码。
+
+\begin{lstlisting}[language=C, caption={含临时矩阵 D 的分治矩阵乘法 mm\_dac 核心骨架（配合记号粘贴宏）}, label={lst:mm-dac-temp}]
+double *D = (double *) malloc(n * n * sizeof(double));
+#define n_D n
+#define X(M, r, c) (M + (r * (n_ ## M) + c) * (n / 2))
+
+cilk_spawn mm_dac(X(C,0,0), n_C, X(A,0,0), n_A, X(B,0,0), n_B, n/2);
+cilk_spawn mm_dac(X(C,0,1), n_C, X(A,0,0), n_A, X(B,0,1), n_B, n/2);
+cilk_spawn mm_dac(X(C,1,0), n_C, X(A,1,0), n_A, X(B,0,0), n_B, n/2);
+cilk_spawn mm_dac(X(C,1,1), n_C, X(A,1,0), n_A, X(B,0,1), n_B, n/2);
+
+cilk_spawn mm_dac(X(D,0,0), n_D, X(A,0,1), n_A, X(B,1,0), n_B, n/2);
+cilk_spawn mm_dac(X(D,0,1), n_D, X(A,0,1), n_A, X(B,1,1), n_B, n/2);
+cilk_spawn mm_dac(X(D,1,0), n_D, X(A,1,1), n_A, X(B,1,0), n_B, n/2);
+           mm_dac(X(D,1,1), n_D, X(A,1,1), n_A, X(B,1,1), n_B, n/2);
+cilk_sync;
+
+m_add(C, n_C, D, n_D, n);
+free(D);
+#undef X
+#undef n_D
+\end{lstlisting}
+
+\begin{knowledgebox}{为何第 8 个子调用不加 \texttt{cilk\_spawn}？}
+细心的读者会发现清单~\ref{lst:mm-dac-temp} 中前 7 个递归调用使用了 \texttt{cilk\_spawn}，唯独第 8 个 \texttt{mm\_dac(X(D,1,1), ...)} 是普通的直接调用。这是因为父函数在触发 \texttt{cilk\_sync} 之前本来就处于空闲等待状态；让父函数亲自去执行最后一个分支，既能省去一次不必要的派生开销，又能保持 8 路完全并发。这是 Cilk 编程中最地道也最常见的惯用法。
+\end{knowledgebox}
+
+\subsection{并行矩阵加法归并子例程 \texttt{m\_add}}
+
+当 \texttt{cilk\_sync} 确认全部 8 个子乘法结果已分别落位至 $C$ 与临时矩阵 $D$ 后，最后一步是将 $D$ 的全部元素加回到 $C$ 中（见图~\ref{fig:mm-add-code}）。同样采用行主序步长寻址，\texttt{m\_add} 通过双层嵌套 \texttt{cilk\_for} 并行遍历 \texttt{i} 与 \texttt{j}（实际工程中应结合粗化），执行 \texttt{C[n\_C * i + j] += D[n\_D * i + j]}，随后立即调用 \texttt{free(D)} 释放临时堆空间。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_mm_add_code.jpg}
+\caption{临时矩阵 D 归并至输出矩阵 C 的并行矩阵加法子例程 m\_add 与堆内存释放\vtag}
+\label{fig:mm-add-code}
+\end{figure}
+\srcnote{01:05:20--01:06:12}
+
+至此，含临时矩阵的分治矩阵乘法代码已完整成型。但它的工作量、跨度与并行度究竟是多少？比起第 4 章的双层循环方案究竟提升了多少？要严格回答这些问题，我们必须先磨利分治递推求解的通用数学利器——递归树与主方法。
+
+\subsection{本章小结}
+
+本章完整呈现了分治矩阵乘法从数学分块到高性能 C/OpenCilk 代码的工程转化路径：将 $n \times n$ 乘法拆分为 8 次 $(n/2) \times (n/2)$ 子乘法与 1 次矩阵加法；利用底层行步长 $n_M$ 推导出零拷贝子矩阵索引 $A[n_M i + j]$ 与四象限基址公式 $A + (r n_M + c)(n/2)$；配合叶节点粗化基例 \texttt{mm\_base}、\texttt{restrict} 指针契约、预处理器记号粘贴宏 \texttt{\#\#} 以及并行加法 \texttt{m\_add} 实现了清爽且无竞争的 8 路并发。同时，本章也警示了 \texttt{(n \& (-n)) == n} 对 \texttt{n == 0} 放行的边界漏洞。
+
+% ============================================================================
+\section{分治递推求解利器：递归树与主方法速览}
+\label{sec:master-method}
+% ============================================================================
+
+分析任何分治并行算法（无论是本讲的矩阵乘法，还是下一讲的并行归并排序与快排）的工作量 $T_1(n)$ 与跨度 $T_\infty(n)$，最终都会归结为求解形如 $T(n) = a\,T(n/b) + f(n)$ 的递推方程。为了避免每次都从头展开繁琐的级数求和，本章回顾《算法导论》中最强大的分治分析工具——\textbf{递归树（Recursion Tree）}与\textbf{主方法（Master Method）}，帮助读者在十秒内一眼看穿绝大多数分治递推式的渐近解。
+
+\subsection{递归树展开与“顶底拔河”的核心直觉}
+
+考虑标准分治递推式 $T(n) = a\,T(n/b) + f(n)$，其中 $a \ge 1$ 表示每层分裂出的子问题个数，$b > 1$ 表示每个子问题规模缩小的倍数，$f(n)$ 表示当前层分解问题与合并结果所消耗的额外代价。将这棵递归过程展开为一棵 $a$ 叉树（见图~\ref{fig:recursion-tree}）：
+\begin{itemize}
+  \item 第 0 层（根节点）有 1 个问题，额外代价为 $f(n)$；
+  \item 第 1 层有 $a$ 个规模为 $n/b$ 的子问题，单节点代价 $f(n/b)$，整层总代价为 $a\,f(n/b)$；
+  \item 第 $i$ 层有 $a^i$ 个规模为 $n/b^i$ 的子问题，整层总代价为 $a^i\,f(n/b^i)$；
+  \item 递归深度（树高）为 $\log_b n$，因此最底层的叶节点总数恰好为 $a^{\log_b n} = n^{\log_b a}$，对应叶层总代价为 $\Theta(n^{\log_b a})$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_recursion_tree.jpg}
+\caption{分治递推式 T(n)=aT(n/b)+f(n) 的递归树展开：本质是树顶合并代价与树底叶数量的拔河\vtag}
+\label{fig:recursion-tree}
+\end{figure}
+\srcnote{01:07:05--01:08:55}
+
+整棵递归树的总代价 $T(n)$ 等于所有层级代价之和。Leiserson 教授一针见血地指出，理解主方法根本无需死记硬背，它的核心直觉就是一场\textbf{“树顶 $f(n)$ 与树底 $n^{\log_b a}$ 之间的几何级数拔河”}：
+\begin{enumerate}
+  \item 若每层代价从上往下呈几何级数\textbf{递增}，则整棵树的总和由最底层的叶节点数量 $n^{\log_b a}$ 一锤定音；
+  \item 若每层代价在树高 $\log_b n$ 上大致\textbf{持平}（或相差对数次幂），则各层旗鼓相当，总和需多乘一个对数因子 $\lg n$；
+  \item 若每层代价从上往下呈几何级数\textbf{递减}，则整棵树的总和由最顶层的根节点 $f(n)$ 一锤定音。
+\end{enumerate}
+
+\subsection{主方法 3 种情形速查与判别准则}
+
+将上述几何拔河直觉严格化，便得到课堂展示的主方法速查表（见图~\ref{fig:master-cheatsheet}），它把 $T(n) = a\,T(n/b) + f(n)$ 精准划分为 3 种情形，如方程~\eqref{eq:master-method} 与表~\ref{tab:master-method} 所示：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_master_cheatsheet.jpg}
+\caption{主方法（Master Method）三种情形速查表与课堂提供的在线参考速查链接\vtag}
+\label{fig:master-cheatsheet}
+\end{figure}
+\srcnote{01:08:55--01:11:08}
+
+\begin{equation}
+\label{eq:master-method}
+T(n) = a\,T\!\left(\frac{n}{b}\right) + f(n), \qquad (a \ge 1,\ b > 1,\ \text{临界函数 } g(n) = n^{\log_b a}).
+\end{equation}
+\begin{itemize}
+  \item 其中 $a \ge 1$ 表示每次递归调用中需要累加计入的子问题分支系数（分析工作量时通常为总子问题数，分析跨度时常为串行依赖批次）；
+  \item $b > 1$ 表示每次递归子问题规模的缩减因子；
+  \item $f(n)$ 表示每层递归中除去子调用之外的划分与合并开销；
+  \item $n^{\log_b a}$ 表示递归树叶节点的渐近数量级，是与 $f(n)$ 进行多项式级对比的临界标尺。
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{主方法（Master Method）三种情形完整判别与渐近解速查表}
+\label{tab:master-method}
+\small
+\begin{tabular}{@{}p{0.11\textwidth}p{0.31\textwidth}p{0.22\textwidth}p{0.24\textwidth}@{}}
+\toprule
+\textbf{情形} & \textbf{判别条件（存在常数 $\epsilon > 0$）} & \textbf{渐近解 $T(n)$} & \textbf{直觉与典型实例} \\
+\midrule
+情形 1（叶主导） & $f(n) = O\!\left(n^{\log_b a - \epsilon}\right)$ & $\Theta\!\left(n^{\log_b a}\right)$ & 树底碾压树顶；如 $8T(n/2) + \Theta(n^2) = \Theta(n^3)$ \\
+情形 2（平衡） & $f(n) = \Theta\!\left(n^{\log_b a} \lg^k n\right)$（$k \ge 0$） & $\Theta\!\left(n^{\log_b a} \lg^{k+1} n\right)$ & 各层均衡，多积一层 $\lg n$；如 $T(n/2) + \Theta(\lg n) = \Theta(\lg^2 n)$ \\
+情形 3（根主导） & $f(n) = \Omega\!\left(n^{\log_b a + \epsilon}\right)$ 且满足正则条件 $a f(n/b) \le c f(n)$（$c < 1$） & $\Theta\big(f(n)\big)$ & 树顶碾压树底；如 $2T(n/2) + \Theta(n^2) = \Theta(n^2)$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{importantbox}{主方法速查链接与 Quiz 1 实战提示}
+图~\ref{fig:master-cheatsheet} 底部特别附上了 MIT 6.172 提供的在线主方法速查单短链 \texttt{https://tinyurl.com/mm-cheat}（在开卷 Quiz 1 中属于合规的无生命参考资料）。Leiserson 教授半开玩笑地提醒大家：在并行算法分析中，\textbf{情形 2 中带 $\lg^k n$ 扩展形式（$k \ge 0$）的出现频率极高}——千万不要只记得最基础的 $k = 0$ 版本，否则遇到含临时矩阵分治乘法的跨度递推式 $M_\infty(n) = M_\infty(n/2) + \Theta(\lg n)$ 时就会束手无策！
+\end{importantbox}
+
+\begin{warningbox}{警惕主方法的“多项式间隙”陷阱}
+情形 1 与情形 3 所要求的“小于”或“大于”，绝非普通的渐近意义大小关系，而是必须拉开\textbf{多项式因子 $n^\epsilon$（$\epsilon > 0$）的硬性差距}。例如，面对 $T(n) = 2T(n/2) + n / \lg n$ 时，尽管 $n / \lg n$ 渐近小于 $n^{\log_2 2} = n$，但两者的比值 $1 / \lg n$ 并不是多项式衰减，因此落入了情形 1 与情形 2 之间的“缝隙”，不能直接套用主方法（不过对于扩展后的情形 2，允许 $k > -1$，而 $k = -1$ 时会得到 $\Theta(n \lg \lg n)$）。
+\end{warningbox}
+
+\subsection{并行算法分析中的主方法三步口诀}
+
+在实际解题或评估自研并行算法时，只要严格遵循如下三步固定流程，即可在数秒内完成任何标准分治递推式的复杂度诊断，避免被繁杂的细节误导：
+\begin{enumerate}
+  \item \textbf{精确辨认参数 $a$ 与 $b$（区分工作量与跨度）}：在求解工作量 $T_1(n)$ 时，$a$ 等于每次递归实际产生的\textbf{全部子问题个数}（例如矩阵乘法中 $a = 8$）；而在求解跨度 $T_\infty(n)$ 时，所有通过 \texttt{cilk\_spawn} 并联执行的子问题只取最大值，因此 $a$ 缩减为\textbf{必须前后串行执行的并行批次数}（例如 8 路全并联时 $a = 1$，而拆成两批同步时 $a = 2$）。
+  \item \textbf{算出叶层标尺 $n^{\log_b a}$ 并与 $f(n)$ 作比}：重点考察比值 $f(n) / n^{\log_b a}$ 随 $n \to \infty$ 的变化趋势——若按多项式速度趋近于 $0$，即落入情形 1（叶主导）；若呈现常数或对数多项式 $\Theta(\lg^k n)$，即落入情形 2（平衡）；若按多项式速度发散且单层满足正则递减条件 $a f(n/b) \le c f(n)$，即落入情形 3（根主导）。
+  \item \textbf{复核基例与粗化边界}：无论在叶节点选择 $n = 1$ 还是常数阈值 \texttt{THRESHOLD}，只要基例规模为常数，它只改变最终解的常数因子而不影响 $\Theta$ 渐近阶数；但正如第 3 章所证明的，粗化阈值对真实多核运行时间却起着决定性作用。
+\end{enumerate}
+
+\subsection{本章小结}
+
+本章借由递归树展开，建立了主方法“树顶合并开销 $f(n)$ 与树底叶节点数 $n^{\log_b a}$ 拔河”的几何直觉，并系统归纳了叶主导、平衡（含 $k \ge 0$ 扩展对数项）与根主导共 3 种情形的判别条件与多项式间隙约束。手握这套十秒速解工具，下一章我们将对两类分治矩阵乘法展开酣畅淋漓的定量对决。
+
+% ============================================================================
+\section{分治矩阵乘法分析：含临时矩阵与无临时矩阵的权衡}
+\label{sec:matmul-analysis}
+% ============================================================================
+
+现在，我们终于迎来了本讲最精彩的高潮：先利用主方法精确算出第 5 章“含临时矩阵 $D$”分治矩阵乘法的工作量、跨度与并行度，见证其令人惊叹的千万级理论并行度；接着，Leiserson 教授笔锋一转，提出了一个看似“开倒车”的\textbf{无临时矩阵（No-Temp）}改造方案——把跨度从极致的 $\Theta(\lg^2 n)$ 故意放宽回 $\Theta(n)$，并深刻揭示为何这个“理论跨度更差”的方案反而在真实硬件上大获全胜。
+
+\subsection{辅助子例程 \texorpdfstring{\texttt{m\_add}}{m\_add} 与含临时矩阵分治的工作量分析}
+
+在求解分治矩阵乘法递推式之前，需先确定合并阶段并行矩阵加法 \texttt{m\_add} 的工作量 $A_1(n)$ 与跨度 $A_\infty(n)$（见图~\ref{fig:madd-analysis}）。由于 \texttt{m\_add} 采用双层嵌套 \texttt{cilk\_for} 对 $n \times n$ 个元素各执行一次常数时间加法，根据第 2 章的跨度相加律直接可得：$A_1(n) = \Theta(n^2)$，且 $A_\infty(n) = \Theta(\lg n) + \Theta(\lg n) + \Theta(1) = \Theta(\lg n)$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_madd_analysis.jpg}
+\caption{并行矩阵加法子例程 m\_add 复杂度：工作量平方阶而双层嵌套跨度仅对数阶\vtag}
+\label{fig:madd-analysis}
+\end{figure}
+\srcnote{01:11:10--01:12:45}
+
+据此，立刻写出含临时矩阵 $D$ 的分治矩阵乘法总工作量 $M_1(n)$ 的递推方程（见图~\ref{fig:mm-work}）。每次递归调用执行 8 个规模为 $n/2$ 的子乘法（无论是否并行，总工作量一律累加），外加一次 $n \times n$ 矩阵加法 $A_1(n) = \Theta(n^2)$ 以及常数级控制与堆分配开销 $\Theta(1)$（假定 \texttt{malloc}/\texttt{free} 按常数时间计入，后文将讨论其真实系统代价），如方程~\eqref{eq:mm-temp-work} 所示：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_mm_work.jpg}
+\caption{含临时矩阵分治矩阵乘法的工作量递推：叶节点立方阶碾压合并平方阶（主方法情形 1）\vtag}
+\label{fig:mm-work}
+\end{figure}
+\srcnote{01:12:48--01:15:00}
+
+\begin{equation}
+\label{eq:mm-temp-work}
+M_1(n) = 8\,M_1\!\left(\frac{n}{2}\right) + A_1(n) + \Theta(1)
+       = 8\,M_1\!\left(\frac{n}{2}\right) + \Theta(n^2)
+       = \Theta(n^3).
+\end{equation}
+\begin{itemize}
+  \item 其中 $M_1(n)$ 表示含临时矩阵分治方案计算 $n \times n$ 方阵乘法的串行总工作量；
+  \item 系数 $a = 8$、缩减因子 $b = 2$，给出临界叶节点量级 $n^{\log_2 8} = n^3$；
+  \item 合并代价 $f(n) = \Theta(n^2) = O(n^{3 - \epsilon})$（取 $\epsilon = 1$），严格满足主方法情形 1（叶主导），故总工作量仍为 $\Theta(n^3)$，未比朴素算法增加渐近阶数。
+\end{itemize}
+
+\subsection{含临时矩阵分治的跨度 \texorpdfstring{$\Theta(\lg^2 n)$}{Theta(lg2 n)} 与千万级并行度}
+
+跨度分析则展现了截然不同的递推结构（见图~\ref{fig:mm-span}）。由于全部 8 个规模为 $n/2$ 的子乘法是\textbf{完全同时并行派生}的，在追踪 DAG 中它们彼此并联，整批并行子调用的跨度等于其中耗时最长的那 1 个——即 $\max_{1 \le i \le 8} M_\infty(n/2) = M_\infty(n/2)$，递推系数瞬间从 $a = 8$ 坍缩为 $a = 1$！随后串行衔接的 \texttt{m\_add} 贡献跨度 $A_\infty(n) = \Theta(\lg n)$。于是跨度递推方程与并行度满足方程~\eqref{eq:mm-temp-span}：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_mm_span.jpg}
+\caption{含临时矩阵分治矩阵乘法的跨度递推：八路并联令系数坍缩为 1 并由主方法情形 2 得平方对数跨度\vtag}
+\label{fig:mm-span}
+\end{figure}
+\srcnote{01:15:00--01:18:00}
+
+\begin{equation}
+\label{eq:mm-temp-span}
+M_\infty(n) = M_\infty\!\left(\frac{n}{2}\right) + \Theta(\lg n) = \Theta(\lg^2 n), \qquad
+\frac{M_1(n)}{M_\infty(n)} = \Theta\!\left(\frac{n^3}{\lg^2 n}\right).
+\end{equation}
+\begin{itemize}
+  \item 其中 $M_\infty(n)$ 表示含临时矩阵分治方案的关键路径跨度，8 个子问题完全并联使递归系数 $a = 1$、$b = 2$；
+  \item 临界叶函数 $n^{\log_2 1} = n^0 = 1$，而合并跨度 $f(n) = \Theta(\lg n) = \Theta(n^0 \lg^1 n)$，精准命中主方法情形 2（$k = 1$），故解为 $\Theta(n^0 \lg^{1+1} n) = \Theta(\lg^2 n)$；
+  \item 比值 $M_1(n) / M_\infty(n) = \Theta(n^3 / \lg^2 n)$ 表示该算法的理论最大并行度。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_mm_parallelism.jpg}
+\caption{含临时矩阵分治矩阵乘法的理论并行度估算：在 1000x1000 规模下跃升至千万级\vtag}
+\label{fig:mm-parallelism}
+\end{figure}
+\srcnote{01:18:00--01:18:52}
+
+让我们像第 4 章一样代入 $n = 1000$ 的方阵规模做一次直观估算（见图~\ref{fig:mm-parallelism}）：此时 $\lg 1000 \approx 10$，故 $\lg^2 1000 \approx 100$，理论并行度高达 $1000^3 / 10^2 = 10^9 / 10^2 = 10^7$（即 10000000，一千万）！比起双层并行循环的 $10^6$ 又足足高出了一个数量级，且兼具优异的递归分块缓存局部性。难道这就是并行矩阵乘法的终极完美答案了吗？
+
+\subsection{无临时矩阵分治（No-Temp）：用过剩并行度换取真实性能}
+
+Leiserson 教授在此给出了一个令所有算法理论派大跌眼镜、却令资深系统工程师拍案叫绝的反转：\textbf{千万级并行度其实远远过剩了——现实中几乎没有任何一台单机多核服务器拥有一千万个核心！}为了换取这根本用不完的多余并行度，含临时矩阵方案在递归树的每一层都付出了沉重的真实系统代价：
+
+\begin{warningbox}{临时矩阵 \texttt{D} 隐藏的三大真实系统代价}
+\begin{enumerate}
+  \item \textbf{成倍增加的内存占用与堆分配开销}：每层递归都必须调用 \texttt{malloc(n * n * sizeof(double))} 与 \texttt{free(D)}，不仅引入动态内存分配器锁竞争与页表缺页中断，还会使整棵并行执行树的峰值内存消耗额外膨胀。
+  \item \textbf{额外的矩阵加法带宽压力}：\texttt{m\_add} 虽然只占 $\Theta(n^2)$ 算术工作量，却强迫 CPU 额外完整扫描并写回 $C$ 与 $D$ 两块大矩阵，大量消耗宝贵的内存总线带宽并污染各级高速缓存。
+  \item \textbf{更高的缓存容量压力}：原本缓存只需容纳 $A$、$B$、$C$ 三个工作集，现在必须额外塞进一块临时矩阵 $D$，直接降低了有效缓存命中率。
+\end{enumerate}
+\end{warningbox}
+
+既然罪魁祸首是为了让后 4 个子乘法与前 4 个子乘法同时写入输出矩阵才被迫申请的临时矩阵 $D$，那么我们何不干脆\textbf{彻底删掉临时矩阵 $D$ 与矩阵加法 \texttt{m\_add}}？如图~\ref{fig:notemp-code} 所示，只需把原来的 8 个并行调用拆成前后两批：先并行派生前 4 个子乘法直接累加进 $C$ 的四个象限，紧接着插入一道 \texttt{cilk\_sync} 同步屏障，等待前 4 个子乘法全部落盘后，再并行派生后 4 个子乘法继续累加进同一个输出矩阵 $C$（见清单~\ref{lst:mm-notemp}）！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_notemp_code.jpg}
+\caption{无临时矩阵分治乘法代码：前 4 与后 4 子问题以 cilk\_sync 隔开从而安全复用输出矩阵 C\vtag}
+\label{fig:notemp-code}
+\end{figure}
+\srcnote{01:19:20--01:21:00}
+
+\begin{lstlisting}[language=C, caption={无临时矩阵分治矩阵乘法：消除 malloc/free 与 m\_add 的两阶段同步写法}, label={lst:mm-notemp}]
+/* Batch 1: compute first 4 quadrant products directly into C */
+cilk_spawn mm_dac(X(C,0,0), n_C, X(A,0,0), n_A, X(B,0,0), n_B, n/2);
+cilk_spawn mm_dac(X(C,0,1), n_C, X(A,0,0), n_A, X(B,0,1), n_B, n/2);
+cilk_spawn mm_dac(X(C,1,0), n_C, X(A,1,0), n_A, X(B,0,0), n_B, n/2);
+           mm_dac(X(C,1,1), n_C, X(A,1,0), n_A, X(B,0,1), n_B, n/2);
+cilk_sync;
+
+/* Batch 2: safely accumulate remaining 4 products into C without races */
+cilk_spawn mm_dac(X(C,0,0), n_C, X(A,0,1), n_A, X(B,1,0), n_B, n/2);
+cilk_spawn mm_dac(X(C,0,1), n_C, X(A,0,1), n_A, X(B,1,1), n_B, n/2);
+cilk_spawn mm_dac(X(C,1,0), n_C, X(A,1,1), n_A, X(B,1,0), n_B, n/2);
+           mm_dac(X(C,1,1), n_C, X(A,1,1), n_A, X(B,1,1), n_B, n/2);
+cilk_sync;
+\end{lstlisting}
+
+现在用主方法检验这一改造的数学代价。在工作量方面（见图~\ref{fig:notemp-work}），依然要完成全部 8 个半规模子乘法，且彻底省去了 $\Theta(n^2)$ 的矩阵加法，只剩 $\Theta(1)$ 控制开销，即满足 $M_1(n) = 8\,M_1(n/2) + \Theta(1) = \Theta(n^3)$（由主方法情形 1 得出，且实际常数因子显著更小）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_notemp_work.jpg}
+\caption{无临时矩阵分治乘法工作量分析：消除矩阵加法后由主方法情形 1 仍保持立方阶工作量\vtag}
+\label{fig:notemp-work}
+\end{figure}
+\srcnote{01:21:00--01:21:28}
+
+在跨度方面（见图~\ref{fig:notemp-span}），由于中间插入了 \texttt{cilk\_sync}，前后两批各自含 4 个并联子问题，彼此之间构成了严格串行依赖：第一批跨度为 $M_\infty(n/2)$，第二批跨度同样为 $M_\infty(n/2)$，因此跨度递推式的系数 $a$ 从 $1$ 上升为 $2$！如方程~\eqref{eq:mm-notemp-span} 所示：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_notemp_span.jpg}
+\caption{无临时矩阵分治乘法跨度分析：两批同步使递推系数升为 2 并由主方法情形 1 得线性跨度\vtag}
+\label{fig:notemp-span}
+\end{figure}
+\srcnote{01:21:28--01:22:56}
+
+\begin{equation}
+\label{eq:mm-notemp-span}
+M_\infty(n) = 2\,M_\infty\!\left(\frac{n}{2}\right) + \Theta(1) = \Theta(n), \qquad
+\frac{M_1(n)}{M_\infty(n)} = \Theta(n^2).
+\end{equation}
+\begin{itemize}
+  \item 其中系数 $a = 2$ 表示前后两批各 4 个子乘法因 \texttt{cilk\_sync} 必须按顺序先后执行，导致单层递归跨度翻倍；
+  \item 临界叶函数为 $n^{\log_2 2} = n^1 = n$，而控制开销 $f(n) = \Theta(1) = O(n^{1 - \epsilon})$（取 $\epsilon = 1$），命中主方法情形 1，得出线性跨度 $\Theta(n)$；
+  \item 并行度为 $M_1(n) / M_\infty(n) = \Theta(n^3) / \Theta(n) = \Theta(n^2)$，较含临时矩阵方案下降了 $\Theta(n / \lg^2 n)$ 倍。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_notemp_parallelism.jpg}
+\caption{无临时矩阵分治乘法并行度与工程胜出结论：百万级并行度已绰绰有余且实践速度更快\vtag}
+\label{fig:notemp-parallelism}
+\end{figure}
+\srcnote{01:22:56--01:24:00}
+
+请看图~\ref{fig:notemp-parallelism} 最后一行那句画龙点睛的结论——\textbf{“在实践中更快（Faster in practice!）”}！对于 $1000 \times 1000$ 方阵，无临时矩阵分治算法的并行度为 $1000^2 = 10^6$（一百万），虽然纸面上比含临时矩阵的 $10^7$ 少了 10 倍，但对于 16 核、64 核乃至数千核的真实处理器而言，一百万的并行度依然是核数的成千上万倍，早就满足了近完美线性加速所需的松弛度条件！作为交换，它彻底消灭了 \texttt{malloc}/\texttt{free} 与整趟矩阵加法 \texttt{m\_add}，大幅压低了内存占用、缓存压力与访存带宽消耗——这正是第 3 章性能准则第 2 条\textbf{“果断牺牲过剩并行度来削减工作量与系统开销”}最教科书级的经典示范。
+
+\begin{importantbox}{理论跨度最优 $\neq$ 工程实测最快：性能工程的终极教训}
+对比含临时矩阵（并行度 $\Theta(n^3/\lg^2 n)$）与无临时矩阵（并行度 $\Theta(n^2)$）两种分治矩阵乘法，可以深刻体会 MIT 6.172 与纯理论算法课的分水岭：
+\begin{itemize}
+  \item \textbf{纯理论视角}往往追求将跨度压到极限的 $\Theta(\lg^2 n)$，视 $\Theta(n)$ 为次优；
+  \item \textbf{性能工程视角}则先核对硬件核数与松弛度门槛（如 $10 P$）：一旦 $\Theta(n^2)$ 在目标规模下已经给出 $10^6$ 级别的充裕并行度，继续追逐 $10^7$ 并行度对缩短 $T_P$ 的边际收益几乎为零，反而因引入临时内存分配与额外访存拖慢了 $T_1$ 与内存子系统。因此，无临时矩阵版本以近乎零额外空间的优雅姿态稳稳胜出。
+\end{itemize}
+\end{importantbox}
+
+\begin{knowledgebox}{延伸前瞻：从分治缓存无关到 Strassen 算法}
+本讲暂未展开缓存复杂度的严格证明（将在后续缓存高效算法专题中用类似主方法推导出分治矩阵乘法的缓存缺失数为最优的 $\Theta(n^3 / (B\sqrt{M}))$），也保留了递归基例可替换为 Strassen 亚立方算法（7 次半规模子乘法，工作量 $\Theta(n^{\lg 7}) \approx \Theta(n^{2.807})$）的演进接口。读者可以思考：若将 Strassen 算法并行化，需要多少临时矩阵与多少跨度？这将是检验本讲主方法功底的绝佳练习。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章运用主方法完成了两类分治矩阵乘法的定量剖析：含临时矩阵 $D$ 的 8 路全并联方案工作量为 $\Theta(n^3)$（情形 1）、跨度为 $\Theta(\lg^2 n)$（情形 2，$k=1$），在 $1000 \times 1000$ 规模下达到 $10^7$ 并行度，却背负了动态堆分配、额外缓存压力与 \texttt{m\_add} 带宽负担；无临时矩阵方案通过将 8 个子乘法分为前 4 个与后 4 个两批并插入 \texttt{cilk\_sync}，虽使跨度升至 $\Theta(n)$（情形 1，$a=2$）、并行度降至 $\Theta(n^2)$（$10^6$），但因在现代多核上并行度依然绰绰有余且彻底消除临时存储开销，最终在真实性能工程中完胜。
+
+% ============================================================================
+\section{总结与延伸}
+\label{sec:summary}
+% ============================================================================
+
+本讲从最常见的 \texttt{cilk\_for} 底层实现切入，一路推演到并行矩阵乘法的三大经典架构，将第 8 讲的抽象工作量/跨度理论真正锻造成了指导日常多核编程的定量武器。表~\ref{tab:lec09-cheatsheet} 系统汇总了本讲涉及的全部并行循环模式与三类并行矩阵乘法的核心指标、复杂度结论与工程选型定位，便于读者随时回查对照。
+
+\begin{table}[H]
+\centering
+\caption{MIT 6.172 第 09 讲并行循环与矩阵乘法算法全景对比速查表}
+\label{tab:lec09-cheatsheet}
+\small
+\begin{tabular}{@{}p{0.23\textwidth}p{0.14\textwidth}p{0.15\textwidth}p{0.15\textwidth}p{0.21\textwidth}@{}}
+\toprule
+\textbf{算法 / 并行结构} & \textbf{工作量 $T_1$} & \textbf{跨度 $T_\infty$} & \textbf{并行度 $T_1/T_\infty$} & \textbf{核心工程特征与评判} \\
+\midrule
+单层外并行转置（分治 \texttt{cilk\_for}） & $\Theta(n^2)$ & $\Theta(n)$ & $\Theta(n)$ & 满二叉树控流 $\Theta(n)$ 被吸收，无竞态且开销低 \\
+双层嵌套并行转置 & $\Theta(n^2)$ & $\Theta(\lg n)$ & $\Theta(n^2/\lg n)$ & 跨度相加但派生高达 $\Theta(n^2)$ 次，须防常数爆炸 \\
+粗化并行向量加法（粒度 $G$） & $nI + (\frac{n}{G}-1)S$ & $GI + \lg(\frac{n}{G})S$ & $\Theta(\frac{n}{\lg n})/(S/I)$ & 取 $G \approx 10 S/I$ 压低开销至 10\% 内 \\
+扁平循环逐一派生（$G=1$） & $\Theta(n)$ & $\Theta(n)$ & $\Theta(1)$ & 串行派生链导致并行度微弱，严禁使用 \\
+扁平循环最优派生（$G=\sqrt{n}$） & $\Theta(n)$ & $\Theta(\sqrt{n})$ & $\Theta(\sqrt{n})$ & 即便调优粒度仍远逊分治树，且耦合规模 $n$ \\
+双层 \texttt{cilk\_for} 矩阵乘法 & $\Theta(n^3)$ & $\Theta(n)$ & $\Theta(n^2)$（$10^6$） & 保留 $k$ 串行避写竞态，但缓存局部性较差 \\
+分治矩阵乘法（含临时矩阵 $D$） & $\Theta(n^3)$ & $\Theta(\lg^2 n)$ & $\Theta(n^3/\lg^2 n)$（$10^7$） & 8 路全并联，但含 \texttt{malloc}/\texttt{m\_add} 额外访存 \\
+分治矩阵乘法（无临时矩阵） & $\Theta(n^3)$ & $\Theta(n)$ & $\Theta(n^2)$（$10^6$） & 前 4 后 4 同步复用 $C$，零额外空间且实测最快 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+回顾全篇，三条贯穿始终的工程主线构成了并行算法分析（上）的核心骨架：
+\begin{enumerate}
+  \item \textbf{控流拓扑决定跨度下界}：将并行循环展开为满二叉树分治递归（而非扁平循环派生），借助“$L$ 叶满二叉树恰有 $L-1$ 个内部节点”的性质，在保证工作量渐近零恶化的前提下将控制跨度牢牢锁在对数级 $\Theta(\lg n)$；对于嵌套并行循环，跨度按层直接相加。
+  \item \textbf{常数因子与粒度粗化决定真实速度}：渐近符号会掩盖单次 \texttt{cilk\_spawn} 高达约 10 倍普通函数调用的运行时成本。借助叶节点粗化（\texttt{\#pragma cilk grainsize G} 或 OpenCilk 约 8 倍核数的自动启发式，以及分治递归基例 \texttt{mm\_base}），在保证并行度远超硬件核数（如 10 倍松弛度）的前提下，主动折让过剩并行度换取低开销与 SIMD 向量化机会。
+  \item \textbf{用主方法与系统视角联合决策}：递归树与主方法让工作量与跨度的渐近分析变得信手拈来；而含临时矩阵与无临时矩阵两类分治矩阵乘法的正面交锋则提醒我们——在真实多核机器上，消除动态内存分配、降低工作集占用与减少内存带宽浪费，往往比把百万级并行度继续推向千万级重要得多。
+\end{enumerate}
+
+\begin{practicebox}{课后迁移与自检清单}
+\begin{itemize}
+  \item \textbf{循环审查}：检查自己项目中的并行循环——是否存在手写扁平 \texttt{for + cilk\_spawn}？在嵌套循环中，外层并行度是否已经足以填满 10 倍物理核数，从而避免不必要的内层派生？
+  \item \textbf{粒度与粗化基准测试}：当循环体单次迭代非常轻量（如逐元素向量操作或图像滤波）时，先信赖 OpenCilk 默认约 8 倍核数的自动粒度启发式，再用 Cilkscale 实测验证；仅当负载极度不均或负担跨度异常偏高时，才显式调优 \texttt{\#pragma cilk grainsize G}。
+  \item \textbf{零拷贝与 \texttt{restrict}}：在编写分治矩阵、图像或张量算法时，是否通过传递底层行步长（Leading Dimension）实现了零拷贝子块视图，并合理标注 \texttt{restrict} 辅助编译器向量化，同时谨防 \texttt{(n \& (-n)) == n} 对 \texttt{n == 0} 漏检及有符号负数右移 UB？
+  \item \textbf{并行度过剩时的空间换时间反向取舍}：在设计任意递归分治并发算法前，先估算目标规模下的理论并行度与目标机器核数 $P$ 的比值。如果消除临时缓冲区、减少一次全量数组扫描与内存分配后，剩余并行度依然远超 $10 P$，则应果断仿照无临时矩阵分治乘法，牺牲过剩的纸面并行度以换取更低的缓存缺失率与更高的实测吞吐。
+  \item \textbf{递推分析练习（衔接下一讲）}：尝试沿用本讲的跨度分析与主方法思路，预先推导下一讲（Lecture 10: 并行算法分析下）即将登场的并行归并排序（Parallel Merge Sort）——当递归排序的两个半区并行执行而归并步骤仍为串行 $\Theta(n)$ 时，套用主方法情形 3 可知跨度退化为 $\Theta(n)$、并行度仅 $\Theta(\lg n)$；若要进一步突破瓶颈，就必须将归并子过程本身也改造成分治并行归并（Parallel Merge），将归并跨度压至 $\Theta(\lg^2 n)$、整体排序跨度压低至 $\Theta(\lg^3 n)$。读者不妨提前用主方法情形 2（$k = 2$）演练这一递推求解过程。
+\end{itemize}
+\end{practicebox}
+
+\subsection{与前后课程的知识脉络衔接}
+
+纵观 MIT 6.172 的整体知识图谱，本讲起着承上启下的关键桥梁作用：向上承接第 1 讲矩阵乘法缓存优化、第 3 讲位运算技巧与第 8 讲确定性竞争、工作量/跨度定律及贪心调度理论，将抽象的 DAG 模型真正落地为可执行的并行循环与递归分治代码；向下则为第 10 讲的并行排序、并行归约与前缀和（Scan）等复杂并行算法奠定了递归树、主方法与“压跨度—控开销—省带宽”三位一体的系统分析范式。掌握本讲的权衡思维，意味着读者已经跨过了“会写并行语法”的初级门槛，真正迈入了“能设计高速多核算法”的性能工程殿堂。
+
+\end{document}

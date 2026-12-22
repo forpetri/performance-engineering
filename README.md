@@ -25,6 +25,7 @@
 | 第 06 章 | 编译器的能力边界（LLVM 优化器 Pass 管道、优化报告、后端魔数除法、Mem2Reg、SROA、函数内联与并行循环优化） | [06-what-compilers-can-and-cannot-do](06-what-compilers-can-and-cannot-do/)（[TeX](06-what-compilers-can-and-cannot-do/notes.tex) / [PDF](06-what-compilers-can-and-cannot-do/notes.pdf)） |
 | 第 07 章 | 多核编程（频率墙与 CMP 共享内存、MSI 缓存一致性协议及 Pthreads / Intel TBB / OpenMP / OpenCilk 四大并发平台） | [07-multicore-programming](07-multicore-programming/)（[TeX](07-multicore-programming/notes.tex) / [PDF](07-multicore-programming/notes.pdf)） |
 | 第 08 章 | 竞争条件与并行度理论（仙人掌栈、确定性竞争与 Cilksan、追踪 DAG、工作量/跨度定律、Cilkscale 与贪心调度定理） | [08-races-and-parallelism](08-races-and-parallelism/)（[TeX](08-races-and-parallelism/notes.tex) / [PDF](08-races-and-parallelism/notes.pdf)） |
+| 第 09 章 | 并行算法分析（上）（`cilk_for` 分治展开、跨度相加律、循环粒度 G 权衡、主方法与含/无临时矩阵分治矩阵乘法） | [09-parallel-algorithms-part-1](09-parallel-algorithms-part-1/)（[TeX](09-parallel-algorithms-part-1/notes.tex) / [PDF](09-parallel-algorithms-part-1/notes.pdf)） |
 
 ### 目录布局
 
@@ -81,7 +82,13 @@ Notebook/                                      # 仓库根目录（整门课程�
 │   ├── cover.jpg
 │   └── figures/
 │       └── fig_*.jpg
-└── 09-<short-topic>/                          # 后续章节按相同结构扩展
+├── 09-parallel-algorithms-part-1/             # 第 09 章独立目录
+│   ├── notes.tex
+│   ├── notes.pdf
+│   ├── cover.jpg
+│   └── figures/
+│       └── fig_*.jpg
+└── 10-<short-topic>/                          # 后续章节按相同结构扩展
 ```
 
 > **章节命名约定**：每章目录统一采用 `NN-short-topic`（两位补零序号 + 全小写 `kebab-case` 短横线连接，无空格），例如 `01-intro-matrix-multiplication`、`02-bentley-rules-for-optimizing-work`，便于跨平台脚本、Git 与终端按章节顺序排列。
