@@ -1,0 +1,880 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：竞争条件与并行度理论}
+\newcommand{\notesubtitle}{Lecture 08: Races and Parallelism（确定性竞争、Cilksan、工作量/跨度与贪心调度）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲人：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-09-24（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:23:06（4986 秒）}
+\newcommand{\videourl}{https://youtu.be/DdSGOuJvags}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{1.2cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.3cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.5cm}
+{\large \noteauthors\par}
+\vspace{0.3cm}
+{\large \notedate\par}
+\vspace{1.0cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.82\textwidth,height=0.40\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：系统开启 MIT 6.172 为期三讲的并行计算理论专题——深入剖析 Cilk 仙人掌栈、确定性竞争（Determinacy Race）与 Cilksan 数学检测保证，建立执行追踪 DAG、工作量与跨度定律、Cilkscale 剖析以及贪心调度定理与并行松弛度的完整理论体系。
+\end{tcolorbox}
+\vspace{0.6cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Cilk 语义回顾、仙人掌栈与课程协作哲学}
+\label{sec:cilk-cactus}
+% ============================================================================
+
+本讲由 Charles E. Leiserson 教授主讲，正式拉开 MIT 6.172 为期三讲的\textbf{并行计算核心理论}序幕。与单纯追求底层硬件榨取的微观技巧不同，本讲的内容既具备优雅严密的数学理论深度，又直接指导多核工程实践。开篇伊始，Leiserson 教授先通过一次课堂投票澄清了 6.172 的协作文化：课程分数线完全依据固定达标线独立评定、团队间绝不相互内卷竞争，且在 Piazza 上分享算法灵感或编译器优化开关（严禁直接复制代码）还能赢得参与加分——整个班级构成一个共同精进的性能工程学习共同体。简短铺垫后，课程迅速切入技术主题，首先回顾 OpenCilk 的基础并行语义，并补上一块至关重要的运行时内存模型拼图——\textbf{仙人掌栈（Cactus Stack）}。
+
+\subsection{Fork-Join 逻辑并行性与实参求值时序}
+
+承接第 7 讲的斐波那契示例（见图~\ref{fig:cilk-recap}），Cilk 的两个核心关键字构建了现代任务并行最主流的\textbf{分叉—合并（Fork-Join）模型}：\texttt{cilk\_spawn} 置于子函数调用之前，允许父函数在不等待子函数返回的情况下立即执行下一条语句；\texttt{cilk\_sync} 则作为汇合屏障，阻止控制流在所有先前派生的子任务完工前继续推进。与底层 \texttt{pthread\_create} 每次调用必然触发实质性线程创建不同，Cilk 关键字表达的只是\textbf{逻辑并行性（Logical Parallelism）}——它们授予编译器和运行时并行执行的许可，而非强制命令。同样地，循环并行关键字 \texttt{cilk\_for} 并非被运行时原生识别，而是由编译器在幕后通过分治递归自动翻译为 \texttt{cilk\_spawn} 与 \texttt{cilk\_sync} 树（下一讲将专门剖析其实现）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_cilk_recap.jpg}
+\caption{Cilk 基础回顾：cilk\_spawn 与 cilk\_sync 的分叉合并控制流及许可并行原则\vtag}
+\label{fig:cilk-recap}
+\end{figure}
+\srcnote{00:04:10--00:05:55}
+
+这里有一个极易被忽视却在后续竞争分析中举足轻重的语言时序细节：\textbf{被派生子函数的实参是在发生分叉（Spawn）之前、由父函数串行求值完毕的}。以 \texttt{x = cilk\_spawn fib(n - 1);} 为例，父函数会先计算好表达式 \texttt{n - 1}，再将结果传给新派生的子任务 \texttt{fib}；只有当分叉真正生效之后，父函数才会接着求值 \texttt{n - 2} 并调用 \texttt{fib(n - 2)}。
+
+\subsection{C/C++ 栈指针规则与 Cilk 仙人掌栈}
+
+在常规串行 C/C++ 程序中，关于函数栈空间指针有一条不可逾越的铁律：\textbf{指向栈内存的指针只能自上而下由父函数传递给子函数，绝不能由子函数反向传回父函数，更不能在互为兄弟的函数之间跨越访问}。图~\ref{fig:cactus-stack} 以 5 个函数调用关系（\texttt{A} 调用 \texttt{B} 和 \texttt{C}，\texttt{C} 调用 \texttt{D} 和 \texttt{E}）直观揭示了背后的内存生命周期逻辑：
+\begin{itemize}
+  \item 在串行执行下，当 \texttt{B} 运行时，它可以看到自己与祖先 \texttt{A} 的栈帧，却看不到 \texttt{C}（因为 \texttt{C} 尚未被调用分配）；对称地，当 \texttt{C} 运行时，\texttt{B} 已经返回并从调用栈弹出，因此 \texttt{C} 同样无权访问 \texttt{B} 的旧栈空间。
+  \item 如果某段代码试图非法解引用已经弹栈的兄弟帧 \texttt{B} 的悬空指针，C/C++ 编译器与运行时会直接将其定性为\textbf{未定义行为（Undefined Behavior, UB）}。Leiserson 教授借此警示（并顺带举出“对负数执行右移”这一常见 UB 反例）：一旦程序触发 UB，标准允许编译器产出任意荒谬甚至危险的机器码，必须严防死守。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_cactus_stack.jpg}
+\caption{Cilk 仙人掌栈结构：严格遵循 C 栈指针向下传递规则并并行维护多条祖先栈视图\vtag}
+\label{fig:cactus-stack}
+\end{figure}
+\srcnote{00:06:33--00:11:05}
+
+在并行执行场景下，问题变得更加微妙：如果 \texttt{A} 通过 \texttt{cilk\_spawn} 同时派生了 \texttt{B} 和 \texttt{C}，二者便会在同一时刻并发存活，线性单栈结构显然无法同时容纳互不相交的多个分支栈帧。为此，Cilk 运行时引入了经典的\textbf{仙人掌栈（Cactus Stack）}抽象：它像一株向上分杈的仙人掌，允许 \texttt{B}、\texttt{C}、\texttt{D}、\texttt{E} 在同一时刻各自维护一条符合 C 串行规则的私有调用栈视图——\texttt{B} 看到 \texttt{[A, B]}，\texttt{D} 看到 \texttt{[A, C, D]}，\texttt{E} 看到 \texttt{[A, C, E]}；兄弟之间依旧彼此隔离不可互视。
+
+\begin{importantbox}{仙人掌栈最关键的语义：祖先栈帧是“共享”而非“拷贝”}
+主讲人特别强调了图~\ref{fig:cactus-stack} 中容易引发误解的一点：在 \texttt{D} 与 \texttt{E} 各自的栈视图 \texttt{[A, C, D]} 与 \texttt{[A, C, E]} 中，蓝色的父帧 \texttt{C} 以及灰色的祖先帧 \texttt{A} \textbf{绝不是按值拷贝出的两份独立副本，而是同一块物理共享内存}。因此，若 \texttt{C} 把指向自己局部变量的指针同时下传给并行派生的子任务 \texttt{D} 和 \texttt{E}，一旦 \texttt{D} 修改了 \texttt{C} 的栈变量，\texttt{E} 将立刻观测到这一变化——这也自然引出了并行编程最凶险的敌人：竞争条件。
+\end{importantbox}
+
+\begin{knowledgebox}{为何仙人掌栈让 Cilk 远比裸线程易于推理}
+借助仙人掌栈严格复刻 C/C++ 的栈指针规则，Cilk 程序的每一个并行分支都拥有与串行投影完全一致的栈变量作用域与生命周期保证：合法传递的栈指针在父任务执行 \texttt{cilk\_sync} 之前始终有效，绝不会因为父帧提前弹栈而演变为悬空指针。至于仙人掌栈在底层如何避免内存碎片并高效实现，课程将在后续运行时专题中揭晓。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章回顾了 Cilk 基于 \texttt{cilk\_spawn}、\texttt{cilk\_sync} 与 \texttt{cilk\_for} 的逻辑并行与实参先求值语义，并重点阐明了支撑 C 指针规则在多核下成立的\textbf{仙人掌栈}机制：它为并发执行的各分支并行维护各自的祖先栈视图，隔离兄弟帧却\textbf{真实共享}祖先帧内存。正是这种并发共享内存能力，在释放多核算力的同时也引入了串行世界从未有过的幽灵缺陷——竞争条件。
+
+% ============================================================================
+\section{确定性竞争：真实灾难、追踪 DAG 与顺序一致性交错}
+\label{sec:det-races}
+% ============================================================================
+
+并行计算之所以经历了数十年才艰难走进主流软件工程，很大程度上是因为并发催生了一类在纯串行代码中根本不存在的致命缺陷——\textbf{竞争条件（Race Conditions）}。本章从两起震惊世界的真实工程灾难切入，给出\textbf{确定性竞争（Determinacy Race）}的严格形式化定义，并借助执行追踪 DAG 与顺序一致性交错模型剖析其隐蔽的致错机理。
+
+\subsection{血泪教训：Therac-25 医疗事故与 2003 年北美大停电}
+
+竞争缺陷绝非象牙塔里的学术假想，它在现实世界中造成过惨痛的生命损失与巨额经济灾难（见图~\ref{fig:race-disasters}）：
+\begin{enumerate}
+  \item \textbf{Therac-25 放射治疗机致命事故}：这款医用电子束放疗设备具备低功率（电子束直照患者）与高功率（必须先将散射板旋转就位以衰减射线）两档模式。早期型号依靠昂贵的物理硬件联锁装置杜绝非法状态，但 Therac-25 的设计者为削减成本拆除了硬件联锁，改由并发软件联锁把关。当操作员快速切换高功率参数时，软件竞态导致散射板未能及时旋入光路，高能电子束直击人体，直接造成 3 名患者死亡、多人重伤。
+  \item \textbf{2003 年北美东北部大停电}：通用电气（GE）基于 Unix 开发的 XA/21 电网能量管理系统存在一处隐蔽的竞争缺陷，并发写破坏了内部数据结构，致使电网过载警报模块陷入死循环——调度员既听不到警报声也看不到告警画面，最终引发连锁崩塌，致使多达 256 座发电厂相继跳闸离线，约 5000 万（50 million）北美民众陷入大停电（Leiserson 教授本人亦亲历其中）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_race_disasters.jpg}
+\caption{竞态条件引发的重大历史灾难：Therac-25 放疗事故与 2003 年北美 5000 万人大停电\vtag}
+\label{fig:race-disasters}
+\end{figure}
+\srcnote{00:11:30--00:14:45}
+
+竞态缺陷之所以被称为并发编程的噩梦，核心在于其\textbf{极端的不可复现性}：一份暗藏竞争的代码可能在测试环境连续通过一百万次回归测试而风平浪静，直到某天上线后线程调度碰巧“星辰连珠”按特定微秒级时序交错，灾难瞬间爆发；即便工程师事后拿到了崩溃现场，往往也几乎无法在本地稳定复现，排查难度呈指数级飙升。
+
+\subsection{确定性竞争严格定义与执行追踪 DAG}
+
+为了精准讨论并发缺陷，Leiserson 教授开宗明义地划清了一道术语红线：\textbf{本讲聚焦的是确定性竞争（Determinacy Race），切勿将其与涉及原子性破坏的数据竞争（Data Race）混为一谈}。
+
+\begin{warningbox}{严禁混用术语：Determinacy Race 与 Data Race 并非同一概念}
+主讲人特意强调对技术术语精确性的零容忍态度：\textbf{数据竞争（Data Race）}通常指缺乏互斥锁或原子同步保护下的并发内存冲突（属于原子性失效，课程将在后续锁与内存模型专题讨论）；而\textbf{确定性竞争（Determinacy Race）}的定义更为宽泛且针对“逻辑上本应具有确定结果的并行程序”——即便程序内部加了锁，只要不同调度顺序会改变可观测计算结果，它依然存在确定性竞争。
+\end{warningbox}
+
+\textbf{严格定义}：当两条\textbf{逻辑上并行}的指令访问\textbf{同一个内存位置}，且其中\textbf{至少一条指令执行写操作}时，便发生了一次\textbf{确定性竞争（Determinacy Race）}。
+
+考虑一段仅有 5 行的极简 Cilk 缺陷程序（见图~\ref{fig:det-race-def} 与清单~\ref{lst:racy-inc}）：
+\begin{lstlisting}[language=C, label={lst:racy-inc}, caption={含确定性竞争的并行自增循环示例}]
+int x = 0;
+cilk_for (int i = 0; i < 2; ++i) {
+    x++;
+}
+assert(x == 2);
+\end{lstlisting}
+
+若按串行投影（将 \texttt{cilk\_for} 视为普通 \texttt{for}）执行，\texttt{x} 依次自增两次，断言 \texttt{x == 2} 恒成立。但一旦进入并行执行，我们需要借助\textbf{执行追踪图（Trace）}来刻画其真实依赖——\textbf{执行追踪图是一张有向无环图（DAG）}，顶点表示顺序执行的指令序列（称为\textbf{链 / Strand}），有向边表示先后执行依赖。务必注意区分\textbf{执行追踪 DAG} 与第 5 讲所学的\textbf{编译器控制流图（CFG）}：CFG 是编译器内部的静态程序表示，通常包含循环回边（有环）；而追踪 DAG 记录的是某次具体运行时已执行指令之间的偏序依赖，永远无环。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_det_race_def.jpg}
+\caption{确定性竞争的形式化定义以及两迭代并行自增循环的执行追踪 DAG 拓扑\vtag}
+\label{fig:det-race-def}
+\end{figure}
+\srcnote{00:15:30--00:19:05}
+
+\subsection{拆解 x++、顺序一致性交错与竞争四象限分类}
+
+经过第 4、第 5 讲对 x86-64 底层架构的训练，我们深知高级语言中的一条 \texttt{x++} 绝非单一不可分割的硬件操作。将其展开为更贴近汇编语义的三步微操作（见图~\ref{fig:closer-look}）：左分支（迭代 0）依次执行读入寄存器 \texttt{r1 = x}、寄存器自增 \texttt{r1++}、写回内存 \texttt{x = r1}；右分支（迭代 1）则在可能完全不同的物理核心上以寄存器 \texttt{r2} 并行执行对称的三步操作。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_closer_look.jpg}
+\caption{将高级语句 x++ 细化展开为底层寄存器加载、自增与写回三步指令的追踪 DAG\vtag}
+\label{fig:closer-look}
+\end{figure}
+\srcnote{00:19:05--00:20:20}
+
+两条逻辑并行分支之间没有任何依赖边，因此它们的底层指令可以按任意拓扑顺序交错推进。为了清晰推理并行行为，这里引入了一个极其深刻的基础假设——\textbf{顺序一致性（Sequential Consistency）}：将多核并行执行的效果视作在单一全局时间轴上，从各并行分支中逐条挑选就绪指令进行的\textbf{单步交错序列（Interleaving）}，而不必同时分析多条指令在物理微架构中重叠乱序执行的复杂细节（内存模型专题将深入探讨真实弱内存硬件对顺序一致性的偏离）。
+
+在顺序一致性模型下，观察图~\ref{fig:race-interleaving} 所示的 8 步致命交错序列：
+\begin{enumerate}
+  \item 第 1 步，分叉前初始化主存 \texttt{x = 0}；
+  \item 第 2–3 步，左分支读取 \texttt{r1 = x}（得 0）并自增 \texttt{r1++}（得 1），但尚未写回主存；
+  \item 第 4–6 步，调度切换至右分支，右分支同样从主存读出旧值 \texttt{r2 = x}（仍为 0）、自增 \texttt{r2++}（得 1），并抢先写回主存 \texttt{x = r2}（主存变为 1）；
+  \item 第 7 步，左分支继续执行写回 \texttt{x = r1}，把 1 覆盖写入主存，直接吞掉了右分支的增量；
+  \item 第 8 步，两分支汇合后执行 \texttt{assert(x == 2)}，此时主存 \texttt{x} 仅为 1，断言惨烈失败！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_race_interleaving.jpg}
+\caption{顺序一致性下的 8 步致命交错执行：两次自增相互覆盖导致最终 x=1 触发断言失败\vtag}
+\label{fig:race-interleaving}
+\end{figure}
+\srcnote{00:24:00--00:27:45}
+
+这一微型算例完美解释了竞态缺陷的隐蔽根源：如果左分支全部 3 条指令先跑完再跑右分支，结果是 2；如果右分支先跑完再跑左分支，结果也是 2；只有当两个分支在亿万条指令洪流中恰好以特定方式穿插交错时，错误才会露头。同时，从该图也能立即看清竞争判定的精确边界：左分支的读操作 \texttt{r1 = x} 与右分支的读操作 \texttt{r2 = x} 之间\textbf{并不构成竞争}（双方都只读未改写）；真正的竞争发生在“读 \texttt{x} 与写 \texttt{x}”以及“写 \texttt{x} 与写 \texttt{x}”之间。
+
+据此，可将逻辑并行指令 \texttt{A} 与 \texttt{B}（记作 $A \parallel B$）访问同一内存地址 \texttt{x} 的全部四种组合归纳为表~\ref{tab:race-types} 与图~\ref{fig:race-types}：只有双方全为只读时完全无竞争；一读一写构成\textbf{读竞争（Read Race）}，读者能否看到新值取决于调度运气；双双写入构成\textbf{写竞争（Write Race）}，最终留存哪一方的结果同样取决于谁最后落盘。当两段并行代码之间不存在任何确定性竞争时，称这两段代码相互\textbf{独立（Independent）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_race_types.jpg}
+\caption{两条逻辑并行指令访问同一内存位置时的竞争类型分类表与代码独立性定义\vtag}
+\label{fig:race-types}
+\end{figure}
+\srcnote{00:28:40--00:30:05}
+
+\begin{table}[H]
+\centering
+\caption{两条逻辑并行指令 $A \parallel B$ 访问同一地址 $x$ 的确定性竞争四象限分类}
+\label{tab:race-types}
+\begin{tabular}{@{}cccc@{}}
+\toprule
+指令 $A$ 操作 & 指令 $B$ 操作 & 竞争类型 & 典型非确定性后果 \\
+\midrule
+读（read） & 读（read） & 无竞争（none） & 始终安全，不改变共享内存状态 \\
+读（read） & 写（write） & 读竞争（read race） & $A$ 读到旧值还是新值取决于调度次序 \\
+写（write） & 读（read） & 读竞争（read race） & $B$ 读到旧值还是新值取决于调度次序 \\
+写（write） & 写（write） & 写竞争（write race） & 后写覆写先写，最终留存值不可预测 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{课堂思辨：有人会“故意”往代码里写竞争吗？}
+确定性竞争在绝大多数场景下都是必须消灭的严重缺陷。但主讲人在课堂抛出一个有趣的问题：“工程师偶尔会故意在代码里引入竞争，头号动因是什么？”答案直指本课程的核心信仰——\textbf{极致性能（Performance）}。在某些高度专业化的非确定性并行算法（例如异步松弛迭代或无锁搜索）中，容忍受控的非确定性可免除高昂的同步开销。不过 Leiserson 教授郑重告诫：非确定性并行编程属于高阶禁术，常规工程开发应当坚决杜绝确定性竞争，只在确有必要时才涉足非确定性设计。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章通过 Therac-25 与 2003 年北美大停电两起重大事故警示了竞态缺陷的破坏力与难复现性，严格界定了确定性竞争的定义及其与数据竞争的区别；通过将 \texttt{x++} 展开为寄存器读改写并在顺序一致性模型下构造 8 步致命交错，阐明了读竞争与写竞争如何破坏程序确定性。接下来，我们需要一把能够系统斩杀确定性竞争的“银弹”。
+
+% ============================================================================
+\section{竞争规避策略与 Cilksan 竞争检测器实战}
+\label{sec:cilksan}
+% ============================================================================
+
+既然仅靠肉眼审查与常规随机压力测试几乎不可能穷尽亿万种线程交错，性能工程师既要在编码阶段遵循清晰的防竞争纪律，更需要借助形式化算法驱动的自动化检测工具。本章先梳理 Cilk 编码防竞争的四大核心准则，再深入剖析 OpenCilk 斩杀确定性竞争的“银弹”——\textbf{Cilksan 竞争检测器}。
+
+\subsection{编写无竞争 Cilk 代码的四大实践准则}
+
+在日常编写 Cilk 程序时，只需牢记以下四条结构性纪律，便可从源头上规避绝大部分确定性竞争（见图~\ref{fig:avoiding-races}）：
+\begin{enumerate}
+  \item \textbf{\texttt{cilk\_for} 迭代严格独立}：并行循环的任意两次迭代之间不得访问同一内存地址且至少一方执行写操作。
+  \item \textbf{\texttt{cilk\_spawn} 与 \texttt{cilk\_sync} 之间父子代码独立}：在父函数派生子任务之后直至对应 \texttt{cilk\_sync} 之前，子任务（连同其递归派生或调用的全部后代代码）必须与父函数剩余代码及同级并发兄弟相互独立（多方只读同一变量完全安全，但不得一方修改而另一方读写）。
+  \item \textbf{分清“派生函数调用”与“派生语句块”的求值时机}：对于标准函数派生 \texttt{x = cilk\_spawn foo(a, b);}，实参 \texttt{a}、\texttt{b} 早在分叉发生前就已在父函数中串行求值，既不会彼此竞争，也不会与分叉后的父代码竞争；然而 OpenCilk 语法也允许直接派生整条语句（例如 \texttt{cilk\_spawn \{ x = foo(a, b); \}}），此时分叉发生在实参求值\textbf{之前}，实参求值过程本身就可能与父函数产生竞争，务必格外小心。
+  \item \textbf{警惕机器字长与紧致结构体的子字写竞争}：考察结构体 \texttt{struct \{ char a; char b; \} x;}，若两个并行分支分别只更新 \texttt{x.a} 和 \texttt{x.b}，逻辑上看似访问了不同字段，但在某些不支持单字节写入的处理器架构（或特定优化选项下），编译器会将两个 \texttt{char} 打包进同一个机器字并用读—掩码—写回整字的方式模拟子字更新，从而在硬件层人为制造出隐蔽的字级写竞争！所幸 \textbf{x86-64 硬件原生支持直接单字节写操作}，上述两个 \texttt{char} 成员在 x86-64 上并发修改是安全的；但若程序员自己在代码中用位掩码（Bit Masks）手动读写同一个整数里的不同比特域，由于本质上仍是整字读改写，即使在 x86-64 上依然会触发竞争！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_avoiding_races.jpg}
+\caption{规避确定性竞争的四项核心编码准则及紧致结构体字长掩码写竞争警示\vtag}
+\label{fig:avoiding-races}
+\end{figure}
+\srcnote{00:31:15--00:34:40}
+
+课堂上也有同学追问：“如果两个并行子任务同时调用同一个辅助函数，函数内部的局部变量会不会互相覆写？”答案非常明确：如果访问的是函数栈上的局部存储，由于每次函数实例化都在仙人掌栈上拥有独立的私有栈帧，绝不会冲突；但如果该辅助函数读写了静态变量或全局变量，则极易触发确定性竞争。
+
+\subsection{Cilksan 竞争检测器：数学保证、边界前提与报告精读}
+
+面对大型复杂代码库，光靠人工自律远远不够。OpenCilk 为此提供了堪称“屠龙银弹”的自动化工具——\textbf{Cilksan 竞争检测器}（见图~\ref{fig:cilksan-overview}）。编译时只需加入开关 \texttt{-fsanitize=cilk}，编译器便会对目标二进制插入内存访问与逻辑并行追踪插桩。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_cilksan_overview.jpg}
+\caption{Cilksan 竞争检测器的编译插桩机制、数学零漏报保证及全程序插桩前提\vtag}
+\label{fig:cilksan-overview}
+\end{figure}
+\srcnote{00:35:15--00:38:35}
+
+\begin{importantbox}{Cilksan 的“数学保证”究竟保证什么、不保证什么？}
+与市面上许多只能撞大运的“尽力而为（Best-effort）”线程竞争检测器截然不同，Cilksan 背后的 SP-Bags 类算法拥有严格的数学定理背书：
+\begin{itemize}
+  \item \textbf{它严格保证（针对给定输入）}：对于某份逻辑上本应确定性的 Cilk 程序，在某一组给定测试输入下，只要存在\textbf{任何一种可能的多核调度交错}会令其表现出与串行投影不同的行为，Cilksan \textbf{保证 100\% 捕获并定位出作案的竞争指令}；反之，若 Cilksan 在该输入下报告零竞争，即可数学认证该程序在该输入下严格无确定性竞争。
+  \item \textbf{它不保证的两项边界}：第一，Cilksan 是\textbf{动态运行时分析}而非静态编译期验证，它只证明“当前测试输入”安全，不能证明“所有可能输入”安全——因此开发者仍必须构建覆盖充分的回归测试输入集；第二，Cilksan 必须观测到全部内存读写，\textbf{必须对整个程序（包括链接的自定义库）实施全量插桩}，否则未插桩模块内部的竞争将成为盲区。
+\end{itemize}
+\end{importantbox}
+
+图~\ref{fig:cilksan-nqueens} 与图~\ref{fig:cilksan-report} 以一个存在隐蔽竞争的并行 $n$ 皇后程序 \texttt{nqueens.c}（$n = 12$，共 14200 组合法解）展示了 Cilksan 的实战威力。首先，在性能开销上，开启 Cilksan 插桩后的单输入检测耗时约为正常串行执行的常数倍——本例中约慢 \textbf{7 倍}，对于研发期调试与持续集成回归而言完全可接受。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_cilksan_nqueens.jpg}
+\caption{在存在竞态的并行 n 皇后程序上运行 Cilksan 的输出实况与约 7 倍常数级检测开销\vtag}
+\label{fig:cilksan-nqueens}
+\end{figure}
+\srcnote{00:38:38--00:40:10}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_cilksan_report.jpg}
+\caption{Cilksan 终端诊断报告逐行解析：左侧 ASCII 仙人掌栈图例与 nqueens.c 竞态精确定位\vtag}
+\label{fig:cilksan-report}
+\end{figure}
+\srcnote{00:40:10--00:43:05}
+
+仔细观察图~\ref{fig:cilksan-report} 左侧的 \texttt{nqueens.c} 源码片段，竞态成因一目了然：数组 \texttt{b} 在 \texttt{for} 循环外部仅分配了一次栈空间，每次迭代写入 \texttt{b[j] = i} 后便立即把指针 \texttt{b} 传给异步派生的子任务 \texttt{cilk\_spawn nqueens(n, j+1, b)}；于是父循环立刻进入下一次迭代覆写 \texttt{b[j]}，而刚刚派生的子任务正在 \texttt{memcpy} 中读取指针所指的数组内容！Cilksan 在运行结束时报告精准捕获 1 处核心竞争（并自动折叠抑制了 3479367 条同类重复报错），其右侧终端左边缘的 ASCII 仙人掌栈图例极其直观（注意报告中栈根 \texttt{main} 位于底部，向上生长以契合树形视图）：
+\begin{itemize}
+  \item \texttt{*}（星号）：标出直接发生冲突的两条竞态指令——第 87 行第 3 列对变量 \texttt{a} 的读（\texttt{Read}），与第 89 行第 10 列对同一内存地址（变量 \texttt{b}）的写（\texttt{Write}）；
+  \item \texttt{+}（加号）：标出从各自竞态指令向下回溯至公共祖先的独立调用/派生栈帧；
+  \item \texttt{|/}（分叉汇聚符）：标出两条并行执行路径在仙人掌栈上汇合的\textbf{公共调用上下文（Common calling context）}；
+  \item 下方缩进的 \textbf{Allocation context}：进一步追溯出冲突对象 \texttt{b} 究竟是在哪一行（第 86 行第 16 列）分配的内存，一直回溯至 \texttt{main}。
+\end{itemize}
+
+\begin{practicebox}{Leiserson 性能工程箴言：良好的代码卫生是高性能的前提}
+在竞争检测一节收尾时，Leiserson 教授抛出了贯穿全课的工程格言——\textbf{“Good code hygiene enables fast code（良好的代码卫生催生高性能代码）”}（见图~\ref{fig:code-hygiene}）：始终坚守“代码时刻保持正确”的不变量，依靠高度自动化的回归测试与 Cilksan 守住每一笔小步修改；如果代码结构混乱且缺乏测试，连续做五次激进优化后才惊觉早已引入隐蔽缺陷，排查泥潭将彻底吞噬所有优化收益。
+\end{practicebox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_code_hygiene.jpg}
+\caption{高效性能工程三大原则：坚守正确性不变量、重度自动化回归与尊重源码整洁\vtag}
+\label{fig:code-hygiene}
+\end{figure}
+\srcnote{00:43:05--00:44:40}
+
+\subsection{本章小结}
+
+本章完成了从“认识竞争”到“根治竞争”的实战闭环：在编码层面遵守迭代独立、父子区间独立、区分实参求值时序与警惕子字掩码写四大原则；在验证层面借助 \texttt{-fsanitize=cilk} 启动 Cilksan，仅需约 7 倍的常数级调试开销即可针对给定输入提供数学零漏报的竞争认证，并通过清晰的 ASCII 仙人掌栈报告直达冲突源码行与内存分配点，践行“正确性不变量先行”的工程铁律。
+
+% ============================================================================
+\section{并行执行模型：Strand 链、激活帧与追踪 DAG}
+\label{sec:trace-dag}
+% ============================================================================
+
+扫清确定性竞争、守住程序正确性之后，课程正式进入本讲最具理论魅力的下半场：\textbf{究竟什么叫做“并行度（Parallelism）”？我们该如何摆脱“这段代码比那段更并行”之类的含糊挥手，用严谨数学对其进行精确量化？}本章首先建立刻画动态并行执行的统一数学模型——\textbf{执行追踪 DAG（Trace DAG）}。
+
+\subsection{以彩色 fib(4) 动态展开理解 Strand 与激活帧}
+
+回到经典的 Cilk 递归函数 \texttt{fib(n)}。为了把静态源码精确映射到动态执行流，Leiserson 教授将 \texttt{fib} 函数体按并行控制关键字切分为三段纯串行指令片段，并用三种鲜明颜色加以区分（见图~\ref{fig:fib-exec-model}）：
+\begin{itemize}
+  \item \textbf{品红段（Magenta）}：函数入口至 \texttt{cilk\_spawn} 之前的所有串行指令（含递归终止判断及实参 \texttt{n - 1} 求值）；
+  \item \textbf{黄绿段（Chartreuse）}：从 \texttt{cilk\_spawn} 之后至 \texttt{cilk\_sync} 之间的续体（Continuation）指令（含计算 \texttt{n - 2} 并发起普通递归调用 \texttt{fib(n - 2)}）；
+  \item \textbf{天蓝段（Cerulean）}：\texttt{cilk\_sync} 汇合之后的收尾串行指令（执行 \texttt{return x + y;}）。
+\end{itemize}
+
+每一段内部不含任何并行控制关键字（无 \texttt{spawn}、无 \texttt{sync}、无派生返回）的纯串行指令序列，被称为一条\textbf{链（Strand）}。在图~\ref{fig:fib-exec-model} 中，每个圆角矩形代表一次函数调用在栈上创建的\textbf{激活帧（Activation Frame）}（深色底表示经由 \texttt{cilk\_spawn} 派生的子帧，浅色底表示经由普通 C 调用创建的子帧），而嵌入在激活帧内部的彩色圆点正是一条条 Strand 节点。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_fib_exec_model.jpg}
+\caption{fib(4) 彩色动态执行模型展开图：激活帧、三色 Strand 链与处理器无关并行语义\vtag}
+\label{fig:fib-exec-model}
+\end{figure}
+\srcnote{00:46:15--00:51:15}
+
+追踪 \texttt{fib(4)} 的动态展开过程：入口先执行 \texttt{fib(4)} 的品红链，随即分叉派生出深色激活帧 \texttt{fib(3)}；此时 \texttt{fib(3)} 的品红链与 \texttt{fib(4)} 自身的黄绿续体链彼此无依赖，可以并发推进；随后 \texttt{fib(4)} 的黄绿链通过普通函数调用进入浅色帧 \texttt{fib(2)}，且 \texttt{fib(4)} 必须同时等待左子帧 \texttt{fib(3)} 与右子帧 \texttt{fib(2)} 全部返回后，方可执行最终的天蓝链完成收尾。
+
+关于为什么对 \texttt{fib(n - 2)} 采用普通调用而非再次 \texttt{cilk\_spawn}，课堂答疑给出了清晰量化：一次 \texttt{cilk\_spawn} 的局部开销虽远低于操作系统线程创建，但仍略高于普通函数调用（在优秀 Cilk 实现中通常低于普通调用开销的 3 倍左右），由于父函数派生完左分支后闲着也是闲着，直接亲手调用右分支即可省去多余的派生开销。
+
+\subsection{追踪 DAG 形式化定义、四类边与 18 节点测验图}
+
+剥离外围的圆角激活帧外壳，只保留 Strand 节点与有向依赖边，便得到了并行计算分析的基石模型——\textbf{执行追踪 DAG} $G = (V, E)$（见图~\ref{fig:trace-dag} 与表~\ref{tab:dag-edges}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_trace_dag.jpg}
+\caption{执行追踪 DAG 形式化定义：初始/终止链、最大串行 Strand 与四类有向依赖边\vtag}
+\label{fig:trace-dag}
+\end{figure}
+\srcnote{00:53:14--00:55:10}
+
+\begin{table}[H]
+\centering
+\caption{执行追踪 DAG $G = (V, E)$ 中的四类有向依赖边及其几何与控制流语义}
+\label{tab:dag-edges}
+\begin{tabular}{@{}p{0.18\textwidth}p{0.16\textwidth}p{0.58\textwidth}@{}}
+\toprule
+边类型 & 图示方向 & 依赖语义说明 \\
+\midrule
+派生边（spawn edge） & 斜向下 & 父链执行 \texttt{cilk\_spawn} 启动新子帧首条链的触发依赖 \\
+调用边（call edge） & 斜向下 & 父链执行普通函数调用进入被调帧首条链的同步控制转移 \\
+续体边（continue edge） & 水平向右 & 同一激活帧内从当前链流向下一条串行续体链的先后依赖 \\
+返回边（return edge） & 斜向上 & 子帧（无论派生还是普通调用）完工后向父帧汇合点返回的依赖 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在绘图与分析中，通常把相邻不含并行的指令尽量合并为\textbf{极大链（Maximal Strand）}以保持图面紧凑（理论上把每条单指令视作独立链亦完全等价）。更重要的是，整张追踪 DAG 完全具备\textbf{处理器无关性（Processor-Oblivious）}——源码和追踪图里只字未提“物理核心”或“线程”概念，只忠实刻画计算内在的偏序依赖，至于运行时将其调度到 2 核还是 64 核，完全交给动态调度器。
+
+\begin{knowledgebox}{再次辨析：执行追踪 DAG 与编译器控制流图（CFG）}
+两者虽同为有向图，但所处维度截然不同：编译器 CFG 是\textbf{静态代码结构图}，节点是基本块，因存在循环与条件跳转而普遍含环；执行追踪 DAG 则是\textbf{某次具体输入下的动态执行历史图}，循环已被彻底展开为先后实例，节点是执行过的指令链，边代表严格的时间先后因果依赖，因此必然是一张有向无环图（DAG）。
+\end{knowledgebox}
+
+为检验直觉究竟靠不靠谱，Leiserson 教授抛出一道经典课堂测验（见图~\ref{fig:example-dag}）：给定一张含 18 个节点的通用追踪 DAG，假设每个 Strand 耗时均为 1 个单位时间，这张图能够达到的最大可能加速比（即并行度）最接近 1、2、3、4、5、6 中的哪一个数字？课堂实时投票结果五花八门——选 5 的人数居然遥遥领先，其次是 2、3、4。连教授自己也坦承，当初第一眼凭肉眼估测时同样严重高估了它的并行度。下一章我们将用严格的数学工具揭晓令人大跌眼镜的精确答案。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_example_dag.jpg}
+\caption{18 节点通用执行追踪 DAG 的并行度课堂盲猜测验图（假设每节点耗时 1 单位时间）\vtag}
+\label{fig:example-dag}
+\end{figure}
+\srcnote{00:56:35--00:58:30}
+
+\subsection{本章小结}
+
+本章完成了并行计算从“直觉描述”向“数学建模”的关键一跃：通过将动态执行的串行片段抽象为极大链（Strand），用派生、调用、续体、返回四类有向依赖边连接成无环追踪 DAG $G = (V, E)$，彻底剥离了具体处理器核数与线程细节的干扰。面对 18 节点示例 DAG 暴露出的肉眼估算失准问题，下一章将正式引入阿姆达尔定律与更具洞察力的工作量—跨度分析体系。
+
+% ============================================================================
+\section{量化并行度：阿姆达尔定律、工作量与跨度定律}
+\label{sec:work-span}
+% ============================================================================
+
+上一章留下的悬念引人深思：为什么面对一张区区 18 个节点的追踪 DAG，连经验丰富的工程师凭肉眼估测也会大幅偏离真实并行度？本章将从计算机体系结构史上的经典起点——\textbf{阿姆达尔定律（Amdahl's Law）}——出发，指出其作为上界工具的粗糙局限，进而构建现代并行算法分析最优雅、最锐利的数学基石：\textbf{工作量（Work）}、\textbf{跨度（Span）}、\textbf{双定律}与\textbf{并行度（Parallelism）}。
+
+\subsection{阿姆达尔定律的历史语境、现实反例与弱上界局限}
+
+Gene M. Amdahl 是 20 世纪六七十年代统治大型机时代的 IBM System/360（及后续 System/370）总架构师。后世广为流传并被称为\textbf{阿姆达尔定律}的核心直觉简明而锋利（见图~\ref{fig:amdahl-law}）：假如一个应用程序有 50\% 可并行执行、另 50\% 必须严格串行执行，那么哪怕可并行部分在无穷多核心上奇迹般耗时为零，剩余的串行部分仍需耗费原本一半的时间，因此整体加速比绝对不可能超过 2 倍。一般地，若程序必须串行执行的比例为 $\alpha$，则无论投入多少处理器，整体加速比 $S$ 均受限于：
+\begin{equation}
+\label{eq:amdahl}
+S \le \frac{1}{\alpha}
+\end{equation}
+其中：
+\begin{itemize}
+  \item $S$ 表示并行程序相对串行版本能够取得的最大理论加速比；
+  \item $\alpha \in (0, 1]$ 表示整个计算中无法被并行化、必须严格顺序执行的工作占比。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_amdahl_law.jpg}
+\caption{Gene M. Amdahl 与阿姆达尔定律：串行占比决定无论多少核心都无法逾越的加速比天花板\vtag}
+\label{fig:amdahl-law}
+\end{figure}
+\srcnote{00:58:35--01:02:15}
+
+历史上，阿姆达尔定律曾长期被用作“多核并行徒劳无益论”的武器——反对者宣称真实应用总有串行瓶颈，投入再多硬件也换不来像样加速。然而事实证明这种悲观论断忽视了三类极为普遍的现实场景：
+\begin{enumerate}
+  \item \textbf{极低串行占比的算力密集领域}：机器学习训练、大规模数值计算与视觉图像处理等核心负载中，串行占比往往微乎其微，蕴含海量可挖掘并行度；
+  \item \textbf{聚焦局部响应时间}：许多系统并不要求加速整个程序生命周期，而只需极速压缩用户交互等待的那一小段关键响应路径；
+  \item \textbf{固定时间盒（Time-box）实时约束}：例如以每秒 60 帧流畅运行的实时游戏动画，每帧渲染的硬性时间盒上限约为 \textbf{16 毫秒}；为抵御不可控的系统性能抖动与其他开销，游戏引擎架构师通常把实际可用渲染预算进一步收紧至约 \textbf{13 毫秒}——在固定预算内，并行化能显著提升单帧可承载的画面复杂度与物理精度。
+\end{enumerate}
+
+更重要的是，从算法分析的精度来看，阿姆达尔定律给出的上界往往\textbf{过于宽松}。把它套用到上一章的 18 节点示例追踪 DAG 上（见图~\ref{fig:amdahl-weak-bound}）：整张图中只有首尾加中间共 3 个节点必须完全独占执行（毫无任何其他并行节点可同时推进），因此按阿姆达尔定律估算串行占比为 $\alpha = 3 / 18 = 1 / 6$，推导出加速比上界为 6。然而，这个 6 究竟离真实上限有多远？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_amdahl_weak_bound.jpg}
+\caption{将阿姆达尔定律套用于 18 节点追踪 DAG 仅能推出宽松且失真的加速比上界 6\vtag}
+\label{fig:amdahl-weak-bound}
+\end{figure}
+\srcnote{01:02:18--01:03:15}
+
+\subsection{工作量、跨度与并行计算双定律}
+
+为了获得既简洁又精确的紧致刻画，引入理想并行机模型下的核心记号：记 $T_P$ 为计算在 $P$ 个处理器上的执行时间。由此引出刻画任何并行计算的两个最本质度量（见图~\ref{fig:work-span-laws}）：
+\begin{itemize}
+  \item \textbf{工作量（Work，$T_1$）}：仅使用 1 个处理器顺序执行整张追踪 DAG 所需的总时间，等于图中所有 Strand 耗时之和。第 2 讲学习的绝大多数 Bentley 规则，本质上都是致力于削减 $T_1$。在 18 节点单位时间示例图中，$T_1 = 18$。
+  \item \textbf{跨度（Span，$T_\infty$）}：拥有无穷多处理器且零调度开销时的最短执行时间，亦称为\textbf{关键路径长度（Critical-path Length）}或\textbf{计算深度（Computational Depth）}，在图论上精确等于追踪 DAG 中\textbf{最长有向路径的节点耗时之和}。在 18 节点示例图中，沿高亮关键路径逐一计数可得 $T_\infty = 9$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_work_span_laws.jpg}
+\caption{18 节点追踪 DAG 的工作量 T1=18、关键路径跨度 T\_inf=9 以及工作定律与跨度定律\vtag}
+\label{fig:work-span-laws}
+\end{figure}
+\srcnote{01:03:35--01:07:48}
+
+由工作量与跨度立即导出两条如同物理守恒律般坚不可摧的下界定理（Leiserson 教授幽默地解释之所以称为“定律”而非“引理”，是为了在影响力上与阿姆达尔“定律”分庭抗礼）：
+\begin{equation}
+\label{eq:work-span-laws}
+T_P \ge \frac{T_1}{P}, \qquad T_P \ge T_\infty
+\end{equation}
+其中：
+\begin{itemize}
+  \item $T_P$ 表示在 $P$ 个理想处理器上完成整张追踪 DAG 的实际运行时间；
+  \item $T_P \ge T_1 / P$ 称为\textbf{工作定律（Work Law）}——用反证法极易证明：每步 $P$ 个处理器最多完成 $P$ 单位工作，若耗时 $T_P < T_1 / P$，则总完成工作量至多为 $P \cdot T_P < T_1$，根本不可能做完所有工作；
+  \item $T_P \ge T_\infty$ 称为\textbf{跨度定律（Span Law）}——一台有限核机器绝不可能比拥有无穷多核心的理想机器跑得更快（因为无穷核机器总能直接模拟任意有限核机器的执行轨迹）。
+\end{itemize}
+
+\subsection{加速比三态与并行度精确计算（18 节点 DAG 与 fib(4)）}
+
+借助 $T_1$ 与 $T_P$，我们将 $P$ 个处理器上的\textbf{加速比（Speedup）}严格定义为单核耗时与 $P$ 核耗时之比（见图~\ref{fig:speedup-types}）：
+\begin{equation}
+\label{eq:speedup}
+\operatorname{Speedup}(P) = \frac{T_1}{T_P} \le P
+\end{equation}
+其中：
+\begin{itemize}
+  \item 当 $T_1 / T_P = P$ 时，称为\textbf{（完美）线性加速比（Linear Speedup）}，意味着投入 $P$ 倍核心换回整整 $P$ 倍提速；
+  \item 当 $T_1 / T_P < P$ 时，称为\textbf{亚线性加速比（Sublinear Speedup）}，是工程中最常见情形；
+  \item 当 $T_1 / T_P > P$ 时，称为\textbf{超线性加速比（Superlinear Speedup）}——在理想工作定律下这在数学上是不可能的；不过主讲人也补充了真实硬件中的一个微幅例外：增加处理器核心数通常会同步带来更大的总片上缓存容量，改善数据局部性后偶尔可能观测到几个百分点的轻微超线性加速。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_speedup_types.jpg}
+\caption{加速比严格定义及线性、亚线性与理想模型下不可达的超线性加速比分类\vtag}
+\label{fig:speedup-types}
+\end{figure}
+\srcnote{01:08:05--01:09:34}
+
+现在终于可以揭开“究竟什么是并行度”的终极定义！跨度定律规定 $T_P \ge T_\infty$，因此无论核数 $P$ 增至多大，加速比 $T_1 / T_P$ 永远不可能超越 $T_1 / T_\infty$。我们正式定义计算的\textbf{并行度（Parallelism）} $\bar{P}$ 为工作量与跨度之比（见图~\ref{fig:parallelism-def}）：
+\begin{equation}
+\label{eq:parallelism}
+\bar{P} = \frac{T_1}{T_\infty}
+\end{equation}
+其中：
+\begin{itemize}
+  \item $T_1$ 表示程序总工作量，$T_\infty$ 表示最长关键路径跨度；
+  \item $\bar{P} = T_1 / T_\infty$ 具有双重直观含义：它既是该计算在任意核数下可能达到的\textbf{理论最大加速比}，也是沿关键路径跨度平均每一步所蕴含的\textbf{平均可并行工作量}。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_parallelism_def.jpg}
+\caption{并行度严格定义 T1/T\_inf 揭晓 18 节点追踪 DAG 的精确并行度仅为 2\vtag}
+\label{fig:parallelism-def}
+\end{figure}
+\srcnote{01:09:35--01:10:25}
+
+回头揭晓上一章 18 节点测验 DAG 的悬念：因为 $T_1 = 18$ 且 $T_\infty = 9$，其真实并行度恰好为 $\bar{P} = 18 / 9 = \mathbf{2}$！阿姆达尔定律草率给出的上界 6 与绝大多数同学凭直觉选出的 5 均严重高估了它的并行潜力。
+
+再来看图~\ref{fig:fib4-parallelism} 中 \texttt{fib(4)} 追踪 DAG 的精确验算：逐一清点全部 Strand 节点，总工作量 $T_1 = 17$。接着在课堂测验“跨度 $T_\infty$ 是多少”时，绝大多数同学顺着最左侧路径直下直上数出了 7；然而真正最长的关键路径暗藏一处极易漏看的“狡猾拐弯”——在 \texttt{fib(2)} 帧中，先走品红链（3）、水平经过黄绿续体链（4）、再调用右侧叶子 \texttt{fib(0)}（5）、返回天蓝链（6），随后依次返回 \texttt{fib(3)} 天蓝链（7）与 \texttt{fib(4)} 天蓝链（8），全长实为 $T_\infty = \mathbf{8}$！由此算得 \texttt{fib(4)} 的精确并行度为 $T_1 / T_\infty = 17 / 8 = \mathbf{2.125}$。这意味着对小规模 \texttt{fib(4)} 而言，动用远超 2 个核心几乎榨不出额外收益（当然，随着 $n$ 增大，递归斐波那契的并行度将呈指数级暴涨）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_fib4_parallelism.jpg}
+\caption{fib(4) 追踪图精确计算实例：工作量 17、隐蔽关键路径跨度 8 与并行度 2.125\vtag}
+\label{fig:fib4-parallelism}
+\end{figure}
+\srcnote{01:10:27--01:12:22}
+
+\begin{importantbox}{为何工作量—跨度模型全面碾压阿姆达尔定律}
+阿姆达尔定律只能粗暴地把程序一刀切为“纯串行”和“无限并行”两块，根本看不见复杂依赖图内部由多段部分并行路径交织而成的关键路径；而工作量 $T_1$ 与跨度 $T_\infty$ 精确捕捉了执行 DAG 的全局拓扑瓶颈，不仅瞬间给出严丝合缝的加速比天花板 $T_1 / T_\infty$，更将成为第 7 章推导出多核真实运行时间上界的核心参数。
+\end{importantbox}
+
+\begin{warningbox}{计算追踪图跨度时的常见盲区：别漏掉水平续体边！}
+在 \texttt{fib(4)} 算例中，多数人误算跨度为 7 而非 8，根源在于只盯着最深的左派生分支，忽略了同一激活帧内“品红链 $\rightarrow$ 水平续体边 $\rightarrow$ 黄绿链 $\rightarrow$ 调用子帧 $\rightarrow$ 返回天蓝链”往往比直接走左派生分支多出 1 条黄绿续体链！手算任何追踪 DAG 的跨度时，务必按拓扑序对每个节点执行动态规划 $\text{dist}(v) = w(v) + \max_{(u,v) \in E} \text{dist}(u)$，切忌仅凭肉眼走单一支路。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章以工作量 $T_1$ 与跨度 $T_\infty$ 为支柱，系统建立了量化并行度的理论标尺：通过反衬阿姆达尔定律（$S \le 1/\alpha$）在 18 节点 DAG 上仅得出宽松上界 6 的不足，推导出工作定律 $T_P \ge T_1/P$、跨度定律 $T_P \ge T_\infty$ 以及精确并行度 $\bar{P} = T_1 / T_\infty$，并亲手算出 18 节点 DAG 并行度为 2、\texttt{fib(4)} 并行度为 $17/8 = 2.125$。现实中面对动辄数十亿节点的真实程序，我们显然不可能手工数点——下一章介绍自动化测量工具 Cilkscale。
+
+% ============================================================================
+\section{可扩展性实测工具：Cilkscale 与快速排序剖析}
+\label{sec:cilkscale}
+% ============================================================================
+
+理论公式虽优美，但在真实的 C/C++ 大型工程项目中，一次运行可能展开数亿乃至数万亿条 Strand，手工计算 $T_1$ 与 $T_\infty$ 绝无可能。OpenCilk 为此配套了功能强大的自动化可扩展性分析器——\textbf{Cilkscale}（设计理念类比 Intel 的 Cilkview 工具）。本章通过一个并行快速排序实战案例，系统解析 Cilkscale 如何把抽象的工作定律与跨度定律转化为一目了然的工程诊断图表。
+
+\subsection{Cilkscale 三合一架构与快速排序并行剖析}
+
+与 Cilksan 类似，Cilkscale 同样依托 OpenCilk 编译器自动插桩技术，在单次串行受控执行期间自动精确追踪并累计整段程序（或指定热点代码区间）的工作量 $T_1$ 与关键路径跨度 $T_\infty$。在工具形态上，Cilkscale 将三大核心能力融为一体：
+\begin{enumerate}
+  \item \textbf{分析器（Analyzer）}：通过编译器插桩精确测算 $T_1$、$T_\infty$ 与并行度 $T_1/T_\infty$，并同步估算计入调度通信成本后的“负担跨度（Burdened Span）”与负担并行度；
+  \item \textbf{自动基准测试器（Autobenchmarker）}：无需手写繁琐测试脚本，自动在不同工作线程数（$P = 1, 2, 3, \dots, 40$）下重复执行目标程序并采集真实运行时间；
+  \item \textbf{可视化绘图器（Visualizer）}：将理论上下界曲线与多核实测散点绘制在同一坐标系下，直观揭示程序扩展瓶颈究竟来自算法并行度不足，还是来自硬件带宽与调度开销。
+\end{enumerate}
+
+课堂上选取了经典的快速排序 \texttt{qsort}（在 1000 万整数数组上测试）作为剖析对象（见图~\ref{fig:quicksort-code} 与清单~\ref{lst:qsort}）。观察代码结构可见：虽然左右两个递归子问题 \texttt{qsort(begin, middle)} 与 \texttt{qsort(middle + 1, end)} 可以轻易地用 \texttt{cilk\_spawn} 并行分叉，但每一层递归入口处的线性时间划分函数 \texttt{partition(begin, end - 1, last)} 却是纯串行执行的——随着递归深度展开，顶层高达 1000 万次比较交换的串行 \texttt{partition} 将死死拉长整棵追踪 DAG 的跨度 $T_\infty$！
+
+\begin{lstlisting}[language=C, label={lst:qsort}, caption={待 Cilkscale 剖析的快速排序递归骨架（顶层串行 partition 构成跨度瓶颈）}]
+static void qsort(int *begin, int *end) {
+    if (begin < end) {
+        int last = *(end - 1);
+        // linear-time partition (serial bottleneck!)
+        int *middle = partition(begin, end - 1, last);
+        // move pivot to middle
+        swap(end - 1, middle);
+        // recurse (spawnable in parallel)
+        qsort(begin, middle);
+        qsort(middle + 1, end);
+    }
+}
+\end{lstlisting}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_quicksort_code.jpg}
+\caption{并行快速排序源码示例：左右递归可并行分叉但线性划分 partition 保持串行\vtag}
+\label{fig:quicksort-code}
+\end{figure}
+\srcnote{01:13:05--01:13:20}
+
+\subsection{精读 Cilkscale 双图与四条核心性能边界曲线}
+
+运行 Cilkscale 对上述并行快速排序进行自动测绘，得到图~\ref{fig:cilkscale-viz} 所示的左右双图（左图为运行时间随工作线程数的下降曲线，右图为加速比随工作线程数的爬升曲线），紫色圆点代表自动基准测试在各核数下采得的真实观测值。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_cilkscale_viz.jpg}
+\caption{Cilkscale 自动基准测试在 1 至 40 核上绘制的实测运行时间与实测加速比曲线\vtag}
+\label{fig:cilkscale-viz}
+\end{figure}
+\srcnote{01:13:20--01:13:56}
+
+聚焦信息密度最高的右侧加速比分析图（见图~\ref{fig:cilkscale-bounds}），图中共叠加了四条极具诊断价值的曲线与散点：
+\begin{itemize}
+  \item \textbf{深绿斜线（Perfect linear speedup）}：对应工作定律 $T_1 / T_P \le P$，代表斜率为 1 的完美线性加速比理想线；
+  \item \textbf{黄褐水平线（Span bound）}：对应跨度定律 $T_1 / T_P \le T_1 / T_\infty$，代表由算法固有并行度决定的绝对天花板。在本例 1000 万规模输入下，该水平线仅停留在接近 \textbf{20} 的高度（约 18.5）——主讲人评价对于现代多核服务器而言，“不到 20 的并行度相当平庸”，恰恰暴露了串行 \texttt{partition} 的跨度拖累；
+  \item \textbf{青色曲线（Burdened-dag bound）}：在理想追踪 DAG 基础上叠加每次工作窃取与跨核迁移的典型运行时调度开销后给出的现实下界预测曲线；
+  \item \textbf{紫色实测散点（Observed）}：真实机器上运行 1 至 40 个工作线程测得的实际加速比。可见当核心数超过 20 以后，实测加速比彻底走平在约 10 倍左右，继续堆砌核心毫无收益。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_cilkscale_bounds.jpg}
+\caption{Cilkscale 加速比分析图全景：工作定律斜线、跨度并行度水平线、负担界与实测散点\vtag}
+\label{fig:cilkscale-bounds}
+\end{figure}
+\srcnote{01:13:56--01:14:46}
+
+\begin{knowledgebox}{如何通过 Cilkscale 四条曲线一眼定位性能瓶颈？}
+借助 Cilkscale 加速比图，性能工程师可以像医生读心电图一样迅速锁定病灶：
+\begin{enumerate}
+  \item \textbf{若黄褐水平线（$T_1/T_\infty$）本身很低}（如本例不足 20）：说明病根在\textbf{算法层面}——程序中存在未并行化的厚重串行瓶颈（例如本例的串行 \texttt{partition}），必须改写算法削减跨度 $T_\infty$；
+  \item \textbf{若水平线很高，但青色负担界明显下沉}：说明并行粒度过细导致派生与窃取开销吞噬收益，应考虑适当粗化递归基线或循环粒度；
+  \item \textbf{若理论界与负担界都很高，但紫色实测散点大幅落后}：说明遭遇了\textbf{硬件底层瓶颈}——通常是共享主存带宽饱和、缓存行伪共享冲突或核心间 NUMA 访存拥塞。
+\end{enumerate}
+\end{knowledgebox}
+
+\begin{practicebox}{工程启示：为什么并行度仅等于核数远远不够？}
+细心观察图~\ref{fig:cilkscale-bounds} 会发现一个发人深省的现象：当工作线程数 $P = 20$ 时，虽然程序的理论并行度也接近 20，但实测加速比却只拿到约 8 倍，连线性加速比的一半都不到！这绝非偶然——下一章的贪心调度定理将从数学上严格证明，为了在 $P$ 个处理器上逼近完美线性加速比，算法必须具备远大于 $P$ 的充裕并行度（通常要求达到核数的 10 至 20 倍）。
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章展示了将工作量/跨度理论落地为日常性能工程诊断利器的 OpenCilk 核心工具 Cilkscale。它集插桩分析、多核自动基准测试与理论边界可视化于一身；通过剖析 1000 万规模并行快速排序的加速比图，清晰揭示了工作定律线、跨度水平线（约 20）、负担 DAG 界与实测散点之间的诊断关系，并自然引出了一个关键理论追问：真实调度器究竟需要多高的并行度，才能在 $P$ 个核心上跑出接近 $P$ 倍的线性加速？
+
+% ============================================================================
+\section{贪心调度理论、并行松弛度与 OpenCilk 性能界}
+\label{sec:greedy-sched}
+% ============================================================================
+
+前两章分别确立了工作定律（$T_P \ge T_1/P$）与跨度定律（$T_P \ge T_\infty$）这两条下界——它们告诉我们“程序最快不可能快过多少”，却尚未回答工程师最关心的正面问题：\textbf{一个合理的调度器究竟能保证程序最慢不会慢过多少？}本章将介绍调度理论中最核心、最优雅的一条定理——\textbf{贪心调度定理（Greedy Scheduling Theorem）}，给出其仅需两行计数的精妙证明，进而导出决定多核扩展成败的\textbf{并行松弛度（Parallel Slackness）}法则与 OpenCilk 随机化工作窃取性能界。
+
+\subsection{集中式理想贪心调度模型：完整步与不完整步}
+
+在真实的 OpenCilk 运行时中，动态调度器是高度复杂的分布式工作窃取系统（见图~\ref{fig:scheduling-arch}）。为了直击调度效率的数学本质，我们先考察一个理想化的\textbf{集中式贪心调度器（Centralized Greedy Scheduler）}，假设机器零调度开销且每条 Strand 耗时 1 个单位时间。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_scheduling_arch.jpg}
+\caption{Cilk 动态调度抽象：从集中式理想贪心调度切入分析追踪 DAG 到多核硬件的映射效率\vtag}
+\label{fig:scheduling-arch}
+\end{figure}
+\srcnote{01:14:50--01:15:25}
+
+在追踪 DAG 执行过程中的任意时刻，当某条 Strand 的\textbf{所有前驱节点均已执行完毕}时，称该 Strand 处于\textbf{就绪（Ready）}状态。贪心调度的核心思想朴素至极：\textbf{每一步都尽可能多地并行执行就绪节点}。由此将整场执行的所有时间步划分为泾渭分明的两类（以 $P = 3$ 处理器为例，见图~\ref{fig:greedy-complete} 与图~\ref{fig:greedy-incomplete}）：
+\begin{itemize}
+  \item \textbf{完整步（Complete Step）}：当前至少有 $P$ 条就绪 Strand（例如图~\ref{fig:greedy-complete} 中有 5 个就绪节点而 $P = 3$）。此时贪心调度器任选其中任意 $P$ 条同步执行，全部 $P$ 个核心满载运转、零核心闲置。哪怕调度器选错了“不够聪明”的 3 个节点（导致下一步没有解锁任何新后继），这一步依然实打实推进了 $P$ 单位有效工作！
+  \item \textbf{不完整步（Incomplete Step）}：当前就绪 Strand 数量严格少于 $P$ 条（例如图~\ref{fig:greedy-incomplete} 中只剩 2 个就绪节点而 $P = 3$）。此时贪心调度器别无选择，只能把\textbf{所有}就绪节点一股脑全部派发执行，剩余处理器被迫空转。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_greedy_complete.jpg}
+\caption{贪心调度完整步演示（P=3）：5 个就绪节点中任选 3 个满载并发执行\vtag}
+\label{fig:greedy-complete}
+\end{figure}
+\srcnote{01:15:30--01:17:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_greedy_incomplete.jpg}
+\caption{贪心调度不完整步演示（P=3）：就绪节点不足 3 个时被迫全部执行且部分核心空转\vtag}
+\label{fig:greedy-incomplete}
+\end{figure}
+\srcnote{01:17:00--01:17:30}
+
+\subsection{贪心调度定理 [G68, B75, EZL89] 与双步计数证明}
+
+既然完整步核核满载、唯有不完整步会浪费算力，那么只要能严格限制不完整步的总次数，就能牢牢框住总运行时间！由此诞生了被 Leiserson 教授誉为“如果调度理论里你只想记住一条定理，那就记住这一条”的经典定理——\textbf{贪心调度定理}（由 Graham 1968、Brent 1975、Eager–Zahorjan–Lazowska 1989 奠基，见图~\ref{fig:greedy-theorem}）：
+
+\begin{equation}
+\label{eq:greedy-theorem}
+T_P \le \frac{T_1}{P} + T_\infty
+\end{equation}
+其中：
+\begin{itemize}
+  \item $T_P$ 表示任意贪心调度器在 $P$ 个理想处理器上完成追踪 DAG 的总步数；
+  \item $T_1 / P$ 恰好是工作定律给出的下界，同时严格上界了整个执行过程中\textbf{完整步}的总数；
+  \item $T_\infty$ 恰好是跨度定律给出的下界，同时严格上界了整个执行过程中\textbf{不完整步}的总数。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_greedy_theorem.jpg}
+\caption{贪心调度定理 [G68, B75, EZL89] 及其通过剩余未执行 DAG 跨度递减完成的严格证明\vtag}
+\label{fig:greedy-theorem}
+\end{figure}
+\srcnote{01:17:30--01:20:00}
+
+这条定理的证明之短小、之巧妙令人拍案叫绝，只需分别计数两类步骤即可一击毙命：
+\begin{enumerate}
+  \item \textbf{完整步总数 $\le T_1 / P$}：每一个完整步都确凿执行了整整 $P$ 个单位工作量；如果完整步次数超过 $T_1 / P$，累计完成的工作量将严格大于 $T_1$，与整张图总共只有 $T_1$ 工作量矛盾。
+  \item \textbf{不完整步总数 $\le T_\infty$}：考虑在某一不完整步开始瞬间，由所有\textbf{尚未执行}节点构成的剩余追踪子图 $G'$。考察 $G'$ 中的任意一条最长路径（其长度等于 $G'$ 的剩余跨度）：这条最长路径的\textbf{起始节点}在 $G'$ 中没有任何未执行的前驱，因此它必然已经处于\textbf{就绪状态}！而在不完整步中，贪心调度器执行了\textbf{全部}就绪节点——这意味着 $G'$ 中\textbf{每一条最长路径的首节点都在这一步被同时砍掉}，于是剩余子图 $G'$ 的跨度必然严格减少 1！既然初始跨度仅为 $T_\infty$，每发生一次不完整步剩余跨度就稳减 1，故不完整步的总次数绝不可能超过 $T_\infty$。
+\end{enumerate}
+
+将两项上界相加，立得总步数 $T_P = (\text{完整步数}) + (\text{不完整步数}) \le T_1 / P + T_\infty$，证毕！
+
+\begin{importantbox}{贪心调度定理的几何直觉：双下界之和直接构成上界}
+回顾工作定律 $T_P^* \ge T_1/P$ 与跨度定律 $T_P^* \ge T_\infty$（记 $T_P^*$ 为全局最优调度器的最短耗时）。贪心调度定理意味着，\textbf{哪怕调度器在完整步中随手乱选就绪节点，其总耗时也不会超过两条绝对下界之和}！由此立刻得出第一条重量级推论——\textbf{2-近似最优性（Within a Factor of 2 of Optimal）}：
+\end{importantbox}
+
+\begin{equation}
+\label{eq:greedy-2opt}
+T_P \le \frac{T_1}{P} + T_\infty \le 2 \max\!\left(\frac{T_1}{P},\, T_\infty\right) \le 2\,T_P^*
+\end{equation}
+其中：
+\begin{itemize}
+  \item $T_P$ 表示任意贪心调度器的执行时间；
+  \item $T_P^*$ 表示理论上全局最优调度器（即便全知全能预见未来）在 $P$ 个核心上的最短可能耗时；
+  \item 结合工作定律与跨度定律必有 $T_P^* \ge \max(T_1/P,\, T_\infty)$，故任意贪心调度器的耗时永远不会比最优调度慢超过 2 倍。
+\end{itemize}
+
+\subsection{近完美线性加速推论、并行松弛度与 OpenCilk 性能界}
+
+在工程上比 2-近似更振奋人心的，是贪心调度定理导出的第二条核心推论（见图~\ref{fig:linear-slackness}）：\textbf{只要程序的并行度远大于处理器核数（$T_1 / T_\infty \gg P$），任意贪心调度器都能自动斩获近乎完美的线性加速比！}
+
+\begin{equation}
+\label{eq:slackness}
+\frac{T_1 / T_\infty}{P} = \frac{T_1}{P\,T_\infty} \gg 1 \iff T_\infty \ll \frac{T_1}{P} \implies T_P \le \frac{T_1}{P} + T_\infty \approx \frac{T_1}{P},\quad \frac{T_1}{T_P} \approx P
+\end{equation}
+其中：
+\begin{itemize}
+  \item $T_1 / T_\infty$ 表示程序自身蕴含的并行度，$P$ 表示物理处理器核数；
+  \item 比值 $(T_1 / T_\infty) / P = T_1 / (P\,T_\infty)$ 被正式定义为\textbf{并行松弛度（Parallel Slackness）}，度量程序并行度超出物理核数的富余倍数；
+  \item 当并行松弛度远大于 1 时，跨度项 $T_\infty$ 相对于均摊工作项 $T_1/P$ 变得微不足道，总耗时近似坍缩至理论下界 $T_1 / P$，从而达成近完美线性加速比 $T_1 / T_P \approx P$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_linear_slackness.jpg}
+\caption{近完美线性加速比推论证明及并行松弛度（Parallel Slackness）严格数学定义\vtag}
+\label{fig:linear-slackness}
+\end{figure}
+\srcnote{01:20:10--01:21:20}
+
+\begin{knowledgebox}{并行松弛度 10 至 20 倍经验法则与边际收益递减}
+在真实性能工程中，多大的并行松弛度才算“远大于 1”？Leiserson 教授给出了极具实操价值的经验法则：\textbf{通常希望并行松弛度达到 10 至 20 倍左右}。这瞬间解释了第 6 章中并行快速排序（并行度约 20）在 20 核上却只拿到约 8 倍加速比的困惑——当核数与并行度持平（松弛度仅为 1）时，$T_1/P$ 与 $T_\infty$ 两项势均力敌，运行时间被跨度项拖慢近一倍！当然，一旦并行松弛度已经超过 10 至 20 倍，继续不计代价地榨取额外并行度便会遭遇边际收益递减，此时应当把精力转向削减工作量 $T_1$ 与优化缓存局部性。
+\end{knowledgebox}
+
+最后，上述所有理论完美落地到真实的分布式多核系统中：OpenCilk 内置的\textbf{随机化工作窃取调度器（Randomized Work-Stealing Scheduler）}虽然不是集中式零开销理想机，但在理论上与实证上同样拥有与贪心调度高度一致的强性能保证（见图~\ref{fig:cilk-perf-bound}）：
+\begin{equation}
+\label{eq:cilk-bound}
+T_P = \frac{T_1}{P} + O(T_\infty)\quad \text{（理论期望）}, \qquad T_P \approx \frac{T_1}{P} + T_\infty\quad \text{（经验模型）}
+\end{equation}
+其中：
+\begin{itemize}
+  \item $T_1 / P + O(T_\infty)$ 表示随机化工作窃取算法经数学严格证明的期望运行时间上界，常数因子几乎全吸收在次要跨度项中，对主项工作量 $T_1 / P$ 保持系数为 1 的最优扩展；
+  \item $T_P \approx T_1 / P + T_\infty$ 表示在工程实践中用于快速建模预测 Cilk 多核性能的高精度经验公式，只要满足 $P \ll T_1 / T_\infty$，OpenCilk 即可稳健实现近完美线性加速比。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_cilk_perf_bound.jpg}
+\caption{OpenCilk 随机化工作窃取调度器的可证明期望运行时间界与工程经验预测模型\vtag}
+\label{fig:cilk-perf-bound}
+\end{figure}
+\srcnote{01:21:20--01:21:45}
+
+\subsection{本章小结}
+
+本章以短短两行双步计数证明了并行调度理论的皇冠明珠——贪心调度定理 $T_P \le T_1 / P + T_\infty$，并由此连下三城：其一，任意贪心调度器均保证在全局最优的 2 倍以内；其二，只要并行松弛度 $T_1 / (P T_\infty)$ 达到 10 至 20 倍以上，跨度项即可忽略不计从而稳获近完美线性加速比；其三，OpenCilk 的随机化工作窃取运行时以 $T_P = T_1 / P + O(T_\infty)$ 的严格理论界把上述优美性质原汁原味地带入了真实多核工程世界。
+
+% ============================================================================
+\section{总结与延伸}
+\label{sec:summary}
+% ============================================================================
+
+本讲完成了从“多核语法入门”向“并行正确性与并行度定量科学”的深度跃迁。Leiserson 教授以一条严密的因果主线串联起整堂 83 分钟的高密度内容：首先凭借\textbf{仙人掌栈}打通多核下的 C 指针内存语义，接着直面并行软件头号天敌——\textbf{确定性竞争}，并借助数学可证明零漏报的 \textbf{Cilksan} 将其斩草除根；随后建立\textbf{执行追踪 DAG}，用\textbf{工作量 $T_1$} 与\textbf{跨度 $T_\infty$} 取代粗糙的阿姆达尔定律，再以 \textbf{Cilkscale} 将理论上下界落地为自动化可视化诊断；最终以\textbf{贪心调度定理}与\textbf{并行松弛度}为多核线性加速指明了数学充要条件。表~\ref{tab:lec08-cheatsheet} 将全讲核心公式、工具与工程判据浓缩为一份即查即用的速查总览。
+
+\begin{table}[H]
+\centering
+\small
+\caption{MIT 6.172 第 08 讲核心理论公式、工具与工程判据全景速查表}
+\label{tab:lec08-cheatsheet}
+\begin{tabular}{@{}p{0.19\textwidth}p{0.26\textwidth}p{0.45\textwidth}@{}}
+\toprule
+核心概念 / 工具 & 数学表达式或调用方式 & 工程含义与实战判据 \\
+\midrule
+确定性竞争 & $A \parallel B$ 访问同址且至少一写 & 破坏并行程序确定性（区别于数据竞争）；读读安全，读写/写写皆为竞争 \\
+Cilksan 检测器 & \texttt{-fsanitize=cilk}（开销约 7 倍） & 对给定输入数学保证零漏报；须全程序插桩并配合充分回归测试用例 \\
+阿姆达尔定律 & $S \le 1 / \alpha$ & 仅基于纯串行占比的粗略上界，在复杂 DAG 上往往严重宽松失真 \\
+工作定律与跨度定律 & $T_P \ge T_1 / P$ 且 $T_P \ge T_\infty$ & 任何并行机不可逾越的两条绝对下界；$T_1$ 为总工作，$T_\infty$ 为关键路径 \\
+并行度 & $\bar{P} = T_1 / T_\infty$ & 无穷核最大可能加速比，亦为沿关键路径每步平均可并行工作量 \\
+贪心调度定理 & $T_P \le T_1 / P + T_\infty \le 2 T_P^*$ & 双下界之和即上界；任意贪心调度保证处于全局最优的 2 倍以内 \\
+并行松弛度 & $T_1 / (P T_\infty) \gtrsim 10\text{--}20$ & 远大于 1 时 $T_\infty$ 可忽略，自动逼近完美线性加速比 $T_1/T_P \approx P$ \\
+OpenCilk 运行时 & $T_P = T_1 / P + O(T_\infty)$ & 随机化工作窃取可证明期望界；工程上可直接以 $T_1/P + T_\infty$ 建模 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{贯通正确性、建模与调度的三条工程心法}
+
+第一，\textbf{正确性不变量高于一切，用数学工具取代“碰运气式测试”}。Therac-25 与 2003 年北美大停电用惨痛代价证明，单靠百万次随机压测绝不足以证明并行程序无竞态。在 OpenCilk 工作流下，“单线程串行投影回归 + 全量插桩 Cilksan 扫描”构成了一道坚不可摧的双保险：只要输入覆盖所有分支路径，确定性竞争便无处遁形。
+
+第二，\textbf{用工作量 $T_1$、跨度 $T_\infty$ 与 Cilkscale 替代直觉猜想}。无论是 18 节点测验 DAG（直觉猜 5，实为 2）、\texttt{fib(4)} 隐蔽关键路径（直觉数 7，实为 8），还是 1000 万规模快排因串行 \texttt{partition} 导致并行度不足 20，都反复印证了肉眼评估并行度的高度不可靠性。动手优化多核加速比之前，先用 Cilkscale 画出工作定律斜线、跨度水平线与负担界，才能一眼分辨该改算法降跨度、该调粒度减开销，还是该修访存破带宽墙。
+
+第三，\textbf{追求“充裕且适度”的并行松弛度}。贪心调度定理与随机化工作窃取性能界共同指出：多核算法设计的黄金靶点并不是盲目制造无穷无尽的细碎任务，而是让并行度达到目标机器核数的 10 至 20 倍以淹没跨度延迟；一旦并行松弛度已经达标，进一步拆分任务不仅边际收益归零，反而会抬高调度与缓存失效开销，此时优化重心应果断回归削减总工作量 $T_1$。
+
+\begin{practicebox}{多核并行算法设计与调优四步行动指南}
+\begin{enumerate}
+  \item \textbf{保持代码卫生与串行基线正确}：先确保串行算法干净且通过完整自动化回归测试，小步迭代，绝不累积未验证修改。
+  \item \textbf{遵循独立性纪律并以 Cilksan 认证无竞争}：检查 \texttt{cilk\_for} 迭代独立性、父子区间独立性及共享指针/位掩码写操作；全量开启 \texttt{-fsanitize=cilk} 跑完所有回归输入，直至零竞争报告。
+  \item \textbf{运行 Cilkscale 审视并行松弛度}：测出真实 $T_1$ 与 $T_\infty$，检查 $T_1 / (P T_\infty)$ 是否达到 10 至 20 倍；若跨度水平线偏低，优先并行化顶层串行瓶颈（如将串行 \texttt{partition} 改造为并行划分）。
+  \item \textbf{对照实测散点与负担界定向精调}：若实测加速比远低于理论界，进一步结合硬件剖析排查循环粒度过细、缓存伪共享或内存带宽饱和问题。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{后续课程衔接与延伸阅读}
+
+正如 Leiserson 教授在尾声预告，接下来的两讲将继续保持高度的概念与理论密度：下一讲我们将深入\textbf{并行算法分析实战}——运用本讲建立的工作量—跨度递推式精确分析矩阵乘法、归并排序与 \texttt{cilk\_for} 底层分治实现（揭示为何并行循环的跨度是 $O(\log n)$ 而非 $O(n)$），并探讨串行组合与并行组合的精确法则；再往后则将剖析数据竞争（Data Races）与硬件内存一致性模型、归约器（Reducers）如何无锁化解共享累加冲突，以及 Cheetah 分布式工作窃取调度器与仙人掌栈的底层工程实现。对 Cilksan 零漏报检测算法数学细节感兴趣的读者，可进一步精读课程补充材料中关于 SP-Bags 串并行图竞争检测算法的经典论文。
+
+\end{document}
