@@ -1,0 +1,848 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：缓存与缓存高效算法}
+\newcommand{\notesubtitle}{Lecture 15: Caching and Cache-Efficient Algorithms（相联度、理想缓存模型、分块与缓存无关算法）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-10-27（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:26:20（5180 秒）}
+\newcommand{\videourl}{https://youtu.be/b4stL2DTUPo}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：由 MIT 教授、缓存无关算法联合提出者 Charles E. Leiserson 亲授，系统打通硬件缓存层次与算法缓存复杂度的理论与实战——从多核缓存参数、相联度硬件解剖与子矩阵冲突缺失切入，严谨建立理想缓存模型、LRU 引理、段缓存引理与高缓存子矩阵引理，完整推导朴素、分块（Tiling）与无需调参的缓存无关（Cache-Oblivious）递归矩阵乘法，并给出并行 Cilk 缓存缺失界。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{现代多核缓存层次、DRAM 经济学与实测微架构参数}
+\label{sec:cache-hierarchy}
+% ============================================================================
+
+如果说 CPU 算术单元是高速运转的引擎，那么内存层次结构就是决定引擎能否吃饱的供油管路。本讲由 MIT 教授 Charles E. Leiserson 亲自主讲，被他称为整门 6.172 课程中“概念最具挑战性的一讲”。全讲横跨硬件微架构与理论算法分析：先厘清真实多核处理器缓存层次的物理规律与地址映射机制，再借助严谨的理想缓存模型，一路推导至免调参且多级最优的\textbf{缓存无关（Cache-Oblivious）}算法。
+
+\subsection{多核缓存金字塔与单次 DRAM 缺失的惊人代价}
+
+现代高性能多核处理器采用自下而上逐级扩容、单比特逐级降价、但延迟逐级攀升的多级缓存金字塔（见图~\ref{fig:multicore-cache-hierarchy}）：每个处理器核心 $P$ 紧邻私有的 L1 指令缓存（L1-I）与 L1 数据缓存（L1-D）以及私有 L2 缓存；同芯片内的全部核心共享一块大容量的 L3 缓存——因其是离开芯片引脚访问片外主存（DRAM）前的最后一道片上防线，业界常称之为\textbf{末级缓存（LLC, Last-Level Cache）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_multicore_cache_hierarchy.jpg}
+\caption{现代多核处理器缓存层次与多插槽高速内存互联网络架构图\vtag}
+\label{fig:multicore-cache-hierarchy}
+\end{figure}
+\srcnote{00:03:45--00:04:00}
+
+当核心发起一次内存访问时，硬件先在离自己最近、速度最快的 L1 缓存查找目标数据；若未命中，依次向 L2、共享 L3 逐级搜寻；若片上全线落空，才通过内存控制器穿过芯片引脚去访问片外 DRAM。一旦定位目标数据，内存系统并非只搬运单个字节，而是将该字节所在的整块连续数据（\textbf{缓存块}）沿层次结构一路回填至核心。在多插槽服务器中，多颗处理器芯片还通过专用的超高速内部内存互联网络（远快于以太网且协议规格通常不对外公开）相连——当本芯片 L3 缺失时，若数据恰好驻留在邻近处理器芯片的 L3 中，直接跨片拉取往往比访问慢速 DRAM 更划算。
+
+缓存系统之所以如此庞大复杂，归根结底是为了掩盖片外 DRAM 令人窒息的延迟鸿沟。课堂伊始，Leiserson 发起了一项震撼全场的即时投票：\textbf{在现代高端处理器从 DRAM 取回一个缓存块的等待时间里，这颗处理器原本可以执行多少次 64 位浮点运算？}答案是最高选项——整整 \textbf{20000} 次！换言之，每一次落空至 DRAM 的缓存缺失，都意味着白白错失两万次浮点计算机会。
+
+\begin{importantbox}{为什么不能全用高速片上 SRAM，而要围绕 DRAM 构建层次？}
+DRAM（Dynamic Random Access Memory，动态随机存取存储器）是人类半导体史上堪称奇迹的\textbf{廉价核心组件（bargain component）}（见图~\ref{fig:memory-prices-history}）。Leiserson 回忆，自己读大学三年级时，1 GB 内存折合天价 \textbf{\$20 亿（\$2 billion）}；而借助数十年的摩尔定律微缩红利，如今 1 GB DRAM 仅售约 \textbf{\$3}（尽管近年来每比特成本的下降曲线已趋于平缓）。相比之下，集成在处理器芯片内部的片上缓存（SRAM）每比特制造成本比 DRAM 昂贵 \textbf{10 到 100 倍}。系统工程的铁律正是“围绕廉价组件做架构”：用廉价海量的 DRAM 承托大容量数据，再用昂贵精巧的多级片上缓存捕捉热点，兼得容量与速度。
+\end{importantbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_memory_prices_history.jpg}
+\caption{DRAM 每 GB 历史价格对数演进曲线（自 \$20 亿跌至约 \$3，近年趋于平缓）\vtag}
+\label{fig:memory-prices-history}
+\end{figure}
+\srcnote{00:06:15--00:06:30}
+
+\subsection{高端多核实测参数：Intel Xeon Platinum 8280L}
+
+为了给性能工程师建立扎实的数量级直觉，课程列出了典型高端服务器处理器 \textbf{Intel Xeon Platinum 8280L（Cascade Lake 架构）} 的完整缓存规格（见图~\ref{fig:xeon-cache-specs} 与表~\ref{tab:xeon-specs}）：该芯片于 2019 年 4 月发布（首发价 \$17,906，课录时约 \$13K），基础主频 2.7 GHz、睿频可达 4 GHz，单芯片集成 28 核并支持 2 路超线程，峰值算力 2190 GFLOPS，最高支持 8 路多插槽互联，全系统一采用 \textbf{64} 字节作为缓存块/行搬运粒度。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_xeon_cache_specs.jpg}
+\caption{Intel Xeon Platinum 8280L（Cascade Lake）多级缓存容量、相联度与周期延迟实测参数\vtag}
+\label{fig:xeon-cache-specs}
+\end{figure}
+\srcnote{00:08:00--00:08:15}
+
+\begin{table}[H]
+\centering
+\caption{Intel Xeon Platinum 8280L 各级存储层次实测规格（每核视角，源自 Slide 5）}
+\label{tab:xeon-specs}
+\small
+\begin{tabular}{@{}p{2.2cm}p{2.8cm}p{2.6cm}p{3.0cm}p{3.6cm}@{}}
+\toprule
+\textbf{存储层级} & \textbf{每核容量} & \textbf{相联度（路数）} & \textbf{访问延迟（周期）} & \textbf{层级相对延迟特征} \\
+\midrule
+L1-I（指令） & 32 KiB & 8 路 & 5 周期 & 约 1.5--2 ns，紧邻核内流水线 \\
+L1-D（数据） & 32 KiB & 8 路 & 4--5 周期 & 基准延迟，每行可存 8 个 \texttt{double} \\
+L2（私有） & 1 MiB & 16 路 & 14 周期 & 约为 L1 延迟的 3 倍 \\
+L3（共享 LLC） & 1.375 MiB/核 & 11 路（非 2 幂） & 50--70 周期 & 约为 L2 延迟的 4--5 倍 \\
+DRAM（主存） & 最高 160 GiB/核 & --- & 85--240 周期 & 约为 L3 延迟的 3 倍以上 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{为什么厂商通常不愿公开详细微架构延迟参数？}
+主讲人坦言，查清一颗特定商业处理器的逐级延迟（尤其是跨插槽访问邻近芯片 L3 的精确周期数）并非易事——芯片厂商出于商业竞争考量往往不愿公开完整底层延迟表，性能工程师经常需要依靠微基准测试（microbenchmarking）自行实测探测。同时请留意表中 L3 缓存那个令人意外的数字：\textbf{11} 路组相联——这并非笔误，下一节我们将揭开它背后的硬件巧思。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本节奠定了缓存性能工程的物理直觉：单次 DRAM 缺失高达 20000 次浮点运算的机会成本，以及 L1（4--5 周期）$\to$ L2（14 周期）$\to$ L3（50--70 周期）$\to$ DRAM（85--240 周期）的阶梯式延迟悬崖，决定了写好缓存友好代码往往比抠指令级优化回报高出几个数量级。接下来，我们将拆开硬件缓存黑盒，看清数据块究竟如何按地址比特映射进具体的物理缓存槽位。
+
+% ============================================================================
+\section{缓存相联度与硬件地址解码：全相联、直接映射与组相联}
+\label{sec:associativity}
+% ============================================================================
+
+拿到一个 64 位内存地址，硬件缓存如何瞬间判断目标数据是否驻留在片上？答案取决于缓存的\textbf{相联度（Associativity）}组织方式。在进入三种映射结构之前，Leiserson 先纠正了一个连专家都常混用的基础术语。
+
+\begin{knowledgebox}{严谨辨析：缓存块（Cache Block）vs 缓存行（Cache Line）}
+\begin{itemize}
+    \item \textbf{缓存块（Cache Block）}：指在内存层次结构之间作为一个整体被搬运的数据单元本身（逻辑数据）；
+    \item \textbf{缓存行（Cache Line）}：指硬件缓存阵列中用来存放一个缓存块的物理存储槽位（物理硬件）。
+\end{itemize}
+两者尺寸完全相同（例如 Intel 处理器上均为 64 字节，可存放 8 个 64 位 \texttt{double} 或 16 个 32 位 \texttt{float}）。现实交流中人们（包括两位主讲教授）经常把二者混用，但在分析“容量为 $\mathcal{M}$ 字节、块长为 $\mathcal{B}$ 字节的缓存共有 $\mathcal{M}/\mathcal{B}$ 条缓存行，某时刻可容纳若干内存缓存块”时，区分“物理槽位”与“数据本体”能让概念格外清晰。
+\end{knowledgebox}
+
+\subsection{全相联缓存（Fully Associative Cache）}
+
+以容量 $\mathcal{M} = 32$ 字节、块/行大小 $\mathcal{B} = 4$ 字节（共 $\mathcal{M}/\mathcal{B} = 8$ 条缓存行）的玩具模型为例（见图~\ref{fig:fully-associative-cache}）。在\textbf{全相联缓存}中，来自内存的任意一个缓存块可以存放在缓存的\textbf{任意一条缓存行}中，毫无位置限制。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_fully_associative_cache.jpg}
+\caption{全相联缓存映射与地址位拆分：块可落入任意行，通过标记位（\texttt{tag}）与 CAM 并行检索，满时依赖替换策略\vtag}
+\label{fig:fully-associative-cache}
+\end{figure}
+\srcnote{00:15:45--00:16:00}
+
+由于块可能躲在任何一行，缓存必须为每一条缓存行额外保存一个\textbf{标记（Tag）}来记录当前存放的究竟是哪个内存块。注意地址最低的 $\lg \mathcal{B}$ 位（本例 $\lg 4 = 2$ 位）表示目标字节在块内的\textbf{偏移（Offset）}，对齐的缓存块起始地址这几位恒为 0，因此标记只需存储高 $w - \lg \mathcal{B}$ 位即可。查找数据时，硬件必须同时比对全部 $\mathcal{M}/\mathcal{B}$ 条行的标记——通常借助\textbf{内容可寻址存储器（CAM, Content-Addressable Memory）}并行电路同步比较。当缓存被填满且新块到来时，硬件依据\textbf{替换策略（Replacement Policy）}决定驱逐哪一旧块，最经典的策略是\textbf{最近最少使用（LRU, Least Recently Used）}——押注很久没被摸过的块短期内也不太会被用到。全相联的短板在于硬件代价高昂：随缓存行数量飙升，全阵列并行 CAM 检索既慢又耗电，极难扩展至兆字节级大缓存。
+
+\subsection{直接映射缓存（Direct-Mapped Cache）}
+
+走向光谱的另一端，便是极简高效的\textbf{直接映射缓存}（见图~\ref{fig:direct-mapped-cache}）：把整个虚拟地址空间的缓存块按周期划分为 $\mathcal{M}/\mathcal{B}$ 个颜色标记的\textbf{组（Set）}，每个组内的全部内存块\textbf{只能映射到缓存中唯一指定的那一条缓存行}（如红组只进红行，橙组只进橙行）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_direct_mapped_cache.jpg}
+\caption{直接映射缓存：每块由中间 \texttt{set} 位唯一确定对应缓存行，查询只需比对单行标记\vtag}
+\label{fig:direct-mapped-cache}
+\end{figure}
+\srcnote{00:20:15--00:20:30}
+
+此时 $w$ 位地址被切为三段：低 $\lg \mathcal{B}$ 位仍为块内偏移，中间 $\lg(\mathcal{M}/\mathcal{B}) = \lg \mathcal{M} - \lg \mathcal{B}$ 位作为组索引（\texttt{set}）直接像数组下标一样定位唯一一条缓存行，仅剩高 $w - \lg \mathcal{M}$ 位存入标记。直接映射完全抛弃了昂贵的 CAM，硬件最便宜、查询最快，而且对线性顺序扫描极为友好（相邻块自然依次落进不同组）；但一旦程序反复交替访问两个高位不同、恰好落入\textbf{同一组}的地址，即便缓存里其余行全空着，这两个块也会在唯一槽位上互相踢出，引发惨烈抖动。
+
+\subsection{\texorpdfstring{$k$}{k} 路组相联缓存与非 2 幂次索引巧思}
+
+现代处理器普遍采用兼取两家之长的折中方案——\textbf{$k$ 路组相联缓存（$k$-Way Set-Associative Cache）}（见图~\ref{fig:set-associative-cache}）：将每 $k$ 条缓存行打包成一个组，共 $\mathcal{M}/(k\mathcal{B})$ 个组；内存地址的组索引先锁定唯一一个组，随后缓存块可以自由入住该组内的任意一条缓存行，硬件只需并行比对该组内的 $k$ 个标记即可。容易看出，直接映射正是 $k=1$ 的特例，全相联则是 $k = \mathcal{M}/\mathcal{B}$ 的另一极端。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_set_associative_cache.jpg}
+\caption{$k$ 路组相联缓存（以 $k=2$ 为例）：组索引定位至含 $k$ 条行的组，再在组内并行核对 $k$ 个标记\vtag}
+\label{fig:set-associative-cache}
+\end{figure}
+\srcnote{00:25:30--00:25:45}
+
+一般地，对总容量 $\mathcal{M}$ 字节、块大小 $\mathcal{B}$ 字节的 $k$ 路组相联缓存（假设为 2 的幂次参数），$w$ 位虚拟字节地址的三段位宽精确满足：
+\begin{equation}
+\label{eq:address-bits}
+\text{bits}(\text{offset}) = \lg \mathcal{B}, \qquad
+\text{bits}(\text{set}) = \lg\!\left(\frac{\mathcal{M}}{k \mathcal{B}}\right), \qquad
+\text{bits}(\text{tag}) = w - \lg\!\left(\frac{\mathcal{M}}{k}\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $w$ 为机器地址位宽（现代 x86-64 处理器上 $w = 64$ 位）；
+    \item $\mathcal{M}$ 为缓存总容量（字节），$\mathcal{B}$ 为单块/单行长度（字节），$k$ 为每组包含的缓存行路数（$1 \le k \le \mathcal{M}/\mathcal{B}$）；
+    \item 三段位宽之和恒等于 $w$：当 $k=1$ 时退化为直接映射（$\text{tag}=w-\lg\mathcal{M}$），当 $k=\mathcal{M}/\mathcal{B}$ 时 $\text{set}=0$ 位，退化为全相联缓存（$\text{tag}=w-\lg\mathcal{B}$）。
+\end{itemize}
+
+\begin{knowledgebox}{Intel Xeon 的 11 路 L3 缓存如何避开昂贵的模 11 除法？}
+常规组相联的 $k$ 多为 2 的小幂次（如 4、8、16），因为按位截取即可完成模运算。然而前面表~\ref{tab:xeon-specs} 中 Xeon Platinum 8280L 的 L3 竟采用 \textbf{11} 路组相联！非 2 的幂次相联度可以大幅打散科学计算中常见的 2 的幂次步幅冲突，但直接在硬件里做整数除以 11 取余太慢了。Leiserson 特意提到，这项巧妙的快速非 2 幂模索引电路源于德克萨斯大学奥斯汀分校（UT Austin）的硬件体系结构研究，本质上如同硬件级位运算技巧（bit hacks），以极少门电路实现了近乎无延迟的任意模数映射。
+\end{knowledgebox}
+
+\begin{table}[H]
+\centering
+\caption{三种硬件缓存组织方式核心特性与地址位拆分对比}
+\label{tab:associativity-cmp}
+\small
+\begin{tabular}{@{}p{2.1cm}p{2.0cm}p{2.3cm}p{2.1cm}p{2.4cm}p{2.7cm}@{}}
+\toprule
+\textbf{缓存组织} & \textbf{Tag 位宽} & \textbf{Set 位宽} & \textbf{查找硬件} & \textbf{抗冲突能力} & \textbf{典型应用与定位} \\
+\midrule
+全相联（$k=\mathcal{M}/\mathcal{B}$） & $w-\lg\mathcal{B}$ & $0$ & 全阵列 CAM 并行搜索 & 最强（零组冲突） & 仅适用于小容量 TLB 或理论分析模型 \\
+直接映射（$k=1$） & $w-\lg\mathcal{M}$ & $\lg(\mathcal{M}/\mathcal{B})$ & 单行直接下标索引 & 最弱（极易组抖动） & 硬件最简最快，但对跨步访存极脆弱 \\
+$k$ 路组相联 & $w-\lg(\mathcal{M}/k)$ & $\lg(\mathcal{M}/(k\mathcal{B}))$ & 下标定位 + $k$ 路并行比对 & 均衡（非 2 幂更抗冲突） & 现代 CPU L1/L2/L3 绝对主流 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+本节用地址位拆分公式（式~\ref{eq:address-bits}）统一了全相联、直接映射与 $k$ 路组相联三种硬件结构。组相联虽然以极低硬件代价换来了接近全相联的命中率，但只要路数 $k$ 有限，特定步幅的内存访问就会精准踩中它的死穴——下一节我们将正式分类全部缓存缺失，并亲眼见证一个看似小巧的矩阵如何把 4 路 L1 缓存打得满盘皆输。
+
+% ============================================================================
+\section{缓存缺失四大分类与子矩阵冲突缺失灾难}
+\label{sec:miss-taxonomy-conflict}
+% ============================================================================
+
+缓存命中（Cache Hit）固然令人愉悦，但真正决定性能上限的是剖析\textbf{缓存缺失（Cache Miss）}的成因。只有对症下药地诊断缺失类型，才能选择正确的代码改写手段（预取、分块、改布局或加填充）。
+
+\subsection{缓存缺失分类法：冷、容量、冲突与共享缺失}
+
+课程将单核与多核系统中所有缓存缺失系统归为四大类别（见图~\ref{fig:taxonomy-cache-misses}）：
+\begin{enumerate}
+    \item \textbf{冷缺失（Cold Miss / 强制缺失）}：程序有史以来第一次访问该缓存块，它此前从未进过缓存。算法本身无法消灭冷缺失（硬件内存控制器可通过\textbf{预取 Prefetching} 提前隐藏其延迟）。
+    \item \textbf{容量缺失（Capacity Miss）}：缓存空间确实装不下当前活跃工作集，旧块因容量耗尽而被驱逐——即便是换成同等总容量的\textbf{全相联缓存}，这次缺失也必然发生。化解之道是缩小工作集（如算法分块）或换更大缓存。
+    \item \textbf{冲突缺失（Conflict Miss）}：串行程序中真正的“恶魔”！缓存总容量明明绰绰有余，却因为过多活跃块恰好挤进同一个组（超过路数 $k$）而互相顶出——若换成全相联缓存，这次缺失根本不会发生。
+    \item \textbf{共享缺失（Sharing Miss / 一致性缺失）}：多核系统特有，某块虽在本核缓存中，却被另一核心为获取独占写权限而置无效。进一步细分为\textbf{真共享缺失（True Sharing Miss）}（两核读写同一数据）与\textbf{伪共享缺失（False Sharing Miss）}（两核读写同一缓存块上互不相关的不同变量，隐蔽极难察觉，需靠填充隔离）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_taxonomy_cache_misses.jpg}
+\caption{缓存缺失四大分类体系：冷缺失、容量缺失、冲突缺失以及多核真/伪共享缺失\vtag}
+\label{fig:taxonomy-cache-misses}
+\end{figure}
+\srcnote{00:30:45--00:31:00}
+
+\begin{warningbox}{确定性无竞争的并行程序为何仍会出现“真共享缺失”？}
+课堂上有同学敏锐地追问：“若我的 Cilk 用户程序完全没有确定性竞争（determinacy race），怎么可能发生两核同时争抢同一数据的真共享缺失？”Leiserson 给出了精彩解答：\textbf{用户代码无竞争，但底层的并行运行时系统内部充满了对调度数据的并发争抢！}例如工作窃取时多个线程竞争锁与双端队列指针，运行时通过加锁确保了没有未定义数据竞争，并将内部的非确定性封装屏蔽，使上层用户程序对外保持完全确定性——但硬件层面依然会在这些运行时共享状态上产生真共享缺失。
+\end{warningbox}
+
+\subsection{经典反例解剖：32\texorpdfstring{$\times$}{x}32 子矩阵的 100\% 冲突缺失}
+
+冲突缺失在科学计算与数值线性代数中尤为致命。来看图~\ref{fig:submatrix-conflict-misses} 展示的经典“踩雷”案例：设底层是一个行宽为 \textbf{1024} 列的双精度浮点数（\texttt{double}，每元素 8 字节）大矩阵，因此每一整行在内存中占据 $1024 \times 8 = 2^{10} \times 2^3 = 2^{13} = 8192$ 字节；我们需要在其中反复操作一个 $32 \times 32$ 的子矩阵 $A$。
+
+假设运行在一颗典型的 64 位处理器（$w=64$）上，其 L1 缓存容量 $\mathcal{M} = \text{\textbf{32 KiB}}$（即 $32 \times 1024 = 2^{15}$ 字节；主讲人顺带提醒区分二进制 KiB $=1024$ 与十进制 KB $=1000$），块长 $\mathcal{B} = \text{\textbf{64}}$ 字节，采用 $k = 4$ 路组相联。单看容量，子矩阵 $A$ 总大小不过 $32 \times 32 \times 8 = 8\text{ KiB}$，只占 32 KiB 缓存的四分之一，按理说反复扫描 $A$ 应该稳稳常驻 L1 缓存、实现近乎 100\% 命中！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_submatrix_conflict_misses.jpg}
+\caption{子矩阵组冲突缺失完整剖析：1024 列双精度矩阵的行步幅 $2^{13}$ 字节恰好精准对齐 \texttt{tag} 最低位，导致同列 32 个元素全撞进同一组\vtag}
+\label{fig:submatrix-conflict-misses}
+\end{figure}
+\srcnote{00:41:45--00:42:00}
+
+然而，将参数代入式~\ref{eq:address-bits} 拆解 64 位字节地址，灾难瞬间暴露无遗：
+\begin{itemize}
+    \item \texttt{offset} 位宽 $= \lg 64 = 6$ 位；
+    \item \texttt{set} 位宽 $= \lg\bigl(2^{15} / (4 \times 64)\bigr) = \lg 128 = 7$ 位；
+    \item \texttt{tag} 位宽 $= 64 - (7 + 6) = \text{\textbf{51}}$ 位。
+\end{itemize}
+请注意：\texttt{set} 与 \texttt{offset} 合起来恰好占据最低的 $7 + 6 = 13$ 位（跨度正是 $2^{13}$ 字节）！现在追踪子矩阵 $A$ 某一列上连续 32 个元素的虚拟地址：若首元素地址为 $x$，则向下同列各元素地址依次为 $x, \; x + 2^{13}, \; x + 2 \cdot 2^{13}, \dots, \; x + 31 \cdot 2^{13}$。每加一个 $2^{13}$，递增的竟然恰好是 \texttt{tag} 的最低位，而低 13 位的 \texttt{set} 与 \texttt{offset} \textbf{纹丝不动}！这意味着整整 32 个元素所处的缓存块全部被硬塞进\textbf{同一个只有 4 条槽位的组}中，剩余 127 个组全部闲置晒太阳！只要程序按列循环扫描该子矩阵，刚扫到底部，顶部元素早已被踢出；周而复始之下，明明 8 KiB 远小于 32 KiB 缓存，却惨遭\textbf{每次访问 100\% 缺失}！
+
+\begin{warningbox}{化解子矩阵冲突缺失的三条实战招数}
+面对这种“2 的幂次行宽撞上 2 的幂次组数”引发的灾难，性能工程师有三把手术刀：
+\begin{enumerate}
+    \item \textbf{临时拷贝打包（Copy-to-Temp）}：若子矩阵 $A$ 会被高频复用（如矩阵乘法核内），先把它整块拷贝进一块紧凑的 $32 \times 32$ 连续临时数组，此时行步幅变为 $32 \times 8 = 256$ 字节，列地址自然在 \texttt{set} 位上均匀错开；
+    \item \textbf{行尾填充（Row Padding）}：为大矩阵每行额外多分配几个空闲元素（如行宽由 1024 改为 1032 或 1040），打破步幅与 $2^{13}$ 的整除共振，使同列元素落入不同组；
+    \item \textbf{硬件层非 2 幂相联度}：这正是前文 Xeon 8280L 的 L3 采用 11 路组相联的核心动机——彻底打乱 2 的幂次数组步幅的周期对齐。
+\end{enumerate}
+\end{warningbox}
+
+\subsection{本章小结}
+
+理解了四类缺失及子矩阵组冲突的惨痛教训后，我们反而要记住一条高阶方法论：\textbf{设计缓存高效算法时，不要一上来就陷入具体硬件组相联和冲突缺失的泥潭}！应当先在一个干净的全相联理论模型里把算法做到渐近最优，再到工程调优阶段针对性地用拷贝或填充扫平冲突缺失。下一节，我们就正式建立这套强大的理论武器——\textbf{理想缓存模型}。
+
+% ============================================================================
+\section{理想缓存模型、LRU 引理与三大基础缓存引理}
+\label{sec:ideal-cache}
+% ============================================================================
+
+为了能够像分析时间复杂度 $T(n)$ 那样清晰、通用地推导算法的缓存缺失复杂度，我们需要一个剥离硬件琐碎细节却不失预测精度的数学模型。
+
+\subsection{理想缓存模型与 Sleator--Tarjan LRU 引理}
+
+\textbf{理想缓存模型（Ideal-Cache Model）}将复杂的存储层次抽象为两级结构（见图~\ref{fig:ideal-cache-model}）：一片容量为 $\mathcal{M}$ 字节、缓存行长度为 $\mathcal{B}$ 字节（共 $\mathcal{M}/\mathcal{B}$ 行）的单一缓存，连接着无限容量的主存。它做出两条看似“过于梦幻”的假设：\textbf{完全相联（Fully Associative）}，以及\textbf{全知最优替换策略（Optimal, Omniscient Replacement）}——每次需要驱逐旧块时，仿佛能请教预知未来的先知（Oracle），精准踢出下一次访问时间距今最远的那个块，从而使全程缓存缺失数达到绝对最小。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_ideal_cache_model.jpg}
+\caption{理想缓存模型：两级结构、容量 $\mathcal{M}$、块长 $\mathcal{B}$、全相联全知最优替换，以及工作量 $T$ 与缓存缺失数 $Q$ 双指标\vtag}
+\label{fig:ideal-cache-model}
+\end{figure}
+\srcnote{00:45:00--00:45:15}
+
+在该模型下，我们同时追踪算法的两项复杂度指标：普通运行时间即\textbf{工作量（Work, $T$）}，以及\textbf{缓存缺失总数（Cache Misses, $Q$）}（取字母 $Q$ 而非 $C$ 是为避免与常见矩阵名或常数符号冲突）。
+
+“能预知未来的全知替换策略难道不是脱离现实的空中楼阁吗？”出人意料的是，图灵奖得主 Robert Tarjan 与 Daniel Sleator 早在 \textbf{1985} 年证明的一条经典定理彻底赋予了理想缓存模型坚如磐石的现实合理性（见图~\ref{fig:lru-lemma-ideal-cache}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_lru_lemma_ideal_cache.jpg}
+\caption{LRU 引理 [ST85]：容量 $2\mathcal{M}$ 的 LRU 缓存缺失数不超过容量 $\mathcal{M}$ 理想全知缓存的 2 倍，及两步性能工程方法论\vtag}
+\label{fig:lru-lemma-ideal-cache}
+\end{figure}
+\srcnote{00:48:30--00:48:45}
+
+\begin{importantbox}{LRU 引理 [ST85] 与性能工程两步法}
+\textbf{引理（Sleator--Tarjan, 1985）}：若一个确定性算法（其内存访问序列不依赖底层计时探测）在给定输入与容量为 $\mathcal{M}$ 的理想全知缓存上产生 $Q$ 次缺失，则将该算法原封不动地运行在容量扩大一倍（$2\mathcal{M}$）、采用现实可实现的 \textbf{LRU} 替换策略的全相联缓存上时，所产生的缓存缺失数至多为 $2Q$。
+
+\textbf{分析推论}：区区常数因子 2 在渐近 $\Theta(\cdot)$ / $O(\cdot)$ 分析中自动消融！因此在理想缓存模型里分析算法时，\textbf{证明上界可放心假设最优全知替换，证明下界或模拟具体驱逐过程时可随手改用 LRU 替换，哪个顺手用哪个，结果至多差一个常数因子}。在工程实战中，这自然引出“先在理想缓存模型中设计渐近最优算法，再结合真实硬件的组相联冲突、读写差异（clean/dirty 与带宽延迟）精调常数因子”的黄金两步法。
+\end{importantbox}
+
+\subsection{段缓存引理（Segment Caching Lemma）}
+
+真实数据结构（例如子矩阵的每一行）在内存中往往不是一整块大数组，而是由若干段连续字节拼成的。段缓存引理为我们提供了一把极其锋利的简化利器（见图~\ref{fig:segment-caching-lemma}）：假设程序读取 $r$ 段连续内存（segments），第 $i$ 段长度为 $s_i$ 字节，总字节数 $n = \sum_{i=1}^r s_i < \mathcal{M}/3$，且平均段长不小于一个缓存块（$n / r \ge \mathcal{B}$），则这 $r$ 段数据不仅能全部装入理想缓存，且全部读完最多产生 $3n/\mathcal{B}$ 次缓存缺失（仅比紧密打包的理论下限 $n/\mathcal{B}$ 多出 3 倍常数！）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_segment_caching_lemma.jpg}
+\caption{段缓存引理：当总长 $n < \mathcal{M}/3$ 且平均段长 $n/r \ge \mathcal{B}$ 时，读取 $r$ 段连续内存至多产生 $3n/\mathcal{B}$ 次缺失\vtag}
+\label{fig:segment-caching-lemma}
+\end{figure}
+\srcnote{00:54:45--00:55:00}
+
+其证明如手术刀般清脆：单段长 $s_i$ 的连续数据可能首尾都不对齐缓存块边界，最多横跨中间的 $s_i/\mathcal{B}$ 个完整块外加首尾各 1 个边角块，即至多 $s_i/\mathcal{B} + 2$ 次缺失。对全部 $r$ 段求和并利用条件 $n/r \ge \mathcal{B} \iff r\mathcal{B} \le n$：
+\begin{equation}
+\label{eq:segment-lemma}
+\sum_{i=1}^{r}\!\left(\frac{s_i}{\mathcal{B}} + 2\right)
+= \frac{n}{\mathcal{B}} + 2r
+= \frac{n}{\mathcal{B}} + \frac{2r\mathcal{B}}{\mathcal{B}}
+\le \frac{n}{\mathcal{B}} + \frac{2n}{\mathcal{B}}
+= \frac{3n}{\mathcal{B}}.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $r$ 为连续内存段总数，$s_i$ 为第 $i$ 段字节长度，$n = \sum_{i=1}^r s_i$ 为全部段的总字节数；
+    \item $\mathcal{B}$ 为单缓存块字节数，$\mathcal{M}$ 为理想缓存总容量（条件 $n < \mathcal{M}/3$ 确保总占用的至多 $3n/\mathcal{B}$ 个块总数严格小于缓存总行数 $\mathcal{M}/\mathcal{B}$，因而全部段可以同时常驻缓存而不互相驱逐）。
+\end{itemize}
+
+\subsection{高缓存假设、矮缓存反例与子矩阵缓存引理}
+
+为了把段缓存引理直接应用到二维矩阵与排序等算法上，缓存理论广泛引入了一条极为优雅的物理结构假设——\textbf{高缓存假设（Tall-Cache Assumption）}（见图~\ref{fig:tall-cache-assumption}）：把缓存画成宽度为 $\mathcal{B}$ 字节、高度为 $\mathcal{M}/\mathcal{B}$ 行的矩形，要求缓存“高远大于宽”，即 $\mathcal{M}/\mathcal{B} > \mathcal{B}/c$，等价于 $\mathcal{B}^2 < c \mathcal{M}$（其中 $c \le 1$ 为某个足够小的常数）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_tall_cache_assumption.jpg}
+\caption{高缓存假设 $\mathcal{B}^2 < c\mathcal{M}$ 几何含义及其在 Intel Xeon Platinum 8280L L1 缓存上的验证\vtag}
+\label{fig:tall-cache-assumption}
+\end{figure}
+\srcnote{00:57:45--00:58:00}
+
+检验一下现实硬件：以 Xeon Platinum 8280L 的 L1 数据缓存为例，$\mathcal{B} = 64$ 字节、$\mathcal{M} = \text{32 KiB} = 32768$ 字节，算得 $\mathcal{B}^2 = 64^2 = \text{\textbf{4096}}$ 字节，仅为 $\mathcal{M}$ 的 $1/8$，轻松满足高缓存假设（而 L2、L3 容量更大，显得“更高更瘦”）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_short_cache_problem.jpg}
+\caption{矮缓存（Short Cache）的困境：当行宽 $\mathcal{B}$ 远大于子矩阵边长 $n$ 时，行主序子矩阵即使总面积远小于 $\mathcal{M}$ 也装不下\vtag}
+\label{fig:short-cache-problem}
+\end{figure}
+\srcnote{00:59:30--00:59:45}
+
+\begin{warningbox}{矮缓存为何失效？以及 TLB 为何总令性能工程师头疼？}
+如果缓存是“矮胖型”（缓存行极宽、行数极少，见图~\ref{fig:short-cache-problem}），那么即便一个行主序存储的 $n \times n$ 子矩阵总面积 $n^2$ 远小于 $c\mathcal{M}$，但因每行短于 $\mathcal{B}$ 却不得不各自独占一条超宽缓存行（把大量无关邻居字节顺带拉进缓存），短短几行就会耗尽全部缓存行数，根本装不下！现实硬件中最著名的\textbf{矮缓存}正是\textbf{TLB}——每条表项覆盖宽达 4 KB 的页，总条目数却只有几十到几百条，这正是 TLB 极难用优雅理论统一建模、常令性能工程师抓狂的根源。
+\end{warningbox}
+
+在高缓存假设护航下，我们立刻收获分析一切矩阵算法的“主力重锤”——\textbf{子矩阵缓存引理（Submatrix Caching Lemma）}（见图~\ref{fig:submatrix-caching-lemma}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_submatrix_caching_lemma.jpg}
+\caption{子矩阵缓存引理：在高缓存下，尺寸落在 $[c\mathcal{M}, \mathcal{M}/3)$ 内的 $n\times n$ 子矩阵必能装入缓存且至多触发 $3n^2/\mathcal{B}$ 次缺失\vtag}
+\label{fig:submatrix-caching-lemma}
+\end{figure}
+\srcnote{01:01:45--01:02:00}
+
+\begin{equation}
+\label{eq:tall-cache-submatrix}
+\mathcal{B}^2 < c\mathcal{M} \;\;\text{且}\;\; c\mathcal{M} \le n^2 < \frac{\mathcal{M}}{3}
+\;\Longrightarrow\;
+Q(A) \le \frac{3 n^2}{\mathcal{B}}.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $A$ 为嵌入在大矩阵内、按行主序存储的 $n \times n$ 字节子矩阵（共 $r=n$ 行，每行长度 $s_i = n$，总字节数 $N = n^2$）；
+    \item $\mathcal{M}, \mathcal{B}$ 分别为高理想缓存容量与块大小，$c \le 1$ 为高缓存常数；
+    \item $Q(A)$ 为完整读取子矩阵 $A$ 全部元素所需的缓存缺失数。证明只需两行：由 $\mathcal{B}^2 < c\mathcal{M} \le n^2$ 开方立得每行长度 $n = N/r \ge \mathcal{B}$，且总大小 $N = n^2 < \mathcal{M}/3$，直接套用段缓存引理（式~\ref{eq:segment-lemma}）即证 $A$ 完整驻留缓存且缺失不超过 $3n^2/\mathcal{B}$！
+\end{itemize}
+
+\subsection{本章小结}
+
+本节搭建起整座缓存算法理论大厦的四根承重柱：理想缓存模型、LRU 引理（容许最优与 LRU 互换）、段缓存引理以及高缓存下的子矩阵缓存引理。工具箱已经装满，接下来我们将挥舞这套工具，对矩阵乘法的三种演进形态——朴素三重循环、分块 Tiling 与递归分治——展开层层递进的精准解剖。
+
+% ============================================================================
+\section{朴素三重循环矩阵乘法的三分域缓存缺失分析}
+\label{sec:naive-matmul}
+% ============================================================================
+
+让我们回到 MIT 6.172 贯穿始终的试金石——$n \times n$ 方阵乘加运算 $C \mathrel{+}= A \cdot B$。本节分析最朴素的 \texttt{i-j-k} 三重循环实现（见图~\ref{fig:naive-matmul-code} 与清单~\ref{lst:naive-matmul}），矩阵均采用 C 语言默认的行主序（row-major）平铺存储，工作量显然为 $T(n) = \Theta(n^3)$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_naive_matmul_code.jpg}
+\caption{朴素行主序三重循环矩阵乘法代码与工作量 $T(n) = \Theta(n^3)$\vtag}
+\label{fig:naive-matmul-code}
+\end{figure}
+\srcnote{01:03:45--01:04:00}
+
+\begin{lstlisting}[language=C, caption={行主序手写索引的朴素三重循环矩阵乘加代码}, label={lst:naive-matmul}]
+void Mult(double *C, double *A, double *B, int64_t n) {
+    for (int64_t i = 0; i < n; i++)
+        for (int64_t j = 0; j < n; j++)
+            for (int64_t k = 0; k < n; k++)
+                C[i*n + j] += A[i*n + k] * B[k*n + j];
+}
+\end{lstlisting}
+
+\begin{knowledgebox}{符号提示与循环换序练习}
+为了不混淆输入矩阵 $B$ 与缓存块尺寸，本讲遵循课件约定：普通斜体 $B$ 指矩阵，花体 $\mathcal{B}$ 指缓存块大小（同样 $\mathcal{M}$ 指缓存容量）。此外，Leiserson 留下一道极佳的课后自测题：如果把清单~\ref{lst:naive-matmul} 中内层 \texttt{j} 与 \texttt{k} 两层循环互换（变成 \texttt{i-k-j}），三个分域下的缓存缺失量会如何剧变？读者可用本节方法亲手演练。
+\end{knowledgebox}
+
+\subsection{三种问题规模下的 LRU 缓存缺失分域}
+
+在高理想缓存假设下，依据 LRU 引理，我们不妨直接用 LRU 策略追踪缺失最严重的矩阵 $B$（因为内层循环按 \texttt{k} 递增，沿 $A$ 是逐行顺序扫，而沿 $B$ 是逐列大步跨行扫！矩阵 $A$ 与 $C$ 的缺失渐近不超过 $B$）。随着矩阵边长 $n$ 相对于缓存参数 $\mathcal{M}$、$\mathcal{B}$ 由大到小变化，算法呈现出截然不同的三个分域（见图~\ref{fig:naive-matmul-case1}、图~\ref{fig:naive-matmul-case2} 与图~\ref{fig:naive-matmul-case3}）：
+
+\begin{itemize}
+    \item \textbf{情形 1（极大矩阵，$n > \mathcal{M}/\mathcal{B}$）}：单单矩阵 $B$ 的一列就包含 $n$ 个分布在不同缓存块里的元素，所需缓存行数直接超过缓存总行数 $\mathcal{M}/\mathcal{B}$！当内层 \texttt{k} 扫完第 0 列、准备紧接着扫第 1 列时，第 0 列顶部元素顺带拉进来的相邻缓存块早已被 LRU 全部踢出缓存。于是每一列每次访问都发生缺失（$n$ 次/列），扫完 $n$ 列共 $n^2$ 次，外层 \texttt{i} 重复 $n$ 行，总缺失高达 $Q(n) = \Theta(n^3)$——\textbf{缺失数竟与总计算量同阶，硬件缓存形同虚设}！
+    \item \textbf{情形 2（中等矩阵，$\mathcal{M}^{1/2} < n \le \mathcal{M}/\mathcal{B}$）}：整块矩阵仍装不进缓存（$n^2 > \mathcal{M}$），但单列长度 $n$ 终于小于缓存总行数 $\mathcal{M}/\mathcal{B}$！此时扫完第 0 列时，顶部的缓存块还未被踢出；当紧接着扫第 1 列到第 $\mathcal{B}-1$ 列时，同一缓存块里的后续列元素全数命中！每跨过 $\mathcal{B}$ 列才触发一轮新的 $n$ 次冷缺失，单次外层 \texttt{i} 仅需 $\Theta(n^2/\mathcal{B})$ 次缺失，总计 $Q(n) = \Theta(n^3/\mathcal{B})$——成功榨取了\textbf{空间局部性}，但尚未利用时间局部性。
+    \item \textbf{情形 3（极小矩阵，$n^2 \le c\mathcal{M}$）}：整块矩阵均可完整常驻缓存！由子矩阵缓存引理，每块数据仅在首次触碰时付出冷缺失，之后全部命中，总缺失骤降至 $Q(n) = \Theta(n^2/\mathcal{B})$——同时吃满了\textbf{空间与时间局部性}。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_naive_matmul_case1.jpg}
+\caption{朴素矩阵乘法缺失分析（情形 1：$n > \mathcal{M}/\mathcal{B}$）：每列超出缓存总行数，矩阵 $B$ 次次缺失，$Q(n) = \Theta(n^3)$\vtag}
+\label{fig:naive-matmul-case1}
+\end{figure}
+\srcnote{01:07:45--01:08:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_naive_matmul_case2.jpg}
+\caption{朴素矩阵乘法缺失分析（情形 2：$\mathcal{M}^{1/2} < n \le \mathcal{M}/\mathcal{B}$）：利用空间局部性每 $\mathcal{B}$ 列缺失一次，$Q(n) = \Theta(n^3/\mathcal{B})$\vtag}
+\label{fig:naive-matmul-case2}
+\end{figure}
+\srcnote{01:10:00--01:10:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_naive_matmul_case3.jpg}
+\caption{朴素矩阵乘法缺失分析（情形 3：$n^2 \le c\mathcal{M}$）：整矩阵常驻缓存享受时间局部性，$Q(n) = \Theta(n^2/\mathcal{B})$\vtag}
+\label{fig:naive-matmul-case3}
+\end{figure}
+\srcnote{01:10:30--01:10:45}
+
+综上，朴素三重循环的缓存缺失行为可浓缩为如下分段公式（略去两区间交界处的复杂过渡带）：
+\begin{equation}
+\label{eq:naive-matmul-cases}
+Q_{\text{naive}}(n) =
+\begin{cases}
+\Theta(n^3), & n > \mathcal{M}/\mathcal{B} \quad (\text{缓存完全失效}), \\[4pt]
+\Theta(n^3/\mathcal{B}), & \mathcal{M}^{1/2} < n \le \mathcal{M}/\mathcal{B} \quad (\text{仅利用空间局部性}), \\[4pt]
+\Theta(n^2/\mathcal{B}), & n^2 \le c\mathcal{M} \quad (\text{兼具时空局部性}).
+\end{cases}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $n$ 为方阵边长，$Q_{\text{naive}}(n)$ 为朴素 \texttt{i-j-k} 三重循环的缓存缺失总数；
+    \item $\mathcal{M}$ 与 $\mathcal{B}$ 分别为高理想缓存的容量与缓存块尺寸，$c \le 1$ 为确保三张子矩阵能同时装入缓存的常数。
+\end{itemize}
+
+\subsection{本章小结}
+
+面对大规模矩阵，朴素三重循环哪怕借力空间局部性也只能将缺失压到 $\Theta(n^3/\mathcal{B})$，始终无法像小矩阵那样把同一批数据留在缓存里反复复用。如何把大矩阵强行拆解成“能装进缓存的小块”来榨取时间局部性？下一节的\textbf{分块（Tiling）}技术正是第一代经典答案。
+
+% ============================================================================
+\section{分块（Tiling）缓存感知优化与“巫毒参数”困境}
+\label{sec:tiled-matmul}
+% ============================================================================
+
+既然大矩阵装不下而小矩阵能吃满时间局部性，最直观的工程改造就是\textbf{分块（Tiling / Blocking）}：把 $n \times n$ 大矩阵切成若干个 $s \times s$ 的小瓦片（tiles），使单组参与运算的瓦片恰好能稳稳装进缓存。
+
+\subsection{六重循环分块实现与 Hong--Kung 最优缺失界}
+
+分块矩阵乘法在代码结构上呈现为经典的\textbf{六重嵌套循环}（见图~\ref{fig:tiled-matmul-analysis} 与清单~\ref{lst:tiled-matmul}）：外层三重循环（\texttt{i1, j1, k1} 以步幅 $s$ 推进）把每个 $s \times s$ 子块当作“宏元素”执行块级矩阵乘法；内层三重循环（\texttt{i, j, k} 在当前瓦片内遍历）则对取出的 $s \times s$ 瓦片执行常规乘加（注：课件图~\ref{fig:tiled-matmul-analysis} 中外层终止条件误写为 \texttt{i1<n/s}，实际按步幅 \texttt{+= s} 遍历全矩阵应为 \texttt{i1<n}，清单~\ref{lst:tiled-matmul} 已修正为正确语义）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_tiled_matmul_analysis.jpg}
+\caption{六重循环分块矩阵乘法及缓存缺失分析：取 $s = \Theta(\mathcal{M}^{1/2})$ 达成最优缺失界 $\Theta(n^3 / (\mathcal{B}\mathcal{M}^{1/2}))$\vtag}
+\label{fig:tiled-matmul-analysis}
+\end{figure}
+\srcnote{01:13:45--01:14:00}
+
+\begin{lstlisting}[language=C, caption={六重循环单级缓存分块矩阵乘法实现（外层遍历瓦片，内层计算瓦片乘加）}, label={lst:tiled-matmul}]
+void Tiled_Mult(double *C, double *A, double *B, int64_t n, int64_t s) {
+    /* Outer nest: iterate over s x s tiles */
+    for (int64_t i1 = 0; i1 < n; i1 += s)
+        for (int64_t j1 = 0; j1 < n; j1 += s)
+            for (int64_t k1 = 0; k1 < n; k1 += s)
+                /* Inner nest: multiply individual tiles */
+                for (int64_t i = i1; i < i1 + s && i < n; i++)
+                    for (int64_t j = j1; j < j1 + s && j < n; j++)
+                        for (int64_t k = k1; k < k1 + s && k < n; k++)
+                            C[i*n + j] += A[i*n + k] * B[k*n + j];
+}
+\end{lstlisting}
+
+计算工作量毫发无损：共有 $(n/s)^3$ 次瓦片乘加，每次耗费 $\Theta(s^3)$ 计算，乘积仍为 $T(n) = \Theta(n^3)$。但缓存缺失数却迎来了脱胎换骨的飞跃！精心调优块边长 $s = \Theta(\mathcal{M}^{1/2})$ 使三张 $s \times s$ 瓦片恰好满足子矩阵缓存引理条件，于是每做一次 $\Theta(s^3)$ 工作量的瓦片乘加，只需一次性付出 $\Theta(s^2/\mathcal{B})$ 次冷缺失把瓦片搬进缓存，随后内部 $s^3$ 次乘加全部命中！累计全部 $(n/s)^3$ 次瓦片乘加，总缓存缺失为：
+\begin{equation}
+\label{eq:tiled-matmul-misses}
+s = \Theta(\mathcal{M}^{1/2}) \;\Longrightarrow\;
+Q_{\text{tiled}}(n)
+= \Theta\!\left(\left(\frac{n}{s}\right)^3 \cdot \frac{s^2}{\mathcal{B}}\right)
+= \Theta\!\left(\frac{n^3}{s \mathcal{B}}\right)
+= \Theta\!\left(\frac{n^3}{\mathcal{B} \mathcal{M}^{1/2}}\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $s$ 为人为调优的分块边长，取 $s = \Theta(\mathcal{M}^{1/2})$ 使单个瓦片面积与缓存容量 $\mathcal{M}$ 同阶；
+    \item $Q_{\text{tiled}}(n)$ 为分块矩阵乘法的总缓存缺失数，相比朴素算法情形 2 整整削减了一个巨大的 $\sqrt{\mathcal{M}}$ 因子。
+\end{itemize}
+
+\begin{importantbox}{Hong--Kung 最优性下界 [HK81]}
+洪加威（Jia-Wei Hong）与孔祥重（H. T. Kung）早在 \textbf{1981} 年的奠基性红蓝石子博弈论文中便严格证明：任何基于常规 $\Theta(n^3)$ 算术的矩阵乘法算法，其缓存缺失数必然满足下界 $\Omega\bigl(n^3 / (\mathcal{B}\sqrt{\mathcal{M}})\bigr)$。这意味着分块算法已经触及了物理与信息论的理论极限！
+\end{importantbox}
+
+\subsection{“巫毒参数”、多级循环爆炸与多租户脆弱性}
+
+既然分块已经达到了理论最优，故事难道就此终结了吗？远远没有！Leiserson 辛辣地指出了分块（缓存感知，Cache-Aware）方案的致命软肋——块尺寸 $s$ 是一个典型的\textbf{“巫毒调优参数（Voodoo Tuning Parameter）”}：
+\begin{enumerate}
+    \item \textbf{难以迁移且极易失调}：不同 CPU 的 L1/L2/L3 大小千差万别，今天在某台机器上费尽心机调出的最优 $s$，明年换一颗新处理器跑就可能瞬间劣化，代码几乎毫无性能可移植性；
+    \item \textbf{多级缓存引发嵌套循环爆炸}：现代处理器可不止一级缓存！若想同时针对 L2 和 L1 两级缓存分块，必须引入两个相互耦合的巫毒参数 $s$ 与 $t$（且不能各自独立二分搜索），代码膨胀成令人发指的 \textbf{9 重嵌套循环}（见图~\ref{fig:two-level-tiling}）；若要照顾 L3、L2、L1 三级缓存，更会直接炸出 \textbf{12 重嵌套循环}和 3 个巫毒参数（见图~\ref{fig:three-level-tiling}）；
+    \item \textbf{多租户环境直接击穿静态参数}：在云服务器或共享多核节点上，其他租户程序正与你动态瓜分共享 L3 缓存，你根本不知道此刻自己实际能分到多大一块有效缓存，任何写死的静态调优参数都将瞬间失效！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_two_level_tiling.jpg}
+\caption{两级缓存分块代码：膨胀为 9 重嵌套循环与两个相互耦合的巫毒参数 $s$ 和 $t$\vtag}
+\label{fig:two-level-tiling}
+\end{figure}
+\srcnote{01:15:00--01:15:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_three_level_tiling.jpg}
+\caption{三级缓存分块的工程灾难：12 重嵌套循环、3 个巫毒参数及多租户动态共享缓存失灵\vtag}
+\label{fig:three-level-tiling}
+\end{figure}
+\srcnote{01:15:30--01:15:45}
+
+正因如此，工程实践中人们很少敢对超过一级以上的缓存手写多层分块，往往只能硬着头皮挑最痛的那一级瓶颈分块赌运气。有没有一种算法，代码中连半个缓存参数 $\mathcal{M}$、$\mathcal{B}$ 都不出现，却能自动在 L1、L2、L3 每一级缓存上同时达到 Hong--Kung 理论最优？下一节，我们将见证计算机算法史上最令人拍案叫绝的奇迹之一。
+
+\subsection{本章小结}
+
+分块算法用 6 重循环配合 $s=\Theta(\sqrt{\mathcal{M}})$ 首次触达了 $\Theta(n^3 / (\mathcal{B}\sqrt{\mathcal{M}}))$ 的 Hong--Kung 最优缺失下界，却被“巫毒调优参数”、多级循环嵌套爆炸以及多租户缓存抖动牢牢捆住手脚。下一节，我们将抛弃一切显式分块参数，用纯粹的\textbf{分治递归}解锁缓存无关算法的神奇威力。
+
+% ============================================================================
+\section{分治递归与缓存无关（Cache-Oblivious）算法理论 [FLPR99]}
+\label{sec:cache-oblivious}
+% ============================================================================
+
+要甩掉烦人的参数 $s$，我们只需换一种看待矩阵乘法的思维：不再按固定步长 $s$ 切豆腐，而是把 $n \times n$ 矩阵递归地一分为四，分解成 8 次规模为 $(n/2) \times (n/2)$ 的子矩阵乘加（见图~\ref{fig:recursive-matmul-math} 与图~\ref{fig:recursive-matmul-code}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_recursive_matmul_math.jpg}
+\caption{分治递归矩阵乘法块分解：$n\times n$ 乘法拆解为 8 次 $(n/2)\times(n/2)$ 子矩阵乘加\vtag}
+\label{fig:recursive-matmul-math}
+\end{figure}
+\srcnote{01:15:45--01:16:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_recursive_matmul_code.jpg}
+\caption{递归矩阵乘法 \texttt{Rec\_Mult} 完整 C 实现（含四象限偏移计算）及工作量递推 $T(n)=\Theta(n^3)$\vtag}
+\label{fig:recursive-matmul-code}
+\end{figure}
+\srcnote{01:16:30--01:16:45}
+
+\begin{lstlisting}[language=C, caption={无显式缓存参数的递归分治矩阵乘法 \texttt{Rec\_Mult}（工程中需粗化基例以减递归开销）}, label={lst:rec-matmul}]
+/* Assume n is an exact power of 2; coarsen base case in practice */
+void Rec_Mult(double *C, double *A, double *B,
+              int64_t n, int64_t rowsize) {
+    if (n == 1) {
+        C[0] += A[0] * B[0];
+    } else {
+        int64_t d11 = 0;
+        int64_t d12 = n / 2;
+        int64_t d21 = (n / 2) * rowsize;
+        int64_t d22 = (n / 2) * (rowsize + 1);
+
+        Rec_Mult(C+d11, A+d11, B+d11, n/2, rowsize);
+        Rec_Mult(C+d11, A+d12, B+d21, n/2, rowsize);
+        Rec_Mult(C+d12, A+d11, B+d12, n/2, rowsize);
+        Rec_Mult(C+d12, A+d12, B+d22, n/2, rowsize);
+        Rec_Mult(C+d21, A+d21, B+d11, n/2, rowsize);
+        Rec_Mult(C+d21, A+d22, B+d21, n/2, rowsize);
+        Rec_Mult(C+d22, A+d21, B+d12, n/2, rowsize);
+        Rec_Mult(C+d22, A+d22, B+d22, n/2, rowsize);
+    }
+}
+\end{lstlisting}
+
+\subsection{双递归树推导：工作量与最优缓存缺失界}
+
+首先用\textbf{递归树法}（而非主定理，因为紧接着分析缓存缺失时主定理不再适用）检验 \texttt{Rec\_Mult} 的工作量（见图~\ref{fig:work-recursion-tree}）：每层分支因子为 8，每次向下边长折半直到 $n=1$，因此树高为 $\lg n$（计算机科学中 $\lg$ 恒表示以 2 为底的对数），叶子总数为 $8^{\lg n} = n^{\lg 8} = n^3$，每层工作量按公比 8 几何递增，总工作量由叶层主导：
+\begin{equation}
+\label{eq:rec-work}
+T(n) = 8 T\!\left(\frac{n}{2}\right) + \Theta(1), \qquad
+\#\text{leaves} = 8^{\lg n} = n^3 \;\Longrightarrow\; T(n) = \Theta(n^3).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $T(n)$ 为 \texttt{Rec\_Mult} 对 $n \times n$ 矩阵执行的总工作量；
+    \item $8^{\lg n} = n^3$ 为递归树最底层（$n=1$）的叶子总数，逐层几何求和即得 $\Theta(n^3)$，与循环版工作量完全一致。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_work_recursion_tree.jpg}
+\caption{\texttt{Rec\_Mult} 工作量递归树：高 $\lg n$、共 $n^3$ 个叶子、逐层几何增长得 $T(n) = \Theta(n^3)$\vtag}
+\label{fig:work-recursion-tree}
+\end{figure}
+\srcnote{01:19:00--01:19:15}
+
+现在施展真正的魔法——分析 \texttt{Rec\_Mult} 的\textbf{缓存缺失数 $Q(n)$}（见图~\ref{fig:cache-miss-recurrence} 与图~\ref{fig:cache-miss-recursion-tree}）！一旦递归不断折半降至某个子问题规模满足 $n^2 < c\mathcal{M}$（三张子矩阵恰好轻松装入理想缓存），尽管代码本身依然浑然不觉地继续往下递归到 $n=1$，但\textbf{在整个子树后续的所有递归调用里，它再也不会触碰任何超出这三张子矩阵的新数据}！由子矩阵缓存引理，整棵子树合计只需付出一次性的冷缺失 $\Theta(n^2/\mathcal{B}) = \Theta(c\mathcal{M}/\mathcal{B})$！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_cache_miss_recurrence.jpg}
+\caption{递归矩阵乘法的缓存缺失递推式：一旦 $n^2 < c\mathcal{M}$ 即由子矩阵缓存引理截断为基例 $\Theta(n^2/\mathcal{B})$\vtag}
+\label{fig:cache-miss-recurrence}
+\end{figure}
+\srcnote{01:20:15--01:20:30}
+
+由于基例在 $n \approx \sqrt{c\mathcal{M}}$ 处提前“截断”而未跌至 $n=1$，主定理无法直接套用，此时递归树法大显神威：递归树比工作量树提前 $\lg\sqrt{c\mathcal{M}} = \frac{1}{2}\lg(c\mathcal{M})$ 层收尾！由此直接算出截断层叶子数与总缓存缺失：
+\begin{equation}
+\label{eq:rec-misses}
+\begin{aligned}
+Q(n) &=
+\begin{cases}
+\Theta(n^2 / \mathcal{B}), & n^2 < c\mathcal{M}, \\
+8 Q(n/2) + O(1), & \text{otherwise},
+\end{cases} \\[4pt]
+\#\text{leaves} &= 8^{\lg n - \frac{1}{2}\lg(c\mathcal{M})} = \Theta\!\left(\frac{n^3}{\mathcal{M}^{3/2}}\right)
+\;\Longrightarrow\;
+Q(n) = \Theta\!\left(\frac{n^3}{\mathcal{B}\mathcal{M}^{1/2}}\right).
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $Q(n)$ 为 \texttt{Rec\_Mult} 的缓存缺失总数，截断高度为 $\lg n - \frac{1}{2}\lg(c\mathcal{M})$；
+    \item 截断叶层共有 $8^{\lg n} / 8^{\frac{1}{2}\lg(c\mathcal{M})} = \Theta(n^3 / \mathcal{M}^{3/2})$ 个叶子（远少于工作量树的 $n^3$ 个），每个叶子付出 $\Theta(c\mathcal{M}/\mathcal{B})$ 次冷缺失；
+    \item 各层缺失数仍按公比 8 几何递增，总缺失由叶层主导：$\Theta(n^3/\mathcal{M}^{3/2}) \cdot \Theta(\mathcal{M}/\mathcal{B}) = \Theta\bigl(n^3 / (\mathcal{B}\mathcal{M}^{1/2})\bigr)$——\textbf{与费尽心机调参的 Hong--Kung 最优分块算法分毫不差！}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_cache_miss_recursion_tree.jpg}
+\caption{缓存缺失递归树推导：高 $\lg n - \frac{1}{2}\lg(c\mathcal{M})$、$\Theta(n^3/\mathcal{M}^{3/2})$ 个叶子，总缺失 $\Theta(n^3/(\mathcal{B}\mathcal{M}^{1/2}))$ 追平最优分块\vtag}
+\label{fig:cache-miss-recursion-tree}
+\end{figure}
+\srcnote{01:23:45--01:24:00}
+
+\subsection{缓存无关算法 [FLPR99] 的五大超能力}
+
+看着式~\ref{eq:rec-misses}，最令人拍案叫绝的事实浮现了：\textbf{清单~\ref{lst:rec-matmul} 的代码里根本没有参数 $s$，也完全不知道 $\mathcal{M}$ 和 $\mathcal{B}$ 是多少！}这类代码本身不依赖任何缓存参数，却在分析上自动达到缓存最优的算法，被称为\textbf{缓存无关算法（Cache-Oblivious Algorithms）}（见图~\ref{fig:cache-oblivious-flpr99}），由 Matteo Frigo、Charles E. Leiserson（正是本讲主讲人自豪提及的 ``L''）、Harald Prokop 与 Sridhar Ramachandran 于 \textbf{1999} 年首次提出（\texttt{[FLPR99]}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_cache_oblivious_flpr99.jpg}
+\caption{缓存无关算法 [FLPR99] 五大核心优势及矩形矩阵最长维二分切分的工业实现注记\vtag}
+\label{fig:cache-oblivious-flpr99}
+\end{figure}
+\srcnote{01:25:00--01:25:15}
+
+\begin{importantbox}{缓存无关算法为何完胜传统分块？}
+\begin{enumerate}
+    \item \textbf{零巫毒参数、无需获知硬件缓存规格}：代码一次写成，跨架构天然性能可移植；
+    \item \textbf{被动自动调优（Passive Autotuning）}：递归树像变焦镜头一样自顶向下连续缩小问题尺度，无论当前硬件的缓存有多大，总会在恰好装得下的那一层自动贴合；
+    \item \textbf{自动同时最优适配全部多级缓存}：对于同一棵递归树，高层某截断面自动最优匹配 L3 缓存，中层某截断面自动最优匹配 L2 缓存，底层某截断面自动最优匹配 L1 缓存——无需 12 重循环，一份简洁递归通吃全部层级；
+    \item \textbf{天然适应多租户动态共享环境}：即使云主机上有效 L3 大小随其他进程实时波动，递归树依然自动在当下可用容量处完成截断；
+    \item \textbf{工业界最佳工程实现注记}：现实中最顶尖的并行缓存无关矩阵乘法并不拘泥于 2 的幂次方阵 4 分法，而是直接支持任意矩形矩阵，每次沿 $A$ 和 $B$ 的\textbf{最长维度做二分切分（binary splitting）}并辅以粗化基例消除微小函数调用开销。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{本章小结}
+
+递归分治矩阵乘法借助递归树在 $\sqrt{c\mathcal{M}}$ 处的自动截断，以零调优参数、简洁优雅的一套代码同时追平了 Hong--Kung 最优下界并自动适配多级缓存与多租户云环境。最后，当我们把这份串行缓存最优的算法搬上多核 OpenCilk 运行时，它的并行缓存表现会不会崩盘？最后一节给出令人振奋的终极答案。
+
+% ============================================================================
+\section{总结与延伸：并行 Cilk 缓存定理与缓存工程法则}
+\label{sec:summary}
+% ============================================================================
+
+在课程收官之际，Leiserson 将第 15 讲的缓存理论与前序第 08--12 讲的 OpenCilk 工作窃取运行时精密缝合，给出了指导并行缓存优化的压轴定理，并预告了第 16 讲将继续深入更多缓存无关算法（如矩阵转置、排序等）。
+
+\subsection{并行 Cilk 缓存定理与串行投影优化红利}
+
+考虑一个确定性 Cilk 并行程序运行在 $P$ 个处理器核心上，每个核心各自拥有一块容量为 $\mathcal{M}$、块长为 $\mathcal{B}$ 的私有理想缓存。令 $Q_1$ 为该程序单核串行投影（serial elision）产生的缓存缺失数，$Q_P$ 为 $P$ 核并行执行的总缓存缺失数，$S_P$ 为整场并行执行中发生的\textbf{成功工作窃取总次数}（注意此处的 $S_P$ 是窃取次数，勿与第 14 讲栈空间混淆）。则有如下核心定理（见图~\ref{fig:cilk-parallel-caching}）：
+\begin{equation}
+\label{eq:cilk-caching}
+Q_P = Q_1 + O\!\left(\frac{S_P \mathcal{M}}{\mathcal{B}}\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $Q_P$ 与 $Q_1$ 分别为 $P$ 核并行执行与单核串行执行的理想缓存缺失总数；
+    \item $S_P$ 为工作窃取调度器全程发生的成功窃取次数（正如第 12 讲所述，并行度充裕时窃取是极罕见事件）；
+    \item $\mathcal{M}/\mathcal{B}$ 为单核私有缓存的总行数。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_cilk_parallel_caching.jpg}
+\caption{并行 Cilk 缓存定理：$P$ 核私有缓存总缺失 $Q_P = Q_1 + O(S_P \mathcal{M}/\mathcal{B})$ 及至多 $2S_P$ 次冷启动证明\vtag}
+\label{fig:cilk-parallel-caching}
+\end{figure}
+\srcnote{01:25:30--01:25:45}
+
+该定理的证明同样行云流水：每当一个空闲工作线程成功窃取一段延续（continuation）时，最坏情况下它自己的私有缓存是完全冰冷的；但最多经历 $\mathcal{M}/\mathcal{B}$ 次额外冷缺失把整个缓存填满热身之后，它的缓存内容便与单核串行执行完全一致！同理，当一个工作线程在 \texttt{cilk\_sync} 之后恢复执行一段曾被窃取过的子计算时，最多也只多付出一次 $\mathcal{M}/\mathcal{B}$ 冷启动代价。上述两类“跨核脱节”事件在整个执行期间合计最多发生 $2 S_P$ 次，由此立得 $Q_P = Q_1 + O(S_P \mathcal{M}/\mathcal{B})$！
+
+这一结论对并行性能工程具有极高的指导价值：\textbf{只要你在设计 Cilk 并行程序时把单核串行投影的缓存缺失 $Q_1$ 压到最低（例如采用缓存无关分治算法），并且程序具备充足的并行度使窃取次数 $S_P$ 保持稀疏，那么它在多核处理器上的并行缓存缺失 $Q_P$ 就会自动被锁死在最优区间！}
+
+\subsection{第 15 讲矩阵乘法缓存策略全景速查}
+
+表~\ref{tab:lec15-cheatsheet} 汇集了本讲涵盖的全部矩阵乘法实现与缓存理论界，便于读者在算法选型与工程调优中一目了然地把握演进脉络。
+
+\begin{table}[H]
+\centering
+\caption{第 15 讲矩阵乘法各方案工作量、缓存缺失界与工程权衡全景速查表}
+\label{tab:lec15-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.7cm}p{2.3cm}p{2.9cm}p{2.6cm}p{3.6cm}@{}}
+\toprule
+\textbf{算法 / 分域} & \textbf{工作量 $T(n)$} & \textbf{缓存缺失 $Q(n)$} & \textbf{参数依赖} & \textbf{核心特征与工程边界} \\
+\midrule
+朴素循环（情形 1：$n > \mathcal{M}/\mathcal{B}$） & $\Theta(n^3)$ & $\Theta(n^3)$ & 无 & 单列撑爆缓存行数，硬件缓存完全失效 \\
+朴素循环（情形 2：$\sqrt{\mathcal{M}} < n \le \mathcal{M}/\mathcal{B}$） & $\Theta(n^3)$ & $\Theta(n^3/\mathcal{B})$ & 无 & 仅利用空间局部性，缺时间复用 \\
+朴素循环（情形 3：$n^2 \le c\mathcal{M}$） & $\Theta(n^3)$ & $\Theta(n^2/\mathcal{B})$ & 无 & 全矩阵常驻缓存，吃满时空局部性 \\
+单级分块（Tiling，6 重循环） & $\Theta(n^3)$ & $\Theta\bigl(n^3/(\mathcal{B}\sqrt{\mathcal{M}})\bigr)$ & 1 个巫毒参数 $s$ & 达 Hong--Kung 最优下界，跨机难移植 \\
+多级分块（9/12 重循环） & $\Theta(n^3)$ & 各级均优（若调对） & 2--3 个耦合参数 & 代码极脆弱，多租户共享缓存易失效 \\
+递归缓存无关（[FLPR99]） & $\Theta(n^3)$ & $\Theta\bigl(n^3/(\mathcal{B}\sqrt{\mathcal{M}})\bigr)$ & 零参数（自动适配） & 一份代码自动多级最优 + 抗多租户 \\
+并行 Cilk 缓存无关 & $T_1=\Theta(n^3)$ & $Q_1 + O(S_P\mathcal{M}/\mathcal{B})$ & 零参数 + 基例粗化 & 优化串行 $Q_1$ 即可同步收获多核最优 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{可迁移的缓存性能工程五条法则}
+
+\begin{practicebox}{驾驭现代缓存层次的五条核心工程法则}
+\begin{enumerate}
+    \item \textbf{敬畏 DRAM 鸿沟，算好“算术强度”账}：一次 DRAM 缺失足以蒸发 20000 次浮点运算；任何计算密集型内核若未将重复访问压缩在片上 L1/L2/L3 内，再激进的指令级优化都是徒劳。
+    \item \textbf{先理想模型求渐近最优，再实机微调去冲突}：依托 LRU 引理，先在全相联理想缓存中用分治或分块拿到 $\Theta(\cdot)$ 最优缺失界，随后再借助硬件性能计数器定位真实的组相联冲突缺失。
+    \item \textbf{警惕 2 的幂次矩阵行宽共振}：在 4 路/8 路 L1 缓存上操作 1024、2048、4096 等 2 的幂次列宽数组时，优先检查列步幅是否撞上组索引周期，果断用临时块拷贝或行尾填充打破共振。
+    \item \textbf{优先选用缓存无关分治替代多层手写分块}：相比脆弱的 9 重/12 重巫毒参数循环，递归分治（配最长维二分切分与适当粗化基例）既能同时打通 L1/L2/L3 多级缓存，又能在共享多租户服务器上稳健保持高性能。
+    \item \textbf{借助串行投影思维优化多核缓存}：在 Cilk 等工作窃取平台上，极佳的单核缓存局部性（低 $Q_1$）加上充足的并行度（低窃取数 $S_P$）自然导通优异的多核缓存扩展性，无需为多核单独重构全新的缓存算法。
+\end{enumerate}
+\end{practicebox}
+
+至此，我们完成了从硬件缓存微架构、冲突缺失解剖、理想缓存基础引理到缓存无关矩阵乘法与并行缓存定理的完整跨越。下一讲（第 16 讲）将把缓存无关思想进一步延伸至矩阵转置、排序与更多经典数据结构中。
+
+\end{document}
