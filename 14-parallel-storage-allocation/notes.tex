@@ -1,0 +1,865 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：并行存储分配}
+\newcommand{\notesubtitle}{Lecture 14: Parallel Storage Allocation（\texttt{mmap}/TLB、仙人掌栈、内存漂移、伪共享与 Hoard 分配器）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-10-22（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:21:00（4860 秒）}
+\newcommand{\videourl}{https://youtu.be/ercnd-r2dE4}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：承接第 13 讲单线程分配器，先下沉至系统底层厘清 \texttt{malloc}/\texttt{memalign}、惰性 \texttt{mmap}、页表翻译与 TLB 机制，再全面进入多核并行存储分配：解析仙人掌栈互操作性与忙碌叶空间界、分治矩阵乘法 $\Theta(P^{1/3} n^2)$ 紧界推导、分配器速度与碎片指标体系、全局堆/局部堆/局部归属策略中的锁竞争、内存漂移与伪共享机理，并完整拆解 Hoard 超级块不变量、膨胀界证明及 \texttt{jemalloc}/\texttt{SuperMalloc} 实测表现。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{存储分配底层原语：用户态堆接口与虚拟内存映射}
+\label{sec:primitives-vm}
+% ============================================================================
+
+上一讲我们从零构建了单线程环境下的栈分配器、嵌入式空闲链表与分箱空闲链表（BFL），但留悬了一个根本的底层问题：\textbf{当堆分配器的所有箱子全部耗尽时，它究竟如何向操作系统要来第一批原生内存？}本讲由 Jonathan Ragan-Kelley 教授继续主讲，首先带我们下沉一层，打通用户态 C 库接口与操作系统内核虚拟内存原语之间的完整通路，随后全面步入多核并发场景下的并行存储分配战场。
+
+\subsection{C 语言用户态堆原语：\texttt{malloc}、\texttt{memalign} 与 \texttt{free}}
+
+在 C 语言标准库层面，程序员与堆分配器交互的核心原语包括三个函数（见图~\ref{fig:heap-storage-in-c}）：
+\begin{itemize}
+    \item \textbf{普通分配 \texttt{void *malloc(size\_t s)}}：向分配器请求至少容纳 \texttt{s} 字节的连续内存块并返回通用无类型指针 \texttt{void *}（实际交付的块可以大于 \texttt{s}，这恰与分箱空闲链表向上取整的机制无缝契合；工程上应立即将其显式转换为目标指针类型）。
+    \item \textbf{对齐分配 \texttt{void *memalign(size\_t a, size\_t s)}}：除要求至少 \texttt{s} 字节空间外，额外强制要求返回地址必须是 2 的幂次对齐因子 \texttt{a} 的整数倍，即满足断言 \texttt{assert(0 == ((size\_t)memalign(a, s)) \% a)}。
+    \item \textbf{显式释放 \texttt{void free(void *p)}}：归还由 \texttt{malloc()} 或 \texttt{memalign()} 返回的块首指针 \texttt{p}。调用者绝不可向 \texttt{free} 传入指向对象内部某处的偏移指针——底层分配器通常依靠块首或其紧邻的元数据定位尺寸与归属信息，非法释放或双重释放极易破坏堆结构并触发段错误。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_heap_storage_in_c.jpg}
+\caption{C 语言用户态堆管理原语：\texttt{malloc}、2 的幂次对齐分配 \texttt{memalign} 与 \texttt{free}\vtag}
+\label{fig:heap-storage-in-c}
+\end{figure}
+\srcnote{00:06:00--00:06:15}
+
+\begin{knowledgebox}{为何需要 \texttt{memalign}？对齐带来的性能红利与碎片代价}
+在底层性能工程中，指定对齐边界至少有三类关键收益：第一，x86 等架构的 \textbf{SIMD 向量加载/存储指令}在操作对齐地址时性能显著更佳，甚至区分了专用的对齐与非对齐向量指令；第二，按 \textbf{64} 字节缓存行边界对齐可确保关键小结构体完整落在单一缓存行内，避免跨两条缓存行拆读，亦可用于隔离多线程伪共享；第三，按 \textbf{4 KB} 虚拟内存页对齐可让大缓冲区占据最少的内存页数，减少缺页与 TLB 消耗。之所以不能一律强制高对齐，是因为它会导致严重的\textbf{内部碎片}（大量小对象被强行向上填齐至缓存行或页倍数），并放大整体内存足迹。
+\end{knowledgebox}
+
+\subsection{操作系统内核原语：\texttt{mmap()} 与惰性写时复制零页}
+
+用户态的 \texttt{malloc} 自身并不凭空制造内存；当它持有的堆空间告急时，必须通过系统调用（如类 Unix 平台上的 \texttt{mmap()} 或较早期的 \texttt{sbrk()}）向操作系统内核申请新的虚拟地址区间（见图~\ref{fig:allocating-vm-mmap} 与清单~\ref{lst:mmap-call}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_allocating_vm_mmap.jpg}
+\caption{Linux/Unix 下通过 \texttt{mmap()} 系统调用向内核申请私有匿名虚拟内存区间的典型用法\vtag}
+\label{fig:allocating-vm-mmap}
+\end{figure}
+\srcnote{00:11:00--00:11:15}
+
+\begin{lstlisting}[language=C, caption={通过 \texttt{mmap()} 申请私有匿名可读写虚拟内存的典型调用}, label={lst:mmap-call}]
+void *p = mmap(0,                      /* Let OS choose virtual address */
+               size,                   /* Number of bytes requested */
+               PROT_READ | PROT_WRITE, /* Read/write permissions */
+               MAP_PRIVATE | MAP_ANON, /* Private anonymous mapping */
+               -1,                     /* No backing file descriptor */
+               0);                     /* File offset (N/A) */
+\end{lstlisting}
+
+虽然 \texttt{mmap()} 还能把磁盘文件直接映射成内存数组、把多个虚拟地址别名映射到同一物理页、配置只读保护或在多进程间建立共享内存，但作为堆分配器后端最核心的功能，就是请求内核在当前进程的 64 位虚拟地址空间中划出一块连续未用的区域，修改页表赋予读写权限并建立内核虚拟内存管理结构，使后续对该地址段的访问成为“合法操作”而不触发段错误。
+
+理解 \texttt{mmap()} 性能与行为的头号关键在于它的\textbf{惰性（Lazy）机制}（见图~\ref{fig:properties-of-mmap}）：调用 \texttt{mmap()} 返回的那一瞬间，内核\textbf{并没有真正分配哪怕一页物理 DRAM}！相反，内核仅在页表中把整片虚拟区间映射到一个全局共享的\textbf{特殊只读零页（zero page）}。此后，对这片内存的任何读取都会直接从该零页读出全 0；直到程序\textbf{首次写入}其中某一虚拟页时，硬件捕获到对只读页的写操作并触发\textbf{缺页异常（Page Fault）}，内核被唤醒后才真正按需分配一页崭新的物理内存，更新页表将其设为可写，再恢复指令继续执行——这本质上是一种\textbf{写时复制（Copy-on-Write）零初始化}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_properties_of_mmap.jpg}
+\caption{\texttt{mmap()} 的惰性物理分配特性：只读零页、首次写入触发缺页与超额虚拟映射\vtag}
+\label{fig:properties-of-mmap}
+\end{figure}
+\srcnote{00:13:30--00:13:45}
+
+正因为惰性分配的存在，你完全可以在一台仅有 1 GB 物理内存的机器上轻松调用 \texttt{mmap()} 映射出数 TB 虚拟地址且立即返回成功；只要你不去逐页写入它们，物理内存并不会被消耗。但反过来，如果进程随后真的试图写满超出系统物理内存与交换空间的区域，程序就会在远离 \texttt{mmap()} 调用点的后续写指令处突发内存耗尽而意外终止。
+
+\subsection{分层架构：为何不能用 \texttt{mmap()} 直接取代 \texttt{malloc()}？}
+
+既然 \texttt{mmap()} 同样接受字节数参数并返回可用内存指针，为什么还要在它上面叠一层复杂的用户态 \texttt{malloc()}（见图~\ref{fig:malloc-vs-mmap}）？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_malloc_vs_mmap.jpg}
+\caption{\texttt{malloc()} 与 \texttt{mmap()} 的职责分层：用户态高频复用与内核态按需整片扩容\vtag}
+\label{fig:malloc-vs-mmap}
+\end{figure}
+\srcnote{00:16:45--00:17:00}
+
+\begin{importantbox}{\texttt{malloc()} 坐落于 \texttt{mmap()} 之上的两大硬核理由}
+\begin{enumerate}
+    \item \textbf{系统调用与特权级切换开销极其高昂}：每次调用 \texttt{mmap()} 都必须陷入操作系统内核、经历用户态到内核态的上下文与权限检查切换，并修改内核页表与虚拟内存区域树；而用户态 \texttt{malloc()} 在绝大多数情况下只需在既有空闲链表上执行几条指令即可复用已释放的旧块，无需惊动内核。
+    \item \textbf{内核分配粒度过粗（页级 vs 字节级）}：实际系统中 \texttt{mmap()} 每次映射的最小单位是操作系统虚拟内存页（通常至少 \textbf{4 KB}），而用户程序常常只需要几个字节或一个 \textbf{64} 字节缓存行的小对象。若每次小对象申请都直接走 \texttt{mmap()}，单块内部浪费将高达数百倍，物理内存与页表会瞬间崩溃。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{本章小结}
+
+本节打通了存储分配的上下两层契约：操作系统通过惰性 \texttt{mmap()} 以粗粒度整页向进程批发虚拟地址空间，并用只读零页推迟物理页分配；而用户态 \texttt{malloc}/\texttt{memalign}/\texttt{free} 则充当零售商，在用户空间将大页切分成细粒度对象高频周转，避免陷入高昂的内核系统调用。要真正看清碎片和跨页访问为何会拖垮硬件速度，下一节我们将直接透视硬件地址翻译流水线与 TLB 机制。
+
+% ============================================================================
+\section{虚拟内存地址翻译、缺页异常与 TLB 性能机制}
+\label{sec:address-translation}
+% ============================================================================
+
+“计算机科学中几乎所有难题都可以通过增加一层间接性来解决。”虚拟内存（Virtual Memory）正是这一格言最宏伟的工程杰作：从上层 C 代码直到 CPU 流水线中的每一条加载与存储指令，程序所见所用的全部是\textbf{虚拟地址（Virtual Address）}，而非物理内存条 DRAM 里的真实单元编号。
+
+\subsection{虚拟地址拆分、页表映射与缺页异常}
+
+在现代 64 位处理器上，硬件与操作系统把每一个 64 位虚拟地址逻辑地劈成高低两段（见图~\ref{fig:address-translation-fault}）：
+\begin{itemize}
+    \item \textbf{高位：虚拟页号（Virtual Page Number, VPN）}，用于标示该地址落在哪一固定大小的虚拟页上；
+    \item \textbf{低位：页内偏移（Offset）}，用于在选中页内部定位具体的目标字节。
+\end{itemize}
+现代系统长期默认采用 \textbf{4 KB} 作为标准页大小（对应低 12 位为页内偏移），同时也在硬件层支持 2 MB / 4 MB 乃至 1 GB 级别的超大页（superpages）以服务超大型内存负载。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_address_translation_fault.jpg}
+\caption{虚拟地址翻译流程：虚拟页号经页表映射为物理页框号并拼接页内偏移，未映射或驻留磁盘时触发缺页异常\vtag}
+\label{fig:address-translation-fault}
+\end{figure}
+\srcnote{00:22:15--00:22:30}
+
+执行地址翻译时，系统提取虚拟页号查询\textbf{页表（Page Table）}，获取其对应的\textbf{物理页框号（Physical Frame Number）}，再将原封不动的低位页内偏移拼接到末尾，即得到最终发往物理内存 DRAM 的物理地址。
+
+如果目标虚拟页在页表中尚无有效物理页映射——例如它正指向 \texttt{mmap()} 刚挂上的只读零页、已被换出到磁盘交换区，或者根本不在进程的合法映射范围内——硬件就会触发一次类似中断的\textbf{缺页异常（Page Fault）}，交由操作系统接管：内核检查自身的权限元数据结构，若该进程对该虚拟区间拥有合法访问权，内核就分配或从磁盘读入物理页框、回填页表并重启指令；若该区间根本不可映射或越权访问，操作系统则向进程抛出著名的\textbf{段错误（Segmentation Fault）}（这一术语源自早期采用“分段”简化虚拟内存管理的历史命名）。
+
+\begin{knowledgebox}{虚拟内存如何铸就进程隔离与系统健壮性？}
+借助进程各自独立的页表映射，两个进程即使访问一模一样的虚拟地址数值，最终落到的物理 DRAM 帧也完全隔离、互不干扰。即便某个有缺陷的程序因非法指针触发段错误崩溃，操作系统也能将其精准扼杀在自己的虚拟沙箱内，绝不会污染其他进程或拖垮整个内核——这正是现代多任务系统安全与稳定的底层基石。
+\end{knowledgebox}
+
+\subsection{TLB 硬件加速缓存与空间局部性瓶颈}
+
+虚拟内存虽然优雅，却暗藏严峻的访存延迟代价：每一条普通的加载与存储机器指令都要先把虚拟地址转成物理地址；如果每次翻译都老老实实去内存里遍历操作系统维护的多级页表，单次地址翻译就可能耗费\textbf{数千个时钟周期}，整个现代处理器流水线将彻底停摆。
+
+为此，现代处理器核心内部专门集成了一块高速硬件缓存——\textbf{转译后备缓冲器（TLB, Translation Lookaside Buffer）}（见图~\ref{fig:address-translation-tlb}）。主讲人建议将其直白地理解为\textbf{虚拟地址翻译缓存}：TLB 专门缓存最近刚用过的“虚拟页号 $\to$ 物理页框号”映射条目，命中时几乎可在极短时间内瞬间给出物理地址，完全免去访问内存页表的漫长旅程。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_address_translation_tlb.jpg}
+\caption{硬件 TLB（转译后备缓冲器）结构：在芯片内部缓存近期页表查询结果以规避高昂的页表遍历\vtag}
+\label{fig:address-translation-tlb}
+\end{figure}
+\srcnote{00:24:15--00:24:30}
+
+TLB 之所以能维持极高命中率，靠的同样是程序访问的\textbf{空间局部性}与\textbf{时间局部性}：由于单页覆盖整整 \textbf{4 KB} 连续字节，只要紧凑排列的数组或结构体落在同一页内，成百上千次连续访存共享的都是同一条 TLB 表项；同时，短时间内反复读写热点变量也会反复命中同一条缓存翻译。
+
+\begin{warningbox}{警惕 4 KB 大跨步访问导致的 TLB 颠簸陷阱}
+如果程序内存布局高度碎片化，或者刻意以大于等于页尺寸（如 4 KB 及以上）的步幅跳跃式扫描内存且不再重访旧页，那么几乎每一次访存都会落进全新的虚拟页，引发连续不断的 \textbf{TLB 缺失（TLB Miss）}乃至缺页异常，导致硬件预取器同时失效、性能断崖式暴跌。这也从微架构层面再次解释了为何第 13 讲与本讲如此执着于“压紧内存分布、减少外部碎片”。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本节补齐了存储分配器最底层的硬件视图：页表提供安全与间接性，代价是可能高达数千周期的查询延迟；TLB 以有限硬件容量将局部性良好的 4 KB 页内访问加速至纳秒级，却对稀疏跨页访问极为敏感。至此，底层系统与虚拟内存铺垫完毕。接下来，我们将正式切入本讲的核心主题——当单线程步入多核并行世界，\textbf{栈}与\textbf{堆}究竟会发生怎样的结构剧变？先从并行调用栈（仙人掌栈）开始。
+
+% ============================================================================
+\section{并行调用栈：仙人掌栈、互操作性与忙碌叶空间界}
+\label{sec:cactus-stacks}
+% ============================================================================
+
+在单核串行程序里，函数调用栈只是一块数组加一个指针，优雅得近乎完美。但一旦我们用 OpenCilk 的 \texttt{cilk\_spawn} 把多个子函数同时派发到不同处理器核心上并发执行，单一的线性栈立刻分崩离析。为什么？系统又该如何重建并行的调用栈抽象？
+
+\subsection{串行线性栈的复用机理与“父传子”指针规则}
+
+单线程 C/C++ 程序的执行过程，本质上是对函数\textbf{调用树（Invocation Tree）}的一次串行深度优先遍历（见图~\ref{fig:traditional-linear-stack}）。以函数 \texttt{A} 依次调用 \texttt{B}、返回后再调用 \texttt{C}（\texttt{C} 再先后调用 \texttt{D} 与 \texttt{E}）为例：横向代表时间推进，纵向代表连续栈内存地址。整个过程中，\texttt{A} 的栈帧始终稳居顶部同一地址；当 \texttt{B} 执行完毕返回并退栈后，原先属于 \texttt{B} 的那片栈空间便被后续调用的 \texttt{C}、\texttt{D}、\texttt{E} 毫不客气地覆写复用。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_traditional_linear_stack.jpg}
+\caption{传统串行线性栈：函数调用树按时间顺序展开，后续调用 \texttt{C/D/E} 覆写复用已退栈的 \texttt{B} 所在地址空间\vtag}
+\label{fig:traditional-linear-stack}
+\end{figure}
+\srcnote{00:29:15--00:29:30}
+
+这种栈空间复用直接导出了 C 语言内存模型中一条铁律（见图~\ref{fig:stack-pointer-rule}）：\textbf{父函数可以把指向自身栈变量的指针向下传递给子函数，但子函数绝不可把指向自身栈变量的指针向上返回给父函数}。原因一目了然：\texttt{B} 运行期间 \texttt{A} 的栈帧一定还在作用域内安全存活；但一旦 \texttt{B} 返回，\texttt{B} 的栈帧已被弹出释放，若把指向 \texttt{B} 局部变量的指针交回给 \texttt{A}，紧接着 \texttt{A} 调用 \texttt{C} 时 \texttt{C} 的栈帧就会把该地址覆写，导致静默别名污染、不可预测的未定义行为甚至段错误。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_stack_pointer_rule.jpg}
+\caption{C 语言调用栈指针传递法则：允许父栈帧向子函数传指针，严禁子栈帧向父函数返回栈内指针\vtag}
+\label{fig:stack-pointer-rule}
+\end{figure}
+\srcnote{00:31:45--00:32:00}
+
+\begin{warningbox}{从子函数返回动态结果的两种安全范式}
+如果子函数确实需要生成一段跨返回边界存活的数据交还给父函数，只能走两条正道：其一是在\textbf{堆}上调用 \texttt{malloc} 分配（但需承担堆分配开销与调用者释放责任）；其二是采用 C 系统库极其常见的\textbf{调用者分配缓冲区（Caller-Allocated Buffer）}惯用法——由父函数把一块由自己决定放在栈上还是堆上的目标内存指针作为参数传入子函数，子函数直接往里填结果即可，既遵守“父传子”安全法则，又避免子函数内部被迫触发昂贵的 \texttt{malloc}。
+\end{warningbox}
+
+\subsection{仙人掌栈多视图抽象与互操作性权衡}
+
+现在考虑并行场景：假设 \texttt{A} 通过 \texttt{cilk\_spawn} 并发派生了 \texttt{B} 与 \texttt{C}，而 \texttt{C} 又并发派生了 \texttt{D} 与 \texttt{E}。此时 \texttt{B}、\texttt{D}、\texttt{E} 可能在同一物理时刻同时运行在三个不同核心上！显而易见，我们再也不能让 \texttt{B} 和 \texttt{C} 挤在同一片线性栈地址里互相踩踏；但与此同时，Cilk 承诺只要程序无确定性竞争，就必须保持与串行 C 完全一致的语义——也就是说，\texttt{B}、\texttt{C}、\texttt{D}、\texttt{E} 必须各自看到一条完整的局部栈视图（如 \texttt{D} 看到 \texttt{A-C-D}，\texttt{E} 看到 \texttt{A-C-E}），并且它们所看到的共享祖先帧 \texttt{A} 与 \texttt{C} 必须指向\textbf{完全相同的虚拟地址}（不能拷贝，否则某分支通过指针修改父栈变量时其他分支将无法看见）。
+
+能同时支撑多条分叉并发栈视图的数据结构，就是著名的\textbf{仙人掌栈（Cactus Stack）}（见图~\ref{fig:cactus-stack-views}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_cactus_stack_views.jpg}
+\caption{仙人掌栈抽象：并行执行的 \texttt{B}、\texttt{D}、\texttt{E} 同时拥有独立的局部栈视图并共享相同的祖先帧\vtag}
+\label{fig:cactus-stack-views}
+\end{figure}
+\srcnote{00:35:15--00:35:30}
+
+实现仙人掌栈最直观、也正是早期原始 MIT Cilk 所采用的方案，是\textbf{基于堆的仙人掌栈（Heap-Based Cactus Stack）}（见图~\ref{fig:heap-based-cactus-stack}）：每当函数调用或派生需要压栈时，不再递增单一栈指针，而是直接在堆上 \texttt{malloc} 一个独立的栈帧对象，并在每个栈帧内部显式保存指向父帧的指针；函数返回弹栈时则调用 \texttt{free} 回收该帧并沿父指针退回。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_heap_based_cactus_stack.jpg}
+\caption{基于堆的仙人掌栈实现：每个函数栈帧单独在堆上分配，并通过显式指针链回父栈帧\vtag}
+\label{fig:heap-based-cactus-stack}
+\end{figure}
+\srcnote{00:37:15--00:37:30}
+
+然而，除了串行退化开销之外，堆式仙人掌栈在工程落地时撞上了一堵更致命的现实高墙——\textbf{二进制互操作性（Interoperability）}（见图~\ref{fig:cactus-interoperability}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_cactus_interoperability.jpg}
+\caption{堆式仙人掌栈的互操作性缺陷：与依赖线性栈调用约定的既有 C 二进制库不兼容，现代 OpenCilk 改用线性栈池\vtag}
+\label{fig:cactus-interoperability}
+\end{figure}
+\srcnote{00:40:30--00:40:45}
+
+\begin{knowledgebox}{为什么现代 OpenCilk/Cheetah 放弃了纯堆式仙人掌栈？}
+传统 C 编译器生成的机器码严格遵循汇编级的\textbf{调用约定（Calling Convention）}，它假设当前线程运行在一条连续的线性硬件栈上。如果 Cilk 编译器擅自把所有栈帧拆散成堆上的链式对象，虽然纯 Cilk 源码内部可以自洽运转，但一旦要链接调用由标准 GCC/Clang 预编译好的第三方或遗留串行二进制库，两者栈模型就会彻底冲突。因此，现代 OpenCilk/Cheetah 运行时宁愿牺牲一点理论上的空间紧致度，改用\textbf{一组独立的线性栈池（a pool of linear stacks）}（配合按需切换与虚拟内存技巧）来完整维持与现有 C/C++ 生态的无缝二进制互操作。
+\end{knowledgebox}
+
+\subsection{忙碌叶性质与仙人掌栈空间上界}
+
+在采用堆式仙人掌栈的工作窃取调度器下，并行执行究竟会比串行执行多消耗多少栈空间？会不会因为疯狂派生子任务而导致内存爆炸？答案藏在工作窃取调度器一条极为优美的结构定理中（见图~\ref{fig:cactus-space-bound}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_cactus_space_bound.jpg}
+\caption{仙人掌栈空间上界定理：Cilk 工作窃取的忙碌叶性质确保 $P$ 核并行栈空间满足 $S_P \le P \cdot S_1$\vtag}
+\label{fig:cactus-space-bound}
+\end{figure}
+\srcnote{00:43:00--00:43:15}
+
+设 $S_1$ 为一个 Cilk 程序在单处理器上串行执行时所需的最大栈空间，则使用基于堆的仙人掌栈在 $P$ 个工作线程上并行执行时，所需总栈空间 $S_P$ 严格满足：
+\begin{equation}
+\label{eq:cactus-space-bound}
+S_P \le P \cdot S_1.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $S_1$ 为该程序单核串行执行过程中，从调用树根到任意单个活跃叶子路径上栈帧空间之和的最大值；
+    \item $P$ 为并行参与执行的工作线程（处理器核心）数量；
+    \item $S_P$ 为 $P$ 核并行执行在任意时刻同时存活的整个仙人掌栈总空间。
+\end{itemize}
+这一上界的证明极度凝练，完全仰仗 Cilk 工作窃取算法天然维持的\textbf{忙碌叶性质（Busy-Leaves Property）}：\textbf{仙人掌栈中每一个当前活跃的叶子栈帧，此刻必定有一个工作线程正在执行它}。既然系统总共只有 $P$ 个工作线程，活跃叶子数至多为 $P$；而从根到任一活跃叶子的单条路径所需空间都不会超过串行最深栈开销 $S_1$，将这至多 $P$ 条路径简单相加，即得 $S_P \le P \cdot S_1$。这彻底杜绝了“先派生出一千个悬空帧把内存撑爆、再慢慢挑着算”的劣质调度灾难。
+
+\subsection{本章小结}
+
+并行调用栈的核心矛盾在于“既要支持多个派生分支同时拥有独立栈帧，又要共享父栈帧地址并兼容传统 C 调用约定”。基于堆的仙人掌栈在理论上借助工作窃取的忙碌叶性质把并行栈膨胀稳稳锁死在 $P \cdot S_1$ 以内，而现代 OpenCilk 则用线性栈池攻克了与遗留二进制库的互操作障碍。下一节，我们将把这套空间分析工具直接套用到经典的并行分治矩阵乘法中，看看何时还能推导出比 $P \cdot S_1$ 更紧的惊艳上界。
+
+% ============================================================================
+\section{案例精析：分治并行矩阵乘法的空间复杂度紧界}
+\label{sec:dc-matmul-space}
+% ============================================================================
+
+上一节得到的 $S_P \le P \cdot S_1$ 是针对任意栈纪律程序的通用界。但面对具体的高性能并行算法，我们是否只是机械套用这一结论？本节以课程第 09 讲深入分析过的\textbf{含临时矩阵的分治并行矩阵乘法 \texttt{mm\_dac}} 为解剖样本，示范如何同时分析并行算法的工作量、跨度与\textbf{并行空间紧界}。
+
+\subsection{显式堆分配为何依然遵循栈纪律？}
+
+观察图~\ref{fig:dc-matmul-code} 与清单~\ref{lst:dc-matmul} 中的分治矩阵乘法源码：在每个递归层级中，程序通过 \texttt{double *D = malloc(n * n * sizeof(*D));} 向堆申请一块大小为 $n \times n$ 的临时结果矩阵 \texttt{D}，接着并行派生 8 个规模为 $n/2$ 的子矩阵乘法（前 4 路累加进 \texttt{C}，后 4 路累加进 \texttt{D}），待 \texttt{cilk\_sync} 同步后再并行调用 \texttt{m\_add} 将 \texttt{D} 并入 \texttt{C}，并在函数返回前立即执行 \texttt{free(D);}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_dc_matmul_code.jpg}
+\caption{分治并行矩阵乘法 \texttt{mm\_dac} 源码：临时矩阵 \texttt{D} 虽然在堆上分配，但生命周期严格遵循栈纪律\vtag}
+\label{fig:dc-matmul-code}
+\end{figure}
+\srcnote{00:45:00--00:45:15}
+
+\begin{lstlisting}[language=C, caption={分治并行矩阵乘法 \texttt{mm\_dac} 中遵循栈纪律的堆内存分配骨架}, label={lst:dc-matmul}]
+void mm_dac(double *restrict C, int n_C,
+            double *restrict A, int n_A,
+            double *restrict B, int n_B, int n) {
+    assert((n & (-n)) == n);
+    if (n <= THRESHOLD) {
+        mm_base(C, n_C, A, n_A, B, n_B, n);
+    } else {
+        double *D = malloc(n * n * sizeof(*D));  /* Allocate at entry */
+        assert(D != NULL);
+        /* 7 cilk_spawn + 1 direct call for 8 subproblems of size n/2 */
+        cilk_sync;
+        m_add(C, n_C, D, n, n);
+        free(D);                                 /* Free before return */
+    }
+}
+\end{lstlisting}
+
+这里蕴含着一个极易被忽视的迁移洞见：尽管 \texttt{D} 表面上调用了堆原语 \texttt{malloc}/\texttt{free}，但因为它在函数入口处分配、在函数返回前必然释放，整个递归树上所有 \texttt{D} 矩阵的存活区间严格嵌套——也就是说，\textbf{它在逻辑上完美遵守栈纪律}！因此，上一节基于忙碌叶性质证明的并行栈空间上界 $S_P \le P \cdot S_1$ 对这批堆分配的临时矩阵同样完全成立。
+
+\subsection{工作量、跨度与忙碌叶粗界}
+
+借助第 09 讲熟悉的主方法递推，我们可以快速锁定 \texttt{mm\_dac} 的三项基础复杂度指标（见图~\ref{fig:dc-matmul-analysis}）：
+\begin{itemize}
+    \item \textbf{工作量}：$T_1(n) = \Theta(n^3)$（工作高效的标准矩阵乘法）；
+    \item \textbf{跨度}：$T_\infty(n) = \Theta(\lg^2 n)$（递归深度 $\Theta(\lg n)$ 乘以每层并行矩阵加法 \texttt{m\_add} 的跨度 $\Theta(\lg n)$）；
+    \item \textbf{串行空间}：单核深度优先执行时，同一时刻递归路径上每层仅需保留 1 个临时矩阵，满足递推 $S_1(n) = S_1(n/2) + \Theta(n^2) = \Theta(n^2)$（几何级数由根节点主导）。
+\end{itemize}
+直接套用忙碌叶通用定理 $S_P \le P \cdot S_1$，立刻得到一个保守的并行空间上界：$S_P(n) = O(P n^2)$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_dc_matmul_analysis.jpg}
+\caption{分治矩阵乘法复杂度分析：工作量 $\Theta(n^3)$、跨度 $\Theta(\lg^2 n)$、串行空间 $\Theta(n^2)$ 与忙碌叶界 $O(P n^2)$\vtag}
+\label{fig:dc-matmul-analysis}
+\end{figure}
+\srcnote{00:49:45--00:50:00}
+
+\subsection{最坏情况 8 路递归树与 \texorpdfstring{$\Theta(P^{1/3} n^2)$}{Theta(P\string^(1/3) n\string^2)} 紧界推导}
+
+然而，$O(P n^2)$ 远未触及真实上限！观察递归树不难发现，绝大多数空间都耗在靠近树根的大尺寸节点上；既然全树共享唯一一个大小为 $n^2$ 的根节点，不可能有 $P$ 个处理器同时各自独占一份完整的 $n^2$ 根矩阵。那么，在活跃叶子总数不超过 $P$ 的约束下，什么样的展开形态最费内存？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_matmul_tight_space_bound.jpg}
+\caption{最坏情况递归树分析：前 $k$ 层满 8 路展开至 $P$ 个节点，随后串行下探，导得紧空间界 $\Theta(P^{1/3} n^2)$\vtag}
+\label{fig:matmul-tight-space-bound}
+\end{figure}
+\srcnote{00:51:00--00:51:15}
+
+答案是将有限的 $P$ 个并发分支全部尽可能\textbf{压到树的最顶端}（见图~\ref{fig:matmul-tight-space-bound}）：从根节点开始，连续做完全的 \textbf{8} 路满展开，直到深度为 $k$ 的那一层恰好铺满 $P$ 个并行节点；自第 $k$ 层往下，每个节点都只能沿着单条路径串行深入直至叶子（不再继续分叉）。此时层号 $k$ 与整棵树的总空间消耗满足：
+\begin{equation}
+\label{eq:matmul-tight-space}
+8^k = P \;\Longrightarrow\; k = \log_8 P = \frac{\lg P}{3}, \qquad
+S_P(n) = \Theta\!\left(P \cdot \left(\frac{n}{2^{(\lg P)/3}}\right)^2\right) = \Theta\!\left(P^{1/3} n^2\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $P$ 为并发处理器核心数，$k = \log_8 P = (\lg P)/3$ 为满 8 路分支达到 $P$ 个节点时的树深；
+    \item $n$ 为输入矩阵边长，第 $k$ 层每个子问题的临时矩阵边长为 $n / 2^k = n / P^{1/3}$，单节点空间为 $(n / P^{1/3})^2 = n^2 / P^{2/3}$；
+    \item 从根到第 $k$ 层，每层节点数乘 8 而单节点空间缩为 $1/4$，因此\textbf{每层总空间按公比 $8/4 = 2$ 几何递增}；从第 $k$ 层往下串行推进，节点数恒为 $P$ 而单节点空间每层缩为 $1/4$，因此\textbf{每层总空间按公比 $1/4$ 几何递减}。整棵树的空间峰值完全由第 $k$ 层主导，合计 $P \cdot (n^2 / P^{2/3}) = \Theta(P^{1/3} n^2)$。
+\end{itemize}
+
+\begin{importantbox}{为何 $\Theta(P^{1/3} n^2)$ 比通用界 $O(P n^2)$ 紧得多？}
+通用忙碌叶界 $S_P \le P \cdot S_1$ 悲观地假设每个核心都独立承担了一份完整根路径，而分治矩阵乘法中 $P$ 个核心共享了最昂贵的高层祖先临时矩阵 \texttt{D}。当 $P = 64$ 核时，通用界预估空间膨胀 $64$ 倍，而精确的递归树紧界指出实际额外空间增幅仅为 $64^{1/3} = 4$ 倍——这对多核服务器上规划矩阵计算的内存预算至关重要。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本节不仅证明了遵守栈纪律的堆分配同样享受忙碌叶空间保障，更通过最坏情况递归树把并行矩阵乘法的空间上界从粗略的 $O(P n^2)$ 压缩至精准的 $\Theta(P^{1/3} n^2)$。搞定了并行栈与栈纪律分配后，接下来的下半场，我们将直面最通用、也最棘手的系统难题：\textbf{任意次序申请与释放的并行堆分配器究竟该如何度量、设计与优化？}
+
+% ============================================================================
+\section{存储分配器核心性能指标与碎片度量体系}
+\label{sec:allocator-metrics}
+% ============================================================================
+
+在动手设计多线程堆分配器之前，性能工程师必须先建立一把严谨的标尺：我们到底凭什么评判一个分配器是快还是慢、省内存还是费内存？本节系统界定分配器的两大核心维度——\textbf{速度（Speed）}与\textbf{碎片（Fragmentation）}，并统一关键专业术语。
+
+\subsection{分配器速度：为何小块优化远比大块重要？}
+
+分配器的\textbf{速度（Speed）}定义为系统每秒能够持续支撑的分配与释放操作总数（allocations and deallocations per second，单位常为百万次/秒即 M/s）（见图~\ref{fig:allocator-speed}）。不同字节大小的分配耗时自然存在常数差异，但面对有限的优化精力，我们应该优先把\textbf{小块分配}做到极致，还是把\textbf{大块分配}做到极致？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_allocator_speed.jpg}
+\caption{分配器速度定义及核心优化原则：优先极致优化小块分配而非大块分配的深层原因\vtag}
+\label{fig:allocator-speed}
+\end{figure}
+\srcnote{00:54:15--00:54:30}
+
+\begin{importantbox}{为什么小块分配速度决定整体性能生死？}
+答案是毫无疑问的\textbf{小块（Small Blocks）}，背后有双重硬逻辑：
+\begin{enumerate}
+    \item \textbf{频次主导}：现实程序中绝大多数动态分配请求都是小结构体或短缓冲，小块调用频次远超大块；
+    \item \textbf{写操作摊销效应}：程序调用 \texttt{malloc} 拿到一块内存后，通常至少会逐字节写入或拷贝填充它一次。申请数兆字节的大块后，光 \texttt{memcpy} 填满它就需要极长时间，分配器本身的几十纳秒开销被摊薄得微不足道；相反，申请几个字节的小块后，写入本身只需一条 CPU 指令，若分配器慢上几百周期，分配开销就会瞬间吞噬整个程序的有效运行时间。
+\end{enumerate}
+\end{importantbox}
+
+\subsection{用户足迹、分配器足迹与总碎片量化}
+
+为了精确刻画内存浪费程度，课程引入了两个“随时间取峰值（maximum over time）”的关键量（见图~\ref{fig:fragmentation-metrics}）：
+\begin{itemize}
+    \item \textbf{用户足迹（User Footprint, $M$）}：在整个运行过程中，任意时刻用户程序已申请且尚未释放的字节总数之最大值；
+    \item \textbf{分配器足迹（Allocator Footprint, $H$）}：在整个运行过程中，操作系统累计提供给分配器持有的字节总数之最大值。
+\end{itemize}
+由此，\textbf{总碎片率（Fragmentation, $F$）}与\textbf{空间利用率（Space Utilization）}互为倒数：
+\begin{equation}
+\label{eq:frag-metrics}
+F = \frac{H}{M}, \qquad \text{Utilization} = \frac{M}{H}, \qquad F_{\text{BFL}} = O(\lg M).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $M$ 为用户程序峰值存活堆字节数，$H$ 为分配器向操作系统索取的峰值堆字节数；
+    \item $F = H/M \ge 1$ 越大说明碎片浪费越严重，$M/H \in (0, 1]$ 越接近 1 说明空间利用率越高；
+    \item 承接第 13 讲已证定理，2 的幂次分箱空闲链表（BFL）的总碎片率上界为 $F_{\text{BFL}} = O(\lg M)$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_fragmentation_metrics.jpg}
+\caption{总碎片 $F=H/M$、空间利用率 $M/H$、分配器足迹 $H$ 单调性及 48 位虚址与 40 位物理内存规模\vtag}
+\label{fig:fragmentation-metrics}
+\end{figure}
+\srcnote{00:58:30--00:58:45}
+
+\begin{knowledgebox}{为何进程虚拟内存往往只增不减？\texttt{munmap} vs \texttt{madvise}}
+仔细观察运行中的 C/C++ 服务会发现，即便没有内存泄漏且大量对象已被 \texttt{free}，分配器足迹 $H$ 在许多分配器下依然\textbf{随时间单调递增}。根本原因在于：虽然操作系统提供与 \texttt{mmap} 对应的 \texttt{munmap} 用来退还虚拟地址区间，但多数操作系统的 \texttt{munmap} 实现非常笨重，频繁调用甚至会呈现超线性开销。现代高性能分配器（如后文提及的 \texttt{jemalloc}）转而采用更轻量的系统调用 \texttt{madvise()}，告知内核“这片虚拟地址我先留着不解绑，但里面的数据已无用，你可立即回收对应物理内存页且无需写回磁盘交换区”。顺带一提，尽管软件指针是 64 位，现代 x86-64 处理器的硬件翻译通常实际开放约 $2^{\mathbf{48}}$ 字节（256 TB）有效虚拟地址空间，而一台大型服务器物理内存量级约为 $2^{\mathbf{40}}$ 字节（约 1 TB）。
+\end{knowledgebox}
+
+\subsection{碎片与膨胀四大核心术语辨析}
+
+为了在分析并行分配器时做到概念零混淆，课程梳理了四项标准术语（见图~\ref{fig:fragmentation-glossary}）：
+\begin{enumerate}
+    \item \textbf{空间开销（Space Overhead）}：分配器自身为了记账（bookkeeping）所占用的额外元数据结构空间，如位图、页头描述符或锁字段；
+    \item \textbf{内部碎片（Internal Fragmentation）}：实际交付块大于用户请求字节数而在块内产生的浪费（例如 2 的幂次分箱最坏放大近 2 倍，改用斐波那契数列分箱则可将其压降至黄金比例约 1.618 倍）；
+    \item \textbf{外部碎片（External Fragmentation）}：空闲内存虽然总量充足，却被夹杂在已用块之间切得支离破碎、无法拼出连续大块所致的浪费（如交替释放一堆 1 字节块后却凑不出一个连续 2 字节块）；
+    \item \textbf{并行膨胀（Blowup）}：并行分配器相对于串行分配器所\textbf{额外多消耗}的空间倍数，这是评价多核分配器内存可扩展性的核心硬指标。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_fragmentation_glossary.jpg}
+\caption{存储分配四大空间损耗术语总览：空间开销、内部碎片、外部碎片与并行膨胀（Blowup）\vtag}
+\label{fig:fragmentation-glossary}
+\end{figure}
+\srcnote{01:00:45--01:01:00}
+
+\subsection{本章小结}
+
+本节建立了衡量并行堆分配器的完整度量标尺：速度优化应死磕小块高频路径，空间评估则须把总碎片 $F=H/M$ 拆解为记账开销、内部碎片、外部碎片以及专属于并发环境的\textbf{并行膨胀（Blowup）}。手握这把标尺，下一节我们正式检阅三种最直觉的并行堆分配策略，看它们如何依次掉进\textbf{锁竞争}、\textbf{内存漂移}与\textbf{伪共享}三大深坑。
+
+% ============================================================================
+\section{并行堆分配三大基础策略、内存漂移与伪共享危机}
+\label{sec:parallel-strategies-fs}
+% ============================================================================
+
+如何把上一讲单线程高效的分箱空闲链表升级为多线程安全且高速的并行堆分配器？设计空间的两端和中间点自然衍生出了三种基础策略，但每一种都暴露出极为深刻的多核并发陷阱。
+
+\subsection{策略 1：全局堆与小块锁竞争瓶颈}
+
+最简单直接的方案——也是许多传统默认 C 运行时 \texttt{malloc} 的实现方式——就是\textbf{单一全局堆（Global Heap）}（见图~\ref{fig:strategy1-global-heap}）：所有处理器与线程共享同一个串行堆数据结构，每次调用 \texttt{malloc} 或 \texttt{free} 时都必须先抢占一把全局互斥锁（或操作全局无锁原子同步结构）以保证原子性。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_strategy1_global_heap.jpg}
+\caption{策略 1（单一全局堆）：并行膨胀为 1，但全局同步开销堪比 L2 缓存访问，锁竞争严重扼杀可扩展性\vtag}
+\label{fig:strategy1-global-heap}
+\end{figure}
+\srcnote{01:03:15--01:03:30}
+
+全局堆的唯一优势在于空间：\textbf{并行膨胀（Blowup）恰好等于 1}，因为它本质上就是把所有并发操作串行化到一个单线程堆上。但它的性能代价极其惨重：哪怕没有任何线程抢锁，单单获取一次互斥锁的开销就相当于一次 L2 缓存访问；一旦多核同时密集调用 \texttt{malloc}/\texttt{free}，严重的\textbf{锁竞争（Lock Contention）}会让所有核心排队空转，彻底摧毁程序的\textbf{可扩展性（Scalability）}——即随着线程数增加，单次分配/释放耗时急剧攀升（见图~\ref{fig:scalability-contention}）。
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_scalability_contention.jpg}
+\caption{并行可扩展性分析：锁竞争在小块高频并行分配场景下最为致命\vtag}
+\label{fig:scalability-contention}
+\end{figure}
+\srcnote{01:05:15--01:05:30}
+
+不出所料，锁竞争对\textbf{小块分配}的打击再次远重于大块分配：申请大块的线程随后要花大量时间逐字节写入整块内存，单位时间内撞向分配器锁的频率很低；而并发申请大量小块的线程几乎马不停蹄地往全局锁上撞，迅速把多核机器退化成慢于单核的串行阻塞队列。
+
+\subsection{策略 2：纯局部堆与无界“内存漂移”灾难}
+
+既然共享全局堆死于锁竞争，设计光谱的另一端立刻浮现：\textbf{策略 2——纯线程局部堆（Local Heaps）}（见图~\ref{fig:strategy2-local-heaps}）。每个线程独享一个私有堆，调用 \texttt{malloc} 从自己的堆取块，调用 \texttt{free} 也直接把块塞回\textbf{当前执行释放的线程自己的堆}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_strategy2_local_heaps.jpg}
+\caption{策略 2（纯局部堆）：零锁同步极速执行，但跨线程释放引发致命的内存漂移与无界空间膨胀\vtag}
+\label{fig:strategy2-local-heaps}
+\end{figure}
+\srcnote{01:07:45--01:08:00}
+
+纯局部堆彻底消灭了跨线程同步锁，单核与多核吞吐量飞涨，却潜伏着一个足以让生产服务器崩溃的致命恶疾——\textbf{内存漂移（Memory Drift）}（主讲人幽默提醒：这是 Quiz 2 必考核心概念！）。
+
+\begin{warningbox}{内存漂移（Memory Drift）如何引发无界空间膨胀？}
+设想极其常见的生产者—消费者模式：线程 1 专门负责调用 \texttt{malloc} 创建任务数据包，然后将指针移交给线程 2 处理并由线程 2 调用 \texttt{free} 释放。在纯局部堆策略下，线程 1 只出不进，内存块源源不断地从线程 1 的堆“漂移”并囤积到线程 2 的空闲链表中；即便整个系统在任意时刻最多只有 1 个存活数据包（用户足迹 $M = 1$ 个块），线程 1 也会因永远收不到释放归还而被迫无休止地调用 \texttt{mmap} 向操作系统索要新内存，而线程 2 堆里堆积如山的空闲块却永远无人来取——最终演变成\textbf{无界膨胀（Unbounded Blowup）}，其外在表现几乎等同于一场无法止血的内存泄漏！
+\end{warningbox}
+
+\subsection{策略 3：局部归属与伪共享硬件乒乓剖析}
+
+为了折中前两种极端，便诞生了\textbf{策略 3——局部归属（Local Ownership）}（见图~\ref{fig:strategy3-local-ownership}）：分配时线程依然无锁地从自己的局部堆取块，但每个对象都打上\textbf{归属标签（owner）}标明它出自哪个线程的堆；释放时，无论当前是哪个线程在调用 \texttt{free}，都必须把该对象\textbf{精准归还给原主线程的堆}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_strategy3_local_ownership.jpg}
+\caption{策略 3（局部归属）：本地分配与释放极速无锁，跨线程释放同步归还原主，膨胀界 $\le P$ 且抗伪共享\vtag}
+\label{fig:strategy3-local-ownership}
+\end{figure}
+\srcnote{01:10:30--01:10:45}
+
+局部归属一举收获了三大红利：同线程分配与释放的常见路径依旧极速（仅远程跨线程释放需要同步归还原主堆）；内存块不再跨堆漂移，并行膨胀被牢牢锁死在 $\le P$（最坏情况下 $P$ 个线程各自囤着一份历史峰值）；更重要的是，它具备天然的\textbf{抗伪共享（Resilience to False Sharing）}能力。
+
+什么是\textbf{伪共享（False Sharing）}？它与第 07 讲学过的多核缓存一致性协议（MSI/MESI）息息相关（主讲人再次强调这是 Quiz 2 必考要点）。当两个核心读写\emph{同一个}内存变量时称为\textbf{真共享（True Sharing）}；而当两个核心访问的是\emph{逻辑上毫不相干的两个独立变量} \texttt{x} 和 \texttt{y}，但编译器或分配器恰好把它们挨着放进了\textbf{同一条 64 字节缓存行（Cache Line）}中，便酿成了伪共享（见图~\ref{fig:false-sharing-example}）。核心 1 写 \texttt{x} 时必须独占该缓存行（置 Modified 态）；紧接着核心 2 写 \texttt{y} 时，硬件一致性协议强制把核心 1 的整条缓存行置无效并把数据搬运到核心 2；随后核心 1 再写 \texttt{x} 又要强行抢回——两个本以为自己在安全修改私有局部变量的线程，硬生生在总线与缓存之间打起了昂贵的“缓存行乒乓球”，性能暴跌一个数量级。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_false_sharing_example.jpg}
+\caption{伪共享硬件机理：变量 \texttt{x} 与 \texttt{y} 误落同一缓存行，引发两核心反复失效与抢占缓存行的乒乓风暴\vtag}
+\label{fig:false-sharing-example}
+\end{figure}
+\srcnote{01:13:00--01:13:15}
+
+更深入地看（见图~\ref{fig:how-false-sharing-occurs}），伪共享不仅可能由用户代码把多线程访问的数组元素紧挨排布引起（程序员可用 \texttt{memalign} 按缓存行对齐加填充字节缓解，但会牺牲空间），\textbf{劣质堆分配器自身也会通过两种途径主动或被动地制造伪共享}：
+\begin{itemize}
+    \item \textbf{主动诱发（Actively）}：在全局堆下，线程 1 和线程 2 先后申请两个小对象，分配器毫无察觉地从同一条 64 字节缓存行切出相邻两小块分别交给两个线程，瞬间点燃伪共享；
+    \item \textbf{被动诱发（Passively）}：原本在同一缓存行上的两个相邻小对象被程序传给不同线程后释放；在纯局部堆策略下，两线程各自把半条缓存行收回自己的局部堆，后续再次分配时就会永久性地让不同线程反复瓜分同一条缓存行。
+\end{itemize}
+而在局部归属策略下，同一页/缓存行始终归属单一线程，归还也必回原主，极大遏制了上述两类分配器诱发的伪共享。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_how_false_sharing_occurs.jpg}
+\caption{伪共享的成因分类与治理：程序诱发（对齐填充缓解）及分配器主动/被动诱发的两种路径\vtag}
+\label{fig:how-false-sharing-occurs}
+\end{figure}
+\srcnote{01:14:30--01:14:45}
+
+\begin{warningbox}{策略 3 仍未解决的盲区：$\Theta(P)$ 膨胀与跨核闲置}
+局部归属策略虽然封死了无界内存漂移，但 $P$ 倍膨胀在 64 核或 128 核大机器上依然过于昂贵：假设线程 1 在阶段一申请并释放了 10 GB 内存后进入休眠，阶段二由线程 2 申请 10 GB，由于那 10 GB 始终死锁在线程 1 的局部堆名下无法流转，总堆空间仍会膨胀至 $P$ 倍！能否既有局部归属的快与抗伪共享，又把多核膨胀压缩到常数级 $O(1)$？
+\end{warningbox}
+
+\begin{table}[H]
+\centering
+\caption{四种并行堆分配架构核心特性与权衡全景对比}
+\label{tab:parallel-strategies}
+\small
+\begin{tabular}{@{}p{1.9cm}p{2.5cm}p{2.0cm}p{2.3cm}p{2.1cm}p{2.8cm}@{}}
+\toprule
+\textbf{分配策略} & \textbf{同步开销与速度} & \textbf{多核可扩展性} & \textbf{并行膨胀（Blowup）} & \textbf{抗伪共享能力} & \textbf{核心软肋 / 关键机制} \\
+\midrule
+全局堆（策略 1） & 每次加全局锁（约 L2 延迟） & 极差（小块严重竞争） & 1（最优） & 差（易主动诱发） & 所有核心在单一全局锁前串行排队 \\
+纯局部堆（策略 2） & 分配/释放全无锁（极快） & 极佳 & 无界（$\infty$） & 差（易被动诱发） & 生产者—消费者引发致命内存漂移 \\
+局部归属（策略 3） & 本地快；远程释放需同步 & 良好 & $\le P$ & 强 & 闲置内存死锁在原主堆，难以跨核复用 \\
+Hoard 架构 & 本地无锁；仅跨超级块同步 & 极佳 & $O(1 + SP/M)$ & 强 & 以超级块 $S$ 为粒度在局部/全局堆间迁移 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+本节用三大基础策略清晰剖开了并行堆设计的三角困境：全局堆零膨胀却死于小块锁竞争，纯局部堆无锁极速却死于无界内存漂移，局部归属抑制了漂移与伪共享却仍遗留最高 $P$ 倍的闲置膨胀。要一举集齐“极速、高扩展、有界常数膨胀与抗伪共享”四项桂冠，我们必须请出并行分配器史上的里程碑之作——下一节的 \textbf{Hoard 分配器}。
+
+% ============================================================================
+\section{Hoard 并行分配器：超级块迁移、不变量与膨胀界证明}
+\label{sec:hoard}
+% ============================================================================
+
+为了彻底打破策略 3 中“内存一旦归属某线程就再也无法流转给他人”的僵局，由 Emery Berger 等人提出的经典并行分配器 \textbf{Hoard} 给出了一套兼具工程美感与严密数学保证的架构（课程配有推荐精读论文）。
+
+\subsection{超级块（Superblock）分层架构与分配算法}
+
+Hoard 将\textbf{局部归属（$P$ 个处理器私有局部堆）}与\textbf{1 个共享全局堆（Global Heap）}有机融合，而连接两者的桥梁是一个粗粒度容器——\textbf{超级块（Superblock）}（见图~\ref{fig:hoard-architecture}）：
+\begin{itemize}
+    \item 内存不再以单个小对象为单位在局部堆与全局堆之间流转，而是组织成大小为 $S$（通常为一个或多个虚拟内存页大小）的\textbf{超级块}；
+    \item 每个超级块在任意时刻只归属于某一个局部堆或全局堆；超级块内部的所有小对象统一服从该超级块的归属，因此同一个超级块内（自然也涵盖同一条 64 字节缓存行内）的小对象在归属局部堆期间只会分配给同一线程，天然封堵了主动与被动伪共享；
+    \item 当某局部堆闲置过多时，整块超级块会被迁移回全局堆；当其他局部堆缺内存时，便可直接从全局堆整块领走复用。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_hoard_architecture.jpg}
+\caption{Hoard 并行分配器架构：$P$ 个局部堆加 1 个全局堆，以超级块 $S$ 为唯一迁移粒度兼得速度、扩展性、有界膨胀与抗伪共享\vtag}
+\label{fig:hoard-architecture}
+\end{figure}
+\srcnote{01:16:30--01:16:45}
+
+不失一般性，下面我们假设所有对象均为同一固定尺寸（记住第 13 讲的核心结论：只要做好定长分配器，套上 $\lg M$ 组分箱即可无缝推广为任意变长分配器）。当线程 $i$ 执行 \texttt{malloc()} 时，Hoard 的分配逻辑简洁利落（见图~\ref{fig:hoard-allocation-code} 与清单~\ref{lst:hoard-ops}）：优先在线程 $i$ 自己的局部堆中寻找\textbf{最满但尚未填满（fullest nonfull）}的超级块取出一块返回——这一设计直接继承了第 13 讲“90--10 胜过 50--50”的抗外部碎片思想，把存活对象朝少数超级块挤紧，好让其余超级块尽快变空以便归还全局堆；仅当局部堆彻底无空闲对象时，才访问全局堆领回一块现成超级块（若全局堆亦空则调用 \texttt{mmap} 向操作系统新申请一块超级块），将其属主改为线程 $i$ 并从中取块返回。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_hoard_allocation_code.jpg}
+\caption{Hoard 定长分配算法伪代码：优先取自局部堆最满未满超级块，不足时向全局堆或操作系统申请整块超级块\vtag}
+\label{fig:hoard-allocation-code}
+\end{figure}
+\srcnote{01:18:00--01:18:15}
+
+\subsection{释放不变量与按阈值回流全局堆}
+
+Hoard 之所以能彻底封死内存漂移并给出严格的膨胀上界，最核心的魔法藏在\textbf{释放路径的阈值不变量（Invariant）}中（见图~\ref{fig:hoard-deallocation-code}）。记 $m_i$ 为局部堆 $i$ 中当前真正处于使用状态的用户内存字节数，记 $h_i$ 为局部堆 $i$ 当前名下拥有的全部超级块总字节数，Hoard 对每一个局部堆 $i$ 强制维持如下不变量：
+\begin{equation}
+\label{eq:hoard-invariant}
+m_i \ge \min\!\left(h_i - 2S,\; \frac{h_i}{2}\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $m_i$ 为局部堆 $i$ 中当前已分配且未释放的存活字节总量；
+    \item $h_i$ 为局部堆 $i$ 当前持有的总存储字节量（即其名下全部超级块容量之和）；
+    \item $S$ 为单个超级块的固定字节大小；公式右侧两项取较小值意味着，只要局部堆 $i$ 闲置空间\emph{同时}超过 $2S$ 且利用率跌破一半（$m_i < h_i / 2$），不变量就被打破。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_hoard_deallocation_code.jpg}
+\caption{Hoard 释放不变量与伪代码：当局部堆利用率跌破阈值时，迁移一块至少半空的超级块回全局堆\vtag}
+\label{fig:hoard-deallocation-code}
+\end{figure}
+\srcnote{01:19:30--01:19:45}
+
+\begin{lstlisting}[language=C, caption={Hoard 定长分配与释放（含超级块阈值回流）核心伪代码}, label={lst:hoard-ops}]
+/* x = malloc() on thread i (fixed-size bin) */
+if (there exists a free object in heap i) {
+    x = an object from the fullest nonfull superblock in i's heap;
+} else {
+    if (the global heap is empty) {
+        B = a new superblock from the OS;
+    } else {
+        B = a superblock in the global heap;
+    }
+    set the owner of B to i;
+    x = a free object in B;
+}
+return x;
+
+/* free(x), where x is owned by thread i */
+put x back in heap i;
+if (m_i < min(h_i - 2 * S, h_i / 2)) {
+    move a superblock that is at least half empty
+        from heap i to the global heap;
+}
+\end{lstlisting}
+
+请仔细品味 \texttt{min(h\_i - 2S, h\_i / 2)} 中保留 $2S$ 缓冲带（hysteresis）的精妙之处：如果一旦空出一个超级块就立刻踢回全局堆，线程反复申请—释放边界对象时就会在局部堆与全局堆之间引发剧烈的超级块来回抖动（thrashing）；多留出至多 $2S$ 的局部缓冲余量，就能确保正常高频波动完全在局部堆内无锁消化，绝不频繁争抢全局堆锁！而一旦某个堆真的堆积了大批闲置内存（既超过 $2S$ 又过半空闲），由于堆内平均利用率已低于 $1/2$，鸽巢原理保证堆里必然存在至少一块\textbf{至少半空（at least half empty）}的超级块，立即将其移交全局堆即可恢复不变量并供其他线程复用。
+
+\subsection{Hoard 空间膨胀界 \texorpdfstring{$O(1 + SP/M)$}{O(1 + SP/M)} 严格证明}
+
+依托上述不变量，Hoard 在理论层面交出了一份极其漂亮的膨胀上界证明（见图~\ref{fig:hoard-blowup-proof}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_hoard_blowup_proof.jpg}
+\caption{Hoard 膨胀上界定理与证明：总足迹 $H = O(M + SP)$，并行膨胀 $H/M = O(1 + SP/M)$\vtag}
+\label{fig:hoard-blowup-proof}
+\end{figure}
+\srcnote{01:20:00--01:20:15}
+
+\begin{importantbox}{引理与定理：Hoard 分配器的有界空间膨胀证明}
+\textbf{引理（全局堆受局部堆历史峰值控制）}：全局堆中曾积累的最大存储量，至多不超过所有局部堆同时持有的最大存储量（因为全局堆里从未凭空向操作系统要新页，每一块进入全局堆的超级块都必然曾经位于某个局部堆中）。
+
+\textbf{定理}：设程序的用户峰值足迹为 $M$，Hoard 的分配器峰值足迹为 $H$，则有：
+\begin{equation}
+\label{eq:hoard-blowup}
+H \le O(M + S P) \;\Longrightarrow\; \text{Blowup} = \frac{H}{M} = O\!\left(1 + \frac{S P}{M}\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $M$ 为整个程序的用户内存峰值足迹，$H$ 为 Hoard 向系统索取的分配器峰值足迹；
+    \item $S$ 为超级块大小，$P$ 为处理器/局部堆数量。
+\end{itemize}
+\textbf{证明思路}：只需对任意时刻所有 $P$ 个局部堆持有的总空间 $\sum_i h_i$ 求上界即可（由引理，加上全局堆至多再乘一常数因子 2）。由不变量 $m_i \ge \min(h_i - 2S, h_i / 2)$，对每个局部堆 $i$ 分类求和：
+\begin{enumerate}
+    \item 若该堆由第一项主导（$h_i - 2S \le m_i$），则其未利用空间 $h_i - m_i \le 2S$；累加全部 $P$ 个局部堆，该类闲置浪费总量至多为 $2 S P = O(S P)$；
+    \item 若该堆由第二项主导（$h_i / 2 \le m_i$），则该堆总持有量至多为其存活使用量的两倍（$h_i \le 2 m_i$）；累加所有该类堆，总空间至多为 $2 \sum_i m_i \le 2 M = O(M)$。
+\end{enumerate}
+两类之和即得 $\sum_i h_i = O(M + S P)$，除以 $M$ 便得并行膨胀 $H/M = O(1 + SP/M)$。当程序内存规模 $M \gg S P$ 时，Hoard 的并行膨胀趋近于\textbf{常数 $O(1)$}！
+\end{importantbox}
+
+\subsection{本章小结}
+
+Hoard 用“超级块粒度流转 + 最满未满页紧致分配 + 滞回双阈值不变量”四两拨千斤地破解了并行堆的世纪难题：在保持线程局部快路径几乎零同步的同时，把多核膨胀从策略 2 的无界与策略 3 的 $O(P)$ 一举压回 $O(1 + SP/M)$，并从根源上隔离了伪共享。最后一节，我们将走出 Hoard，纵览当今工业界与学术界最强劲的并行分配器家族与实测基准。
+
+% ============================================================================
+\section{总结与延伸：现代并行分配器（jemalloc / SuperMalloc）与工程法则}
+\label{sec:summary}
+% ============================================================================
+
+尽管 Hoard 在并行存储分配发展史上奠定了不可动摇的理论与架构基石，真实的生产系统与前沿研究并没有止步于此。课程尾声，Jonathan Ragan-Kelley 教授进一步展示了两款在工业界与学术界大放异彩的现代并行分配器，并用一组令人震撼的 32 线程实测数据为两讲存储分配专题画上句号。
+
+\subsection{主讲人结语：\texttt{jemalloc}、\texttt{SuperMalloc} 与 32 线程实测对决}
+
+当今众多高性能服务器、数据库与浏览器的底层首选分配器之一便是 \textbf{\texttt{jemalloc}}（见图~\ref{fig:other-solutions-jemalloc}）。它在整体思路上深受 Hoard 启发，但做了三项极其老辣的工程打磨：
+\begin{enumerate}
+    \item \textbf{按尺寸档位拆分全局锁}：不再让不同大小的对象共享同一把全局堆锁，而是为每一个尺寸分箱配置独立的全局锁，大幅拆解跨核回流时的锁争用；
+    \item \textbf{最低地址优先分配（Lowest-Address Allocation）}：在同类可用对象中优先分配虚拟地址最小的槽位，强力将存活数据向低地址端压紧，从而自然腾出高地址端的完整空闲页；
+    \item \textbf{用 \texttt{madvise} 轻量归还物理页}：对彻底清空的整页调用 \texttt{madvise(p, MADV\_DONTNEED, ...)}，既瞬间将物理内存页还给操作系统（下次重访自动归零），又保留虚拟地址映射有效，完美绕开了昂贵的 \texttt{munmap} 陷阱。
+\end{enumerate}
+此外，MIT 本课程主讲人之一 Charles E. Leiserson 教授团队研发的 \textbf{\texttt{SuperMalloc}}（课程配套推荐读物）则是另一位极具突破性的强劲竞争者，它巧妙融合硬件大页、无锁缓存与精简元数据设计，在极短代码量内释放出惊人吞吐。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_other_solutions_jemalloc.jpg}
+\caption{现代并行分配器演进：\texttt{jemalloc} 的三项核心改进（分尺寸锁、最低地址优先、\texttt{madvise} 还页）与 \texttt{SuperMalloc}\vtag}
+\label{fig:other-solutions-jemalloc}
+\end{figure}
+\srcnote{01:20:15--01:20:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_allocator_speeds_bench.jpg}
+\caption{32 线程并发场景下四款分配器的源代码行数（SLOC）与吞吐量实测对比\vtag}
+\label{fig:allocator-speeds-bench}
+\end{figure}
+\srcnote{01:20:45--01:21:00}
+
+将图~\ref{fig:allocator-speeds-bench} 的实测数据整理为表~\ref{tab:allocator-bench}，并行分配器设计优劣带来的数量级差距触目惊心：在 \textbf{32} 线程并发负载下，传统默认分配器每秒仅能勉强支撑 \textbf{0.97} 百万次操作（M/s）；Hoard 将吞吐量拉升近 18 倍至 \textbf{17.1} M/s；工程高度成熟的 \texttt{jemalloc} 以 22,230 行代码进一步推进至 \textbf{38.2} M/s；而精悍的 \texttt{SuperMalloc} 仅用区区 3,571 行代码就飙出了 \textbf{131.7} M/s 的惊人速度——高达默认分配器的约 136 倍！这充分说明，存储分配器绝非“代码越长越快”，直击硬件缓存、页表与并发竞争要害的架构洞见往往能带来跨数量级的性能跃迁。
+
+\begin{table}[H]
+\centering
+\caption{四款存储分配器代码规模（SLOC）与 32 线程并发吞吐量实测对比（源自 Slide 40）}
+\label{tab:allocator-bench}
+\small
+\begin{tabular}{@{}p{3.0cm}p{2.6cm}p{3.0cm}p{5.2cm}@{}}
+\toprule
+\textbf{分配器} & \textbf{代码量（SLOC）} & \textbf{32 线程吞吐量} & \textbf{相对默认分配器倍率与架构特点} \\
+\midrule
+Default（默认分配器） & 6,281 & 0.97 M/s & 1.0$\times$（基准；高并发下受全局同步锁严重拖累） \\
+Hoard & 16,948 & 17.1 M/s & 约 17.6$\times$（超级块迁移 + 局部/全局双层架构 + 有界膨胀） \\
+\texttt{jemalloc} & 22,230 & 38.2 M/s & 约 39.4$\times$（分尺寸锁 + 最低地址紧致 + \texttt{madvise} 还页） \\
+\texttt{SuperMalloc} & 3,571 & 131.7 M/s & 约 135.8$\times$（代码最精炼，充分发挥现代硬件并发与页级优化） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{第 14 讲核心概念与机制全景速查}
+
+表~\ref{tab:lec14-cheatsheet} 将本讲跨越操作系统虚拟内存、并行栈与并行堆分配器的核心知识体系浓缩为一页速查索引。
+
+\begin{table}[H]
+\centering
+\caption{第 14 讲并行存储分配核心机制与理论界全景速查表}
+\label{tab:lec14-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.6cm}p{3.4cm}p{3.8cm}p{4.3cm}@{}}
+\toprule
+\textbf{模块 / 主题} & \textbf{核心机制 / 定义} & \textbf{关键理论界 / 硬件参数} & \textbf{工程陷阱与优化要点} \\
+\midrule
+\texttt{malloc} 与 \texttt{mmap} & 用户态高频零售 vs 内核态惰性整页批发 & 默认页 4 KB；缓存行 64 B；只读零页写时复制 & 勿用 \texttt{mmap} 替代小块 \texttt{malloc}；\texttt{memalign} 需权衡内部碎片 \\
+页表与 TLB & 虚拟页号 $\to$ 物理页框号；硬件 TLB 缓存近期映射 & 64 位指针实际 48 位虚址 / 40 位物理内存 & 避免 4 KB 以上大步幅随机访存诱发连续 TLB 缺失 \\
+仙人掌栈 & 并行派生多栈视图并共享祖先帧；线性栈池保互操作 & 忙碌叶性质保证 $S_P \le P \cdot S_1$ & 严禁子栈向父返回指针；堆式栈不兼容传统 C 二进制 ABI \\
+分治矩阵乘法空间 & 临时矩阵 \texttt{D} 堆分配但服从栈纪律 & 满 8 路展开至层 $k = (\lg P)/3 \Rightarrow \Theta(P^{1/3} n^2)$ & 共享高位大矩阵显著收紧并行空间预算，优于粗界 $O(P n^2)$ \\
+并行堆与伪共享 & 全局堆 / 局部堆 / 局部归属对比；缓存行乒乓 & 碎片 $F=H/M$；局部堆无界漂移；局部归属 $\le P$ & 警惕跨线程释放内存漂移与主动/被动分配器伪共享 \\
+Hoard 与现代分配器 & 超级块 $S$ 迁移 + 双阈值不变量；\texttt{jemalloc}/\texttt{SuperMalloc} & $m_i \ge \min(h_i - 2S, h_i/2)$；膨胀 $O(1 + SP/M)$ & 保留 $2S$ 滞回防抖动；用 \texttt{madvise} 替代昂贵 \texttt{munmap} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{可迁移的并行存储工程五条法则}
+
+综合第 13 讲与第 14 讲的全部理论与工业案例，我们可以提炼出五条在任何高并发 C/C++ 系统开发中立竿见影的实战法则：
+\begin{practicebox}{高并发系统存储管理的五条黄金工程法则}
+\begin{enumerate}
+    \item \textbf{把优化炮火对准小块高频路径}：无论是单核吞吐还是多核锁竞争，小块分配因为频次最高且缺乏大块写操作摊销，永远是分配器最核心的瓶颈。
+    \item \textbf{像排查内存泄漏一样排查内存漂移}：在生产者—消费者或线程池架构中，若频繁跨线程创建与销毁对象，务必选用支持超级块/页回流机制的并行分配器（如 Hoard、\texttt{jemalloc}、\texttt{SuperMalloc} 或 \texttt{mimalloc}），切忌手写无回流机制的纯线程局部缓存池。
+    \item \textbf{用粗粒度批量迁移平摊跨核同步}：单个对象级别频繁跨核抢锁必然坍塌，而 Hoard 以超级块 $S$ 为批量搬运单位，配合 $2S$ 滞回缓冲带，把跨核同步频率稀释了成百上千倍。
+    \item \textbf{对 64 字节缓存行边界保持高度敬畏}：并行热路径中，凡是被不同核心高频写入的独立计数器、任务槽或小结构体，务必检查它们是否被编译器或分配器塞进了同一条缓存行，必要时果断使用 \texttt{memalign} 对齐并填充隔离伪共享。
+    \item \textbf{压紧虚拟地址以保护 TLB 与物理页}：优先从最满未满页/最低地址分配，不仅是为了省内存字节，更是为了用最少数量的 4 KB 虚拟页装下全部热工作集、守住有限的硬件 TLB 命中率，并便于用 \texttt{madvise} 及时向操作系统退还闲置物理页。
+\end{enumerate}
+\end{practicebox}
+
+至此，MIT 6.172 的动态与并行存储分配双讲体系（第 13--14 讲）已完整闭环。读者不仅掌握了亲手打造高性能单核/多核自定义分配器的全部核心数据结构与数学证明，也具备了借助 \texttt{perf}、硬件计数器和分配器替换（如链接 \texttt{jemalloc} 或 \texttt{SuperMalloc}）迅速定位并根除并发内存瓶颈的系统视野。
+
+\end{document}
