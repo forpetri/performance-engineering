@@ -32,6 +32,7 @@
 | 第 13 章 | 动态存储分配（栈、位图与定长空闲链表、按页抗外部碎片、分箱空闲链表 `O(M lg M)` 与 6-竞争比、引用计数、标记-清除与停止-复制 GC） | [13-storage-allocation](13-storage-allocation/)（[TeX](13-storage-allocation/notes.tex) / [PDF](13-storage-allocation/notes.pdf)） |
 | 第 14 章 | 并行存储分配（`mmap`/页表/TLB、仙人掌栈与 `P^(1/3) n^2` 空间紧界、内存漂移与伪共享、Hoard 超级块膨胀界及 `jemalloc`/`SuperMalloc`） | [14-parallel-storage-allocation](14-parallel-storage-allocation/)（[TeX](14-parallel-storage-allocation/notes.tex) / [PDF](14-parallel-storage-allocation/notes.pdf)） |
 | 第 15 章 | 缓存与缓存高效算法（多核缓存层次与相联度、子矩阵冲突缺失、理想缓存与 LRU/段/高缓存引理、分块与缓存无关递归矩阵乘法及并行 Cilk 缓存定理） | [15-caching-and-cache-efficient-algorithms](15-caching-and-cache-efficient-algorithms/)（[TeX](15-caching-and-cache-efficient-algorithms/notes.tex) / [PDF](15-caching-and-cache-efficient-algorithms/notes.pdf)） |
+| 第 16 章 | 缓存无关算法实战（热扩散有限差分三点模板、时空梯形分解与 `O(NT/(BM))` 最优界、并行 V 型/楔形切割、四大加速障碍诊断与 Funnelsort） | [16-cache-oblivious-algorithms](16-cache-oblivious-algorithms/)（[TeX](16-cache-oblivious-algorithms/notes.tex) / [PDF](16-cache-oblivious-algorithms/notes.pdf)） |
 
 
 ### 目录布局

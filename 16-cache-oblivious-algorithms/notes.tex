@@ -1,0 +1,804 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setmainfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：缓存无关算法实战}
+\newcommand{\notesubtitle}{Lecture 16: Cache-Oblivious Algorithms（热扩散模板、时空梯形分解、多核带宽瓶颈与 Funnelsort）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-10-29（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:32:15（5535 秒）}
+\newcommand{\videourl}{https://youtu.be/cqcOBZvn-4U}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：承接第 15 讲缓存无关理论，以经典物理模拟问题“热扩散方程（Heat Diffusion）”为主线，完整演绎从有限差分三点模板、朴素循环容量缺失瓶颈，到免调参时空梯形分解（空间/时间切割与 $\Theta(NT/(\mathcal{B}\mathcal{M}))$ 最优界）、实机单核预取反转与多核并行 V 型/楔形切割的 4 倍实测跃迁，并系统归纳并行加速四大障碍诊断清单及 Funnelsort、缓存无关 B 树等前沿生态。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{热扩散偏微分方程与有限差分模板（Stencil）建模}
+\label{sec:heat-pde-fd}
+% ============================================================================
+
+上一讲我们见识了缓存无关算法（Cache-Oblivious Algorithms）的第一个奇迹：一份不包含任何缓存大小 $\mathcal{M}$ 或行长 $\mathcal{B}$ 参数的递归矩阵乘法，竟然在所有层级缓存上同时触达 Hong--Kung 理论最优界。本讲中，Charles E. Leiserson 教授带我们走出矩阵乘法，深入科学计算与物理仿真中最具代表性的另一类计算负载——\textbf{热扩散模拟（Simulation of Heat Diffusion）}（部分幻灯片设计灵感源自 Matteo Frigo），亲手体验如何用精巧的时空几何分解化解缓存与多核内存带宽瓶颈。
+
+\subsection{从二维金属板到一维金属棒的热方程}
+
+想象一块初始冰冷（蓝色）的二维金属平板，正中央有一团灼热的热源（黄色）；随着时间推移，热量逐渐向四周金属介质扩散，形成橙、红、紫渐变的温度场（见图~\ref{fig:heat-diffusion-2d} 与图~\ref{fig:heat-sim-6172}）。这一物理过程由法国数学家让-巴蒂斯特·约瑟夫·傅里叶（Jean Baptiste Joseph Fourier）于 \textbf{1807} 年在《固体中的热传播理论》中建立的经典偏微分方程描述：二维情形下为 $\frac{\partial u}{\partial t} = \alpha\left(\frac{\partial^2 u}{\partial x^2} + \frac{\partial^2 u}{\partial y^2}\right)$，其中 $u(t, x, y)$ 是 $t$ 时刻 $(x, y)$ 处的温度，$\alpha$ 为材料热扩散系数。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_heat_diffusion_2d.jpg}
+\caption{二维热扩散物理场与傅里叶（1807）热传导偏微分方程\vtag}
+\label{fig:heat-diffusion-2d}
+\end{figure}
+\srcnote{00:03:30--00:03:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_heat_sim_6172.jpg}
+\caption{二维热扩散仿真示例：初始呈“6.172”字样的热源在演化若干步后的平滑扩散形态\vtag}
+\label{fig:heat-sim-6172}
+\end{figure}
+\srcnote{00:04:15--00:04:30}
+
+为了把注意力聚焦于算法与缓存而非多维微积分繁杂项，我们先将问题化简为\textbf{一维热方程（1D Heat Equation）}（见图~\ref{fig:heat-equation-1d}）：考虑一根细长金属棒，左端恒定保持低温边界条件、右端恒定保持高温边界条件。随着时间步推进，棒内温度最终趋于线性稳态（steady state），此时热量自右向左平稳流动，各点满足一阶空间导数 $\frac{\partial u}{\partial x} > 0$、二阶空间导数 $\frac{\partial^2 u}{\partial x^2} = 0$，且温度不再随时间变化（$\frac{\partial u}{\partial t} = 0$）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_heat_equation_1d.jpg}
+\caption{一维热传导方程、两端固定温度边界条件及稳态导数特征\vtag}
+\label{fig:heat-equation-1d}
+\end{figure}
+\srcnote{00:05:45--00:06:00}
+
+\subsection{有限差分近似与三点模板（3-Point Stencil）}
+
+如何把连续的偏微分方程变成数字计算机可以逐拍执行的离散数组代码？最经典的方法是瑞士数学家莱昂哈德·欧拉（Leonhard Euler）早在约 \textbf{1768} 年便率先使用的\textbf{有限差分法（Finite-Difference Method）}（见图~\ref{fig:finite-difference-derivation}）。对一维热方程 $\frac{\partial u}{\partial t} = \alpha \frac{\partial^2 u}{\partial x^2}$，我们选取微小时间步长 $\Delta t$ 与空间步长 $\Delta x$：
+\begin{itemize}
+    \item \textbf{左侧时间一阶导}：采用前向差分，取区间 $[t, t+\Delta t]$ 的割线斜率 $\frac{u(t+\Delta t, x) - u(t, x)}{\Delta t}$；
+    \item \textbf{右侧空间二阶导}：分两步执行中心差分——先在半步点 $x \pm \Delta x/2$ 间近似一阶空间导数，再对该一阶导数做一次同样步长 $\Delta x$ 的中心差分，中间两项交叉叠加合并为 $-2u(t,x)$。
+\end{itemize}
+令左右两式相等，即可把原偏微分方程化为完全离散的代数关系式：
+\begin{equation}
+\label{eq:heat-fd}
+\frac{\partial u}{\partial t} = \alpha \frac{\partial^2 u}{\partial x^2}
+\;\Longrightarrow\;
+\frac{u(t + \Delta t, x) - u(t, x)}{\Delta t}
+= \alpha \left( \frac{u(t, x + \Delta x) - 2 u(t, x) + u(t, x - \Delta x)}{(\Delta x)^2} \right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $u(t, x)$ 表示离散网格点 $(t, x)$ 处的温度值，$\alpha$ 为热扩散系数；
+    \item $\Delta t$ 与 $\Delta x$ 分别为时间步长与空间网格间距。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_finite_difference_derivation.jpg}
+\caption{一维热方程有限差分完整推导：左侧前向时间差分、右侧两步中心空间二阶差分\vtag}
+\label{fig:finite-difference-derivation}
+\end{figure}
+\srcnote{00:15:30--00:15:45}
+
+为进一步简化符号，不妨令 $\Delta t = 1$、$\Delta x = 1$（任意实际物理步长带来的比例系数 $\Delta t / (\Delta x)^2$ 均可无损吸收进缩放后的常数 $\alpha$ 中），并将左侧的 $u(t, x)$ 移至等式右侧，即得标准的\textbf{三点模板（3-Point Stencil）}更新公式（见图~\ref{fig:three-point-stencil-grid}）：
+\begin{equation}
+\label{eq:stencil-update}
+u[t+1][x] = u[t][x] + \alpha \bigl( u[t][x-1] - 2 u[t][x] + u[t][x+1] \bigr).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $u[t+1][x]$ 为网格位置 $x$ 在下一时间步 $t+1$ 的新温度；
+    \item 右侧仅依赖上一时间步 $t$ 的三个紧邻点 $u[t][x-1]$、$u[t][x]$ 与 $u[t][x+1]$（两端边界点 $x=0$ 与 $x=N-1$ 保持固定边界值不更新）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_three_point_stencil_grid.jpg}
+\caption{一维三点模板的 $T \times N$ 时空迭代网格（Iteration Space）与离散更新规则\vtag}
+\label{fig:three-point-stencil-grid}
+\end{figure}
+\srcnote{00:23:30--00:23:45}
+
+\begin{knowledgebox}{高维模板推广与卷积加速的联系}
+将同一有限差分思路推广至高维空间时，二维热方程在三维时空体中每点依赖下方十字形 5 个邻居，构成\textbf{五点模板（5-Point Stencil）}；三维热方程则每点依赖下方 7 个邻居，构成\textbf{七点模板（7-Point Stencil）}。这套范式不仅统治着波动方程、薄膜振动、流体力学与应力应变仿真，也广泛应用于图像滤波与游戏物理特效。课堂提问还提到能否用卷积（如基于 FFT 的快速卷积）加速求解——Leiserson 确认这是可行且近年来颇有新进展的研究路线，而本讲则专注挖掘基于直接模板迭代的缓存局部性。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+借助欧拉有限差分法，连续的一维热扩散方程被清晰转化为在 $T \times N$ 时空网格上逐行推进的三点模板计算：第 $t+1$ 行的每个内部点只依赖第 $t$ 行的左、中、右三点。接下来，我们先用最直观的二重循环写出这份模板代码，并在理想缓存模型下检验它的缓存表现。
+
+% ============================================================================
+\section{朴素循环模板实现与理想缓存下的容量缺失瓶颈}
+\label{sec:loop-stencil-cache}
+% ============================================================================
+
+拿到递推更新式（式~\ref{eq:stencil-update}），绝大多数程序员在三十秒内就能敲出一段简洁干练的二重嵌套循环 C 代码：外层为慢速推进的时间循环 \texttt{t}，内层为快速推进的空间循环 \texttt{x}（见图~\ref{fig:stencil-loop-code} 与清单~\ref{lst:loop-stencil}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_stencil_loop_code.jpg}
+\caption{三点模板朴素二重循环 C 代码：内联核函数负下标索引与 \texttt{u[2][N]} 奇偶双行交替复用\vtag}
+\label{fig:stencil-loop-code}
+\end{figure}
+\srcnote{00:29:30--00:29:45}
+
+\begin{lstlisting}[language=C, caption={基于 \texttt{u[2][N]} 奇偶双行技巧的一维三点模板循环实现}, label={lst:loop-stencil}]
+double u[2][N]; // even-odd trick: O(N) space instead of O(NT)
+
+static inline double kernel(double *w) {
+    return w[0] + ALPHA * (w[-1] - 2*w[0] + w[1]);
+}
+
+for (size_t t = 1; t < T - 1; ++t) {     // slow-moving time loop
+    for (size_t x = 1; x < N - 1; ++x)   // fast-moving space loop
+        u[(t+1)%2][x] = kernel(&u[t%2][x]);
+}
+\end{lstlisting}
+
+\begin{importantbox}{清单~\ref{lst:loop-stencil} 中暗藏的两项地道 C 语言工程技巧}
+\begin{enumerate}
+    \item \textbf{内联核函数与指针负下标}：\texttt{kernel} 声明为 \texttt{static inline} 以彻底消除热点内层循环的函数调用开销，并接收指向中心元素的指针 \texttt{w = \&u[t\%2][x]}，直接以 \texttt{w[-1]}、\texttt{w[0]}、\texttt{w[1]} 优雅地读取左、中、右三邻居；
+    \item \textbf{奇偶双行乒乓复用（Even-Odd Ping-Pong）}：尽管时空迭代空间逻辑上有 $T \times N$ 个点，但计算第 $t+1$ 行时只需第 $t$ 行数据，无需把全部历史行存入内存。通过仅分配两行数组 \texttt{u[2][N]} 并按 \texttt{t\%2} 与 \texttt{(t+1)\%2} 交替读写（偶数步由 \texttt{u[0]} 算 \texttt{u[1]}，奇数步由 \texttt{u[1]} 算 \texttt{u[0]}），物理内存占用从 $\Theta(NT)$ 骤降至 $\Theta(N)$！
+\end{enumerate}
+\end{importantbox}
+
+\subsection{回顾理想缓存模型与循环版的 LRU 缺失推导}
+
+从表象看，清单~\ref{lst:loop-stencil} 简直像性能工程的模范生：快变维 \texttt{x} 在内存中完全连续，既利于 SIMD 自动向量化，也利于硬件流式预取。但只要把它放进上一讲建立的\textbf{理想缓存模型}（容量 $\mathcal{M}$ 个网格点、块长 $\mathcal{B}$ 个网格点、全相联、由 LRU 引理可等价选用 LRU 替换策略，见图~\ref{fig:recall-ideal-cache}）中考察大网格情形（$N > \mathcal{M}$），隐蔽的缓存危机立刻暴露无遗！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_recall_ideal_cache.jpg}
+\caption{回顾理想缓存模型：容量 $\mathcal{M}$、块长 $\mathcal{B}$、全相联全知/LRU 等价性与工作量/缺失双度量\vtag}
+\label{fig:recall-ideal-cache}
+\end{figure}
+\srcnote{00:35:15--00:35:30}
+
+追踪外层循环 $t=0$ 从左向右扫完第 0 行的全过程（只看读操作，写操作对称且同阶）：首次扫过长度为 $N$ 的整行，每个缓存块都未进过缓存，因此产生 $N/\mathcal{B}$ 次冷缺失。现在暂停在\textbf{第 0 行刚刚扫完的瞬间}（见图~\ref{fig:looping-lru-eviction}）：在 LRU 替换策略下，由于网格宽度 $N > \mathcal{M}$，最先读取的左端数据早已被后续右端数据全部挤出缓存，此刻缓存里残存的\textbf{仅仅是第 0 行最右端的最后 $\mathcal{M}/\mathcal{B}$ 个缓存块}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_looping_lru_eviction.jpg}
+\caption{第 0 行扫描结束时的 LRU 缓存状态：因 $N > \mathcal{M}$，左端块全部被驱逐，仅最右端 $\mathcal{M}/\mathcal{B}$ 块残留在缓存\vtag}
+\label{fig:looping-lru-eviction}
+\end{figure}
+\srcnote{00:39:15--00:39:30}
+
+紧接着外层循环进入 $t=1$，算法折返至最左端开始从左向右扫描第 1 行：第 1 个块不在缓存里——\textbf{迎面撞上容量缺失（Capacity Miss）}！而且随着扫描向右推进，每拉进一块新数据就必须踢出一块旧数据，导致整整一行从头到尾的\textbf{每一个缓存块都遭遇容量缺失}，再付出 $N/\mathcal{B}$ 次缺失（见图~\ref{fig:looping-cache-misses}）。此后全部 $T$ 个时间步周而复始、毫无例外：
+\begin{equation}
+\label{eq:loop-misses}
+N > \mathcal{M} \;\Longrightarrow\;
+W_{\text{loop}} = \Theta(NT), \qquad
+S_{\text{loop}} = \Theta(N), \qquad
+Q_{\text{loop}} = \Theta\!\left(T \cdot \frac{N}{\mathcal{B}}\right) = \Theta\!\left(\frac{NT}{\mathcal{B}}\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $N$ 为一维空间网格点数，$T$ 为演化总时间步数（注意这里用 $T$ 表示时间步，用 $W$ 表示工作量以避免变量冲突）；
+    \item $\mathcal{M}$ 与 $\mathcal{B}$ 分别为理想缓存可容纳的网格点总数与单缓存块点数；
+    \item $Q_{\text{loop}} = \Theta(NT/\mathcal{B})$ 表明朴素循环虽然靠顺序扫描拿到了 $\mathcal{B}$ 倍的空间局部性红利，却在时间维度上彻底浪费了缓存容量 $\mathcal{M}$——\textbf{缓存大小 $\mathcal{M}$ 甚至没有出现在缺失公式里！}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_looping_cache_misses.jpg}
+\caption{朴素循环在每一时间步反复遭遇全行容量缺失，总缓存缺失达 $Q = \Theta(NT/\mathcal{B})$\vtag}
+\label{fig:looping-cache-misses}
+\end{figure}
+\srcnote{00:42:00--00:42:15}
+
+\begin{warningbox}{为什么明明顺着内存扫，时间局部性却归零？}
+朴素循环每一拍都要先把长达 $N$ 的整根金属棒从左扫到右，等绕回起点准备算下一时间步时，刚刚热起来的左端数据早已被长达 $N > \mathcal{M}$ 的长征彻底冲刷出缓存。这正是典型的\textbf{工作集大于缓存导致的流式冲刷（Streaming Eviction）}：只要一次时间步的跨度大于 $\mathcal{M}$，时间维度上相邻两步的数据就永远无法在缓存里碰面。
+\end{warningbox}
+
+\subsection{本章小结}
+
+朴素二重循环仅收获了空间局部性，总缺失停留在 $\Theta(NT/\mathcal{B})$，对庞大的片上缓存容量 $\mathcal{M}$ 视而不见。既然按行横扫会导致跨时间步的数据全军覆没，我们能否像上一讲告别分块巫毒参数那样，直接把整个 $T \times N$ 时空迭代空间递归切分成能装进缓存的小块，让每个小块一口气推进多个时间步？下一节，我们将见证几何美感爆棚的\textbf{时空梯形分解}算法。
+
+% ============================================================================
+\section{缓存无关时空梯形分解：空间切割、时间切割与 C 实现}
+\label{sec:co-trapezoid}
+% ============================================================================
+
+要想在把一块长度为 $W \le \mathcal{M}$ 的网格数据拉进缓存后，趁热在缓存里连续向上推进多个时间步，必须尊重三点模板的物理因果依赖：第 $t+1$ 行的点 $x$ 依赖第 $t$ 行的 $x-1, x, x+1$。如果只把矩形垂直切开，切缝右侧的点就会缺左边邻居而无法独立向上推进！唯一的几何破局之道，是让切割边界顺着模板的依赖斜率倾斜——这就自然诞生了\textbf{时空梯形（Space-Time Trapezoid）}递归算法。
+
+\subsection{时空梯形定义、蹲型空间切割与高型时间切割}
+
+我们将待计算的时空点集合定义为由下底时间 $t_0$、上底时间 $t_1$（高度 $lt = t_1 - t_0$）以及左右两条斜边围成的时空梯形（见图~\ref{fig:co-trapezoid-def}）：
+\[
+x_0 + dx_0 (t - t_0) \;\le\; x \;<\; x_1 + dx_1 (t - t_0), \qquad dx_0, dx_1 \in \{-1, 0, +1\}.
+\]
+其中：
+\begin{itemize}
+    \item $t_0 \le t < t_1$ 为梯形覆盖的时间步区间，$x_0$ 与 $x_1$ 为下底 $t = t_0$ 处的左右空间端点；
+    \item $dx_0, dx_1 \in \{-1, 0, +1\}$ 为左右斜边的逆斜率 $\Delta x / \Delta t$（主讲人简称作“斜率”，垂直边对应 $0$、向左上倾对应 $-1$、向右上倾对应 $+1$）。
+\end{itemize}
+初始整块 $T \times N$ 矩形恰好是一个 $dx_0 = 0, dx_1 = 0$ 的特例梯形。只要下底 $t_0$ 处的全部点已就绪，梯形内部所有点均可在不依赖梯形外部任何点的前提下完成计算。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_co_trapezoid_def.jpg}
+\caption{缓存无关三点模板的时空梯形定义：上下底平行（$t_0, t_1$），左右边逆斜率 $dx_0, dx_1 \in \{-1, 0, +1\}$\vtag}
+\label{fig:co-trapezoid-def}
+\end{figure}
+\srcnote{00:43:15--00:43:30}
+
+定义梯形的平均宽度 $\text{width} = (b_0 + b_1)/2$（上下两底长度的均值）。面对任意高度 $\text{height} > 1$ 的梯形，递归算法永远选择\textbf{切分更长的那个维度}，分为两种情况：
+\begin{enumerate}
+    \item \textbf{蹲型梯形（Squat Trapezoid，$\text{width} \ge 2 \cdot \text{height}$）$\to$ 空间切割（Space Cut）}（见图~\ref{fig:squat-space-cut}）：过梯形正中心（中间行的中点）画一条逆斜率为 $-1$ 的斜线，将原梯形劈成左右两个子梯形。由于斜线向左上倾斜，跨越切线的三点模板箭头像图~\ref{fig:squat-space-cut} 中红色箭头那样\textbf{只从左梯形指向右梯形}，绝无反向依赖！因此，只要先递归算完左梯形，再递归算右梯形，所有因果依赖都严丝合缝。
+    \item \textbf{高型梯形（Tall Trapezoid，$\text{width} < 2 \cdot \text{height}$）$\to$ 时间切割（Time Cut）}（见图~\ref{fig:tall-time-cut}）：过梯形垂直中点画一条平行于 $x$ 轴的水平线，劈成上下两个子梯形；显然先递归算完下梯形，再递归算上梯形即可。
+\end{enumerate}
+当递归不断切分直至 $\text{height} = 1$（见图~\ref{fig:trapezoid-base-case}）时到达基例：当前单行内部各点彼此独立，直接跑一层简单的 \texttt{for} 循环调用 \texttt{kernel} 更新即可（实际工程中应将基例高度粗化为大于 1 的常数以摊薄递归调用开销）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_squat_space_cut.jpg}
+\caption{蹲型梯形空间切割（$\text{width} \ge 2 \cdot \text{height}$）：以逆斜率 $-1$ 斜线劈开，图中跨线红箭头揭示必须先左后右\vtag}
+\label{fig:squat-space-cut}
+\end{figure}
+\srcnote{00:47:00--00:47:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_tall_time_cut.jpg}
+\caption{高型梯形时间切割（$\text{width} < 2 \cdot \text{height}$）：水平中线一分为二，先下后上递归计算\vtag}
+\label{fig:tall-time-cut}
+\end{figure}
+\srcnote{00:48:30--00:48:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_trapezoid_base_case.jpg}
+\caption{时空梯形递归基例（$\text{height} = 1$）：单层所有空间点无横向依赖，可按任意次序更新\vtag}
+\label{fig:trapezoid-base-case}
+\end{figure}
+\srcnote{00:49:30--00:49:45}
+
+\begin{warningbox}{几何边界校验：为何空间切割阈值必须是 $\text{width} \ge 2 \cdot \text{height}$？}
+若将空间切割门槛误写成 $\text{width} \ge \text{height}$，逆斜率为 $-1$ 的斜切线就可能从左右侧壁穿出而非干净地连接上下两底，导致子区域退化为非梯形多边形、甚至破坏递归终止性。严格要求 $\text{width} \ge 2 \cdot \text{height}$ 既保证了斜切线始终稳妥落在上下底内部，又确保左右两子梯形的顶底宽度非负、维持有界纵横比（Bounded Aspect Ratio），为下一节递归树分析中的 $h = \Theta(w)$ 奠定几何前提。
+\end{warningbox}
+
+\subsection{空间切割代数判据与完整 C 实现}
+
+清单~\ref{lst:trapezoid-c} 与图~\ref{fig:trapezoid-c-code} 给出了这套看似抽象的几何分解落成 C 语言后令人惊叹的简洁代码——核心不到 20 行！其中最巧妙的一行是空间切割判定条件与中点坐标 \texttt{xm} 的整数代数推导：设高度 $lt = t_1 - t_0$，则下底长为 $b_0 = x_1 - x_0$，上底长为 $b_1 = (x_1 + dx_1 \cdot lt) - (x_0 + dx_0 \cdot lt)$。代入 $\text{width} = (b_0 + b_1)/2 \ge 2 \cdot lt$ 两侧同乘 2 消除分数，立刻得到无除法的纯整数判定式与切线在下底的截距 $x_m$：
+\begin{equation}
+\label{eq:space-cut-algebra}
+\begin{aligned}
+\text{width} \ge 2 \cdot lt
+&\iff 2(x_1 - x_0) + (dx_1 - dx_0)\cdot lt \;\ge\; 4 \cdot lt, \\[4pt]
+x_m &= \left\lfloor \frac{2(x_0 + x_1) + (2 + dx_0 + dx_1)\cdot lt}{4} \right\rfloor.
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $x_0, x_1$ 为梯形下底（时刻 $t_0$）的左闭右开边界，$dx_0, dx_1 \in \{-1, 0, +1\}$ 为左右斜边逆斜率；
+    \item $lt = t_1 - t_0$ 为梯形时间高度；$x_m$ 为过梯形中心且逆斜率为 $-1$ 的切割线交于下底 $t_0$ 处的横坐标，切分后左梯形右斜率变为 $-1$、右梯形左斜率同样变为 $-1$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_trapezoid_c_code.jpg}
+\caption{缓存无关时空梯形算法完整 C 语言实现 \texttt{trapezoid()}（高亮行为空间切割代数判据）\vtag}
+\label{fig:trapezoid-c-code}
+\end{figure}
+\srcnote{00:52:15--00:52:30}
+
+\begin{lstlisting}[language=C, caption={缓存无关时空梯形递归算法完整 C 实现（复用 \texttt{u[2][N]} 奇偶双行）}, label={lst:trapezoid-c}]
+void trapezoid(int64_t t0, int64_t t1,
+               int64_t x0, int64_t dx0,
+               int64_t x1, int64_t dx1) {
+    int64_t lt = t1 - t0;
+    if (lt == 1) { // base case (coarsen in production)
+        for (int64_t x = x0; x < x1; x++)
+            u[t1%2][x] = kernel(&u[t0%2][x]); // same as in looping
+    } else if (lt > 1) {
+        if (2*(x1 - x0) + (dx1 - dx0)*lt >= 4*lt) { // space cut
+            int64_t xm = (2*(x0 + x1) + (2 + dx0 + dx1)*lt) / 4;
+            trapezoid(t0, t1, x0, dx0, xm, -1);     // left
+            trapezoid(t0, t1, xm, -1, x1, dx1);     // right
+        } else { // time cut
+            int64_t halflt = lt / 2;
+            trapezoid(t0, t0 + halflt, x0, dx0, x1, dx1); // bottom
+            trapezoid(t0 + halflt, t1,
+                      x0 + dx0 * halflt, dx0,
+                      x1 + dx1 * halflt, dx1);            // top
+        }
+    }
+}
+\end{lstlisting}
+
+\begin{importantbox}{波前不齐时，为何 \texttt{u[2][N]} 奇偶双行依然完全正确？}
+细心的读者一定会产生一个深刻疑问：算完左梯形时，左侧顶底已经演化到了时刻 $t_1$，而斜边上的点只演化到中间不同时刻，右侧点还停留在 $t_0$——同一时刻内存中不同位置竟然处于不同的“时间层”，只用两行数组 \texttt{u[2][N]} 难道不会互相踩脏数据吗？答案令人赞叹：\textbf{不会！}沿着逆斜率为 $-1$ 的前沿波面，相邻两点的时间步至多差 1，正好一奇一偶分别安稳地栖身在 \texttt{u[0]} 与 \texttt{u[1]} 两个槽位中；只要严格遵守模板依赖次序，任何被覆写的旧格点必然已不再被任何未来格点所依赖！因此，梯形分解依然只消耗 $\Theta(N)$ 物理内存。
+\end{importantbox}
+
+\subsection{本章小结}
+
+不到 20 行代码的 \texttt{trapezoid()} 靠空间斜切与时间横切，在不引入任何缓存参数且保持 $\Theta(N)$ 双行内存占用的前提下，彻底重写了时空网格的遍历次序。它到底省下了多少缓存缺失？下一节的递归树证明与可视化仿真将给出震撼答案。
+
+% ============================================================================
+\section{梯形递归树分析：多维缓存缺失最优界与可视化仿真}
+\label{sec:trapezoid-analysis}
+% ============================================================================
+
+观察清单~\ref{lst:trapezoid-c} 的内部节点行为：每一次递归分支只做常数次整数加减乘除与两次函数调用，开销严格为 $\Theta(1)$，全部实质计算都沉在叶子处。这为我们用递归树一举求得工作量与缓存缺失界铺平了道路（见图~\ref{fig:trapezoid-work-cache-analysis}）。
+
+\subsection{递归树推导：工作量、缓存缺失与 \texorpdfstring{$d$}{d} 维推广}
+
+在分析 $N \gg \mathcal{M}$ 时的缓存缺失时，我们将递归树截断在\textbf{梯形下底长度 $w$ 恰好能装入缓存}的那一层叶梯形处：
+\begin{enumerate}
+    \item \textbf{叶梯形尺度}：既然当前叶梯形刚好装进缓存而其父梯形装不下（父底宽约 $2w$），两者夹逼 $\mathcal{M}$，立得叶梯形底宽 $w = \Theta(\mathcal{M})$；
+    \item \textbf{有界纵横比（Bounded Aspect Ratio）}：由于算法每一步总是劈开更长的那个维度（$\text{width} \ge 2 \cdot \text{height}$ 切宽，否则切高），所有叶梯形必然保持规整的纵横比，即高 $h = \Theta(w) = \Theta(\mathcal{M})$！因此，单个叶梯形内包含 $\Theta(hw) = \Theta(w^2) = \Theta(\mathcal{M}^2)$ 个时空点，需做 $\Theta(w^2)$ 有效计算；
+    \item \textbf{叶梯形缺失数}：一旦叶梯形的连续下底（长度 $w \le \mathcal{M}$）被读入缓存，由于物理数组仅有 \texttt{u[0], u[1]} 两行，由\textbf{段缓存引理}仅需付出 $\Theta(w/\mathcal{B})$ 次冷缺失；此后叶梯形内部全部 $\Theta(w^2)$ 次向上迭代更新\textbf{全部命中缓存、零额外缺失}！
+    \item \textbf{叶节点与内部节点计数}：所有叶梯形无重叠地完美剖分整个 $NT$ 时空网格，故叶节点总数为 $\Theta(NT / (hw)) = \Theta(NT / w^2)$；在满二叉树中内部节点数比叶节点少 1，同样为 $\Theta(NT / w^2)$，且每内部节点仅占 $\Theta(1)$ 工作与缺失，相对叶层完全可忽略。
+\end{enumerate}
+将叶节点总数乘以单叶开销，立刻得到令人惊艳的渐近复杂度：
+\begin{equation}
+\label{eq:trapezoid-bounds}
+\begin{aligned}
+W_{\text{CO}} &= \Theta\!\left(\frac{NT}{w^2}\right) \cdot \Theta(w^2) = \Theta(NT), \\[4pt]
+Q_{\text{CO}}^{(1\text{D})} &= \Theta\!\left(\frac{NT}{w^2}\right) \cdot \Theta\!\left(\frac{w}{\mathcal{B}}\right) = \Theta\!\left(\frac{NT}{\mathcal{B}w}\right) = \Theta\!\left(\frac{NT}{\mathcal{B}\mathcal{M}}\right), \qquad
+Q_{\text{CO}}^{(d\text{D})} = \Theta\!\left(\frac{N_{\text{pts}} \cdot T}{\mathcal{B} \mathcal{M}^{1/d}}\right).
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $w = \Theta(\mathcal{M})$ 为刚好装进缓存的叶梯形下底宽度，$h = \Theta(w)$ 为其时间高度；
+    \item $Q_{\text{CO}}^{(1\text{D})} = \Theta(NT / (\mathcal{B}\mathcal{M}))$ 相比朴素循环 $\Theta(NT/\mathcal{B})$ 凭空多赚了一个巨大的\textbf{缓存容量因子 $\mathcal{M}$}（每付出 $\mathcal{M}/\mathcal{B}$ 次缺失就能完成 $\mathcal{M}^2$ 次更新！）；
+    \item $Q_{\text{CO}}^{(d\text{D})}$ 为 $d$ 维空间网格（总点数 $N_{\text{pts}}$）的推广最优界，每次读入缓存可减少的缺失倍数为 $\mathcal{B}\mathcal{M}^{1/d}$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_trapezoid_work_cache_analysis.jpg}
+\caption{时空梯形递归树分析：叶梯形底宽 $w=\Theta(\mathcal{M})$、面积 $\Theta(w^2)$、单叶缺失 $\Theta(w/\mathcal{B})$，导出 $Q = \Theta(NT/(\mathcal{B}\mathcal{M}))$\vtag}
+\label{fig:trapezoid-work-cache-analysis}
+\end{figure}
+\srcnote{01:02:15--01:02:30}
+
+\begin{importantbox}{维度升高时的收益递减规律（表面积 vs 体积）}
+在 $d$ 维热扩散问题中，一块能塞进缓存 $\mathcal{M}$ 的空间超立方体单边长度约为 $\mathcal{M}^{1/d}$，它在缓存内能安全向上推进的时间步高度也受限于单边长度 $\Theta(\mathcal{M}^{1/d})$！因此，缓存无关时空分解相对朴素循环额外省下的时间复用因子随维度 $d$ 递减：1 维省 $\mathcal{M}$ 倍（总省 $\mathcal{B}\mathcal{M}$），2 维省 $\mathcal{M}^{1/2}$ 倍（总省 $\mathcal{B}\sqrt{\mathcal{M}}$），3 维省 $\mathcal{M}^{1/3}$ 倍（总省 $\mathcal{B}\mathcal{M}^{1/3}$）——但所有维度上均已被证明达到信息论意义下的渐近最优！
+\end{importantbox}
+
+\subsection{LRU 可视化仿真器直击：品红缺失风暴 vs 青绿全命中}
+
+理论公式有多震撼，可视化仿真就有多直观！Leiserson 在课堂上现场运行了自研的一维三点模板仿真器（见图~\ref{fig:stencil-sim-setup} 与图~\ref{fig:stencil-sim-live}）：网格宽度 $N = \text{\textbf{95}}$、时间步 $T = 87$，配备一块容量 $\mathcal{M} = 32$ 点、行长 $\mathcal{B} = 4$ 点（共 8 条缓存行）的全相联 LRU 理想缓存；约定缓存命中耗时 1 周期（绘为青绿色 teal），缓存缺失耗时 10 周期（绘为品红色 magenta）。
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_stencil_sim_setup.jpg}
+\caption{LRU 仿真器实验配置（一维三点模板）：$N=95, T=87, \mathcal{B}=4, \mathcal{M}=32$，命中 1 周期（青绿）vs 缺失 10 周期（品红）\vtag}
+\label{fig:stencil-sim-setup}
+\end{figure}
+\srcnote{01:05:45--01:06:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.86\textwidth]{figures/fig_17_stencil_sim_live.jpg}
+\caption{现场实时仿真同屏对决：左侧朴素循环布满密集品红缺失竖条且仅跑过半，右侧缓存无关梯形已全盘完工且内部几乎全青绿命中\vtag}
+\label{fig:stencil-sim-live}
+\end{figure}
+\srcnote{01:09:45--01:10:00}
+
+图~\ref{fig:stencil-sim-live} 定格了压倒性的胜负瞬间：右侧的缓存无关梯形算法已经率先冲过终点线，整张画布几乎是一片纯净的青绿色（仅在各个叶梯形底部与斜切边界散落着寥寥品红冷缺失点）；而左侧的朴素循环版每前进 4 个点就撞上一道刺眼的品红色缺失竖纹，在右侧完赛时连总进度的一半都还没爬完！
+
+\subsection{本章小结}
+
+递归树证明与理想缓存仿真双双宣告了时空梯形算法对朴素循环的完胜（缺失数骤降 $\mathcal{M}$ 倍）。然而，真实商业 CPU 并不是教科书里的理想缓存——当主讲人把代码搬到自己那台 8 核 MacBook Pro 上做真实 2D 热扩散演示时，一场极具教学价值的“实测反转”即将上演！
+
+% ============================================================================
+\section{单核实测反转与多核并行梯形切割（V 型切与楔形切）}
+\label{sec:single-vs-multicore-bw}
+% ============================================================================
+
+理论与理想仿真大获全胜之后，Leiserson 在他的 8 核 MacBook Pro 上现场运行了真实二维五点模板热扩散程序（$300 \times 300$ 图像，双数组共 $2 \times 90{,}000$ 个 \texttt{double}）。出乎全班预料的是：在\textbf{单核串行}模式下，朴素循环版跑出了约 1100--1300 FPS，而切换到缓存无关梯形版后，帧率也只在约 1300 FPS 上下徘徊——\textbf{单核加速竟然只有微弱的 10\% 到 20\%}！
+
+\subsection{单核反转之谜：硬件预取与单核带宽冗余}
+
+缓存缺失明明少了一个数量级，为什么单核真实运行时间只快了区区 \textbf{20\%} 不到？答案直指现代 CPU 内存子系统的核心现实（见图~\ref{fig:impact-on-performance}）：
+\begin{enumerate}
+    \item \textbf{硬件预取器（Hardware Prefetcher）的延迟隐藏魔力}：朴素二重循环的顺序流式访存模式高度可预测，硬件预取器会提前数拍把下一批缓存块从 DRAM 偷偷搬进 L1/L2，让你在真正用到它们时几乎感觉不到 DRAM 延迟！
+    \item \textbf{单核内存带宽严重过剩}：一颗现代多核处理器为全芯片所有核心配备了充沛的总内存带宽，区区 1 个核心根本吃不满这条宽阔的高速公路；尽管循环版靠狂奔预取消耗了海量额外内存带宽与能耗，但在单核独享整条总线时，这些浪费被掩盖得严严实实。
+\end{enumerate}
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_impact_on_performance.jpg}
+\caption{单核实测差异微弱的底层根因：顺序循环易被硬件预取隐藏延迟，且单核远不足以打满芯片总内存带宽\vtag}
+\label{fig:impact-on-performance}
+\end{figure}
+\srcnote{01:16:00--01:16:15}
+
+\begin{warningbox}{多核场景的真相：预取掩盖延迟，却绝不省带宽！}
+硬件预取本质上是“提前把同一批数据从慢速主存反复搬进片上”，它能藏住\textbf{延迟（Latency）}，却丝毫不能减少总\textbf{访存流量（Bandwidth）}！一旦开启全部多核并行计算，所有核心同时向共享内存控制器疯狂发起预取请求，循环版瞬间就会把芯片总内存带宽彻底堵死；唯有缓存无关算法真正从源头削减了主存搬运总量，才能在多核并发时代释放出惊人的线性扩展力！
+\end{warningbox}
+
+\subsection{如何并行化时空梯形？V 型切与倒梯形楔形切}
+
+依据第 15 讲已证的并行 Cilk 缓存定理（见图~\ref{fig:cilk-and-caching}），$Q_P = Q_1 + O(S_P \mathcal{M}/\mathcal{B})$（虽然该理论上界偏宽松仍是开放研究问题，但其底线法则极为坚实：\textbf{把串行投影的缓存缺失 $Q_1$ 压到最低，并行执行就能同步受益}）。现在的问题只剩一个：\textbf{怎样把串行的时空梯形算法改造成高并行度的 Cilk 程序？}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_cilk_and_caching.jpg}
+\caption{重温并行 Cilk 缓存定理：最小化串行投影缓存缺失 $Q_1$ 即同步最小化多核并行缓存缺失\vtag}
+\label{fig:cilk-and-caching}
+\end{figure}
+\srcnote{01:17:30--01:17:45}
+
+直接给清单~\ref{lst:trapezoid-c} 加上 \texttt{cilk\_spawn} 会立刻撞墙：水平时间切割上下有严格先后依赖（下底算完才能算上顶，见图~\ref{fig:time-cuts-no-parallel}），而串行的单斜线空间切割左右也存在跨线依赖（必须先左后右，见图~\ref{fig:space-cuts-serial-dep}）！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_time_cuts_no_parallel.jpg}
+\caption{时间切割无法并行：下层子梯形必须在空间上先于上层子梯形完成计算\vtag}
+\label{fig:time-cuts-no-parallel}
+\end{figure}
+\srcnote{01:17:45--01:18:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_space_cuts_serial_dep.jpg}
+\caption{串行单斜线空间切割同样存在左先于右的因果依赖，无法直接并行派生\vtag}
+\label{fig:space-cuts-serial-dep}
+\end{figure}
+\srcnote{01:18:15--01:18:30}
+
+解决之道精彩绝伦——只需在空间切割时把“一刀斜切”升级为\textbf{两刀对称切}：
+\begin{itemize}
+    \item \textbf{正梯形（Upright Trapezoid）的并行 V 型切（V-Cut）}（见图~\ref{fig:parallel-v-cut-upright}）：从梯形中间切出一个倒 V 字形（两条对称斜线），将正梯形分成\textbf{左右两块互不依赖的黑色正梯形（标记 1）}与\textbf{中间一块倒置的灰色倒梯形（标记 2）}！左右两块黑色梯形可通过 \texttt{cilk\_spawn} 彻底并行执行，待 \texttt{cilk\_sync} 后再算中间的灰色倒梯形。
+    \item \textbf{倒梯形（Inverted Trapezoid）的并行楔形切（Wedge Cut）}（见图~\ref{fig:parallel-wedge-cut-inverted}）：为了递归闭合新产生的倒梯形，对其同样做对称双斜切（正 V 形楔切），得到\textbf{中间一块必须先算的正立灰色梯形（标记 1）}以及\textbf{左右两块互不依赖的黑色倒梯形（标记 2）}——先算完中间灰色块，再把左右两块黑色块并行派生出去！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_parallel_v_cut_upright.jpg}
+\caption{正梯形并行空间 V 型切：先并行计算左右两个黑色正梯形（1），再串行计算中间灰色倒梯形（2）\vtag}
+\label{fig:parallel-v-cut-upright}
+\end{figure}
+\srcnote{01:18:45--01:19:00}
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_parallel_wedge_cut_inverted.jpg}
+\caption{倒梯形并行空间楔形切：先计算中间灰色梯形（1），再并行计算左右两个黑色倒梯形（2）\vtag}
+\label{fig:parallel-wedge-cut-inverted}
+\end{figure}
+\srcnote{01:19:15--01:19:30}
+
+\begin{importantbox}{正/倒梯形相互闭合与高维扩展（2D 五点模板实战）}
+正梯形的 V 型切引入了中间的倒梯形，而倒梯形的楔形切又只产生正梯形与倒梯形——两种几何形态在递归下完美闭合，无需引入任何更复杂的多边形，同时在每一层空间切割都释放出 $\Theta(1)$ 倍的并行分支，令整体并行度充裕覆盖多核处理器。将其推广至课堂现场演示的二维五点模板（三维时空体 $(x, y, t)$）时，只需在每个递归节点比较当前空间两维宽度与时间高度，始终切分最长的那一维（沿 $x$ 或 $y$ 做并行双斜切，或沿 $t$ 做水平时间切），即可直接复用于任意 $d$ 维网格。
+\end{importantbox}
+
+\subsection{多核实测大反转：内存带宽瓶颈下的近 4 倍线性飞跃}
+
+回到那台 8 核 MacBook Pro 现场演示：把朴素循环改成 8 核并行循环，帧率竟然仅从约 1000 FPS 艰难挪到约 1100--1600 FPS（8 核仅换来 1.5 倍加速——全卡死在内存带宽上！）；而一旦开启\textbf{并行缓存无关梯形版}，帧率瞬间飙升至约 \textbf{4000 FPS}（在不开 Zoom 录屏且无 DVFS 降频的静默环境下，早些时候甚至跑出了近 \textbf{8000 FPS}）！
+
+课程随后给出了在大规模基准测试上的严谨实测数据（见图~\ref{fig:perf-comparison-table} 与表~\ref{tab:heat-bench-4core}）：在配备 \textbf{8 MB} 共享 L3 缓存的 4 核处理器上求解 \textbf{3000}$\times$\textbf{3000} 网格、演化 1000 个时间步（注：口播中主讲人一时口误念成了 30,000，以课件 Slide 39 精确标注的 $3000 \times 3000$ 为准）：
+\begin{itemize}
+    \item 串行循环耗时 \textbf{128.95} 秒，并行循环耗时 \textbf{66.97} 秒，4 核并行加速比仅 \textbf{1.93}$\times$（受限于内存带宽天花板）；
+    \item 串行梯形版耗时已砍半至 \textbf{66.76} 秒（单核即追平 4 核并行循环！），而并行梯形版更是狂飙至仅 \textbf{16.86} 秒——4 核加速比高达近乎完美的 \textbf{3.96}$\times$，整体比串行循环快 \textbf{7.65} 倍，比并行循环快近 \textbf{4} 倍！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_perf_comparison_table.jpg}
+\caption{$3000\times 3000$ 网格 1000 步热扩散 4 核（8 MB L3）实测对比：并行梯形 16.86s（3.96$\times$）全面碾压并行循环 66.97s（1.93$\times$）\vtag}
+\label{fig:perf-comparison-table}
+\end{figure}
+\srcnote{01:24:45--01:25:00}
+
+\begin{table}[H]
+\centering
+\caption{$3000 \times 3000$ 二维热扩散（1000 步，4 核 8 MB L3）四版本性能实测对比（源自 Slide 39）}
+\label{tab:heat-bench-4core}
+\small
+\begin{tabular}{@{}p{3.6cm}p{2.4cm}p{2.8cm}p{5.0cm}@{}}
+\toprule
+\textbf{算法版本} & \textbf{实测耗时} & \textbf{4 核相对自身加速比} & \textbf{关键性能工程启示} \\
+\midrule
+串行循环（Serial looping） & 128.95 s & 1.00$\times$（基准） & 硬件预取掩盖部分延迟，但主存带宽消耗巨大 \\
+并行循环（Parallel looping） & 66.97 s & 1.93$\times$ & 4 核迅速打满共享内存带宽，扩展性严重受阻 \\
+串行梯形（Serial trapezoidal） & 66.76 s & 1.00$\times$（1.93$\times$ 基准） & 单核梯形凭极低访存量已追平 4 核并行循环 \\
+并行梯形（Parallel trapezoidal） & 16.86 s & 3.96$\times$（7.65$\times$ 基准） & 避开内存带宽墙，4 核跑出近乎理想的 3.96$\times$ 线性加速 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+这场从“单核仅快 10\%--20\%”到“4 核近乎完美 3.96$\times$ 线性扩展、碾压并行循环近 4 倍”的剧情大反转，深刻揭示了多核时代缓存无关算法的真正价值所在：\textbf{单核时你以为自己在省延迟，多核时你其实是在拯救全芯片最稀缺的内存带宽}。由此顺理成章地引出一个极具实战价值的系统诊断问题：当你的并行程序跑不出理想加速比时，究竟该如何一步步锁定元凶？
+
+% ============================================================================
+\section{并行加速四大障碍与系统化性能诊断清单}
+\label{sec:four-impediments}
+% ============================================================================
+
+现实工程中，无数团队兴冲冲地把串行程序改成多线程后，却眼睁睁看着 8 核或 32 核只跑出可怜的 1.5 倍加速。Leiserson 在本节凝练出了一套极为珍贵的\textbf{并行加速四大障碍（Impediments to Speedup）}排查框架（见图~\ref{fig:impediments-bandwidth} 与图~\ref{fig:impediments-complete}），按发生频次从高到低依次排序：
+\begin{enumerate}
+    \item \textbf{并行度不足（Insufficient Parallelism）}：程序本身存在过长的串行关键路径，压根喂不饱 $P$ 个核；
+    \item \textbf{调度开销过大（Scheduling Overhead）}：虽然理论并行度够高，但任务切分过细、派生/同步或迁移成本吞噬了收益；
+    \item \textbf{内存带宽不足（Lack of Memory Bandwidth）}：多个核心同时疯狂访问片外 DRAM，把共享内存通道彻底打满（正如刚才的并行循环版热扩散！）；
+    \item \textbf{竞争冲突（Contention）}：包括显式互斥锁争用（locking）以及硬件缓存一致性层的真共享与伪共享（true/false sharing）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_impediments_bandwidth.jpg}
+\caption{并行加速障碍诊断（前 3 项）：Cilkscale 诊断并行度与负担跨度，并用“并行运行 $P$ 份串行副本”排查内存带宽瓶颈\vtag}
+\label{fig:impediments-bandwidth}
+\end{figure}
+\srcnote{01:28:15--01:28:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_impediments_complete.jpg}
+\caption{并行加速四大障碍完整诊断视图：锁竞争与真/伪共享最难检测，务必先排除前三项原因\vtag}
+\label{fig:impediments-complete}
+\end{figure}
+\srcnote{01:30:15--01:30:30}
+
+\begin{practicebox}{不拆机、不破保修！如何一招确诊“内存带宽不足”？}
+前两项障碍可以用课程利器 \textbf{Cilkscale} 一键确诊：查看理论并行度 $T_1 / T_\infty$ 判定并行度是否充裕，查看\textbf{负担跨度（burdened span）}判定调度迁移开销是否超标。那第三项“内存带宽不足”怎么测？Leiserson 分享了一段趣闻：曾有学生直接拆开机箱拔掉除一根以外的所有内存条，观察到单核速度不变而多核暴跌从而确诊带宽瓶颈——但这显然会破坏硬件保修！
+
+主讲人推荐了一招零硬件改动、极其优雅的软件测试法：\textbf{在物理内存允许的前提下，同时在 $P$ 个核心上并行启动 $P$ 份完全独立的串行投影进程副本！}这 $P$ 个进程之间零锁、零共享、零调度开销、并行度完美为 $P$；如果此时单个副本的运行时间相比独跑 1 份显著变慢，就铁证如山地说明你的算法已经撞上了共享内存带宽墙！
+\end{practicebox}
+
+\begin{knowledgebox}{令人称奇的“双重同序”工程规律}
+对于第四项障碍（锁竞争与真/伪共享），虽然存在工具检测某次运行中实际发生的锁冲突，但想事前定位\emph{潜在}锁竞争难上加难，而检测隐蔽的真/伪共享更是难上加难（在 Pthreads 等底层线程库中尤为痛苦，而编写确定性 OpenCilk 代码配合优秀并行分配器能大幅压低此类风险——OpenCilk 团队正是在底层用 Pthreads 替上层程序员扛下了最难啃的骨头）。Leiserson 最后提出一个饶有趣味的观察：\textbf{将上述四大障碍按“现实中发生的频率”从高到低排好队后，它们竟然也恰好按“诊断的难易程度”从易到难精准对齐！}因此在性能排障时，切忌一开始就盲目怀疑玄学伪共享，务必严格按 $1 \to 2 \to 3 \to 4$ 的顺序逐层排除。
+\end{knowledgebox}
+
+\begin{table}[H]
+\centering
+\caption{并行程序加速受阻四大障碍的系统化诊断与化解对照表}
+\label{tab:four-impediments}
+\small
+\begin{tabular}{@{}p{2.4cm}p{2.1cm}p{3.3cm}p{3.1cm}p{3.1cm}@{}}
+\toprule
+\textbf{障碍类别（按频次/易诊度排序）} & \textbf{常见程度与诊断难度} & \textbf{核心诊断手段} & \textbf{典型表现特征} & \textbf{主要化解策略} \\
+\midrule
+1. 并行度不足 & 最常见 / 最易诊断 & Cilkscale 测量 $T_1 / T_\infty$ & 理论并行度接近或低于核数 $P$ & 改写串行关键路径，采用分治或并行切分 \\
+2. 调度开销过大 & 次常见 / 较易诊断 & Cilkscale 测量负担跨度（burdened span） & 理论并行度高，但任务粒度过碎 & 粗化递归基例（coarsening），减少冗余派生 \\
+3. 内存带宽不足 & 较常见 / 中等难度 & 并行运行 $P$ 份独立串行投影副本 & 单核快但 $P$ 份独立副本一起变慢 & 改用缓存无关算法（分块/梯形）削减主存流量 \\
+4. 锁与共享竞争 & 最少见 / 最难诊断 & 排除前三项后用锁剖析/缓存事件计数器 & 非确定性锁排队或缓存行一致性乒乓 & 写确定性 Cilk 代码、换优良并行分配器、对齐填充 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+本节把零散的并行调优经验沉淀为一张严格按“频次与易诊度双同序”排列的诊断路线图：先用 Cilkscale 扫清并行度与调度开销，再用 $P$ 副本并发测试一锤定音内存带宽，最后才深入最难排查的锁与真/伪共享。在整讲收尾前，下一节我们把视野拓展到模板计算之外，一睹缓存无关排序与缓存无关数据结构的精彩全貌。
+
+% ============================================================================
+\section{拓展视野：缓存无关最优排序（Funnelsort）与缓存无关数据结构}
+\label{sec:co-sorting-ds}
+% ============================================================================
+
+缓存无关思想的威力绝不仅限于矩阵乘法和偏微分方程模板。课程最后几分钟，Leiserson 展示了两张极具含金量的延伸幻灯片（见图~\ref{fig:funnelsort-flpr99} 与图~\ref{fig:co-data-structures}），勾勒出缓存无关排序与缓存无关数据结构这两片波澜壮阔的疆域。
+
+\subsection{缓存无关最优排序：漏斗排序（Funnelsort [FLPR99]）}
+
+传统归并排序采用 2 路归并，缓存缺失数为 $\Theta\bigl((n/\mathcal{B})\lg(n/\mathcal{M})\bigr)$，并未达到外部存储排序的理论下界——Aggarwal 与 Vitter（\texttt{[AV88]}）证明的最优界要求对数底数从 $2$ 跃升为缓存容量 $\mathcal{M}$（即 $\Theta\bigl(1 + (n/\mathcal{B})(1 + \log_{\mathcal{M}} n)\bigr)$）。外部存储经典算法通过显式设定 $\Theta(\mathcal{M}/\mathcal{B})$ 路多路归并来达标，但这又引入了依赖硬件参数的“巫毒路数”。
+
+\texttt{[FLPR99]} 提出的\textbf{漏斗排序（Funnelsort）}以一种出人意料的非常规分治结构，在\textbf{完全不知晓 $\mathcal{M}$ 和 $\mathcal{B}$ 的前提下}完美触达了 \texttt{[AV88]} 最优下界（见图~\ref{fig:funnelsort-flpr99}）：
+\begin{enumerate}
+    \item 将 $n$ 个待排元素划分为 $n^{1/3}$ 组，每组 $n^{2/3}$ 个元素，分别递归排序；
+    \item 利用一个被称为 \textbf{$n^{1/3}$-漏斗（$n^{1/3}$-funnel）}的递归缓冲二叉归并树，将这 $n^{1/3}$ 条有序序列一次性归并输出。
+\end{enumerate}
+一般地，一个 $k$-漏斗归并 $k$ 条有序链表中共计 $k^3$ 个元素，最多触发 $\Theta\bigl(k + (k^3/\mathcal{B})(1 + \log_{\mathcal{M}} k)\bigr)$ 次缓存缺失，由此推得 Funnelsort 的总缓存缺失递推与最优解：
+\begin{equation}
+\label{eq:funnelsort-bound}
+Q(n) \;\le\; n^{1/3} Q(n^{2/3}) + \Theta\!\left(n^{1/3} + \frac{n}{\mathcal{B}}(1 + \log_{\mathcal{M}} n)\right)
+\;=\; \Theta\!\left(1 + \frac{n}{\mathcal{B}}(1 + \log_{\mathcal{M}} n)\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $n$ 为待排序元素总数，$k = n^{1/3}$ 为漏斗归并路数；
+    \item $\mathcal{M}$ 与 $\mathcal{B}$ 分别为高理想缓存的容量与块大小；最终结果与 Aggarwal--Vitter 1988 年下界 \texttt{[AV88]} 渐近完全一致！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_funnelsort_flpr99.jpg}
+\caption{缓存无关最优排序 Funnelsort [FLPR99]：$n^{1/3}$ 路递归分组与 $k$-漏斗归并，渐近追平 [AV88] 理论下界\vtag}
+\label{fig:funnelsort-flpr99}
+\end{figure}
+\srcnote{01:31:00--01:31:15}
+
+\subsection{缓存无关数据结构：有序文件维护、B 树与优先队列}
+
+更深远的影响发生在数据结构领域（见图~\ref{fig:co-data-structures} 与表~\ref{tab:co-ds-summary}）。传统数据库与文件系统中的 B 树必须把节点扇出度硬编码为磁盘页大小（如 4 KB 或 16 KB），但现实存储栈同时横跨 CPU L1/L2/L3 缓存、操作系统页缓存、SSD 闪存块与磁盘缓存，任何写死的块大小都只能讨好其中一层。而\textbf{缓存无关 B 树（Cache-Oblivious B-Trees）}借助 van Emde Boas 递归树布局与有序文件维护（Ordered-File Maintenance），无需任何页大小参数即可在所有存储层级上同时达到最优的 $O(1 + \log_{\mathcal{B}+1} n)$ 检索缺失界与 $O(1 + k/\mathcal{B})$ 范围扫描界！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_co_data_structures.jpg}
+\caption{缓存无关数据结构版图：有序文件维护、缓存无关 B 树与漏斗/缓冲树优先队列的核心渐近界\vtag}
+\label{fig:co-data-structures}
+\end{figure}
+\srcnote{01:31:15--01:31:30}
+
+\begin{table}[H]
+\centering
+\caption{三大经典缓存无关数据结构核心操作缓存缺失界汇总（源自 Slide 83）}
+\label{tab:co-ds-summary}
+\small
+\begin{tabular}{@{}p{2.9cm}p{4.4cm}p{6.5cm}@{}}
+\toprule
+\textbf{缓存无关数据结构} & \textbf{核心操作缓存缺失界} & \textbf{核心机理与典型代表工作} \\
+\midrule
+有序文件维护（OFM） & \texttt{INSERT}/\texttt{DELETE}：$O(1 + (\lg^2 n)/\mathcal{B})$ & 在连续文件中任意位置插删并维持 $O(1)$ 密度间隙（\texttt{[BDFC00]}, \texttt{[BCDFC02]}） \\
+缓存无关 B 树 & \texttt{SEARCH}：$O(1 + \log_{\mathcal{B}+1} n)$；\texttt{TRAVERSE}：$O(1 + k/\mathcal{B})$；\texttt{INS/DEL}：$O(1 + \log_{\mathcal{B}+1} n + (\lg^2 n)/\mathcal{B})$ & 无需绑定磁盘页大小，令数据库与文件系统对全存储栈天然鲁棒（\texttt{[BDFC00]}, \texttt{[BDIW02]}, \texttt{[BFJ02]}） \\
+缓存无关优先队列 & 均摊 $O\!\left(1 + (1/\mathcal{B})\log_{\mathcal{M}/\mathcal{B}}(n/\mathcal{B})\right)$ & 基于漏斗结构（\texttt{[BF02]}）或通用缓冲树方案（\texttt{[ABDHMM02]}）支持高效插删 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{为何缓存无关数据结构在数据库与存储引擎中极具生命力？}
+正如 Leiserson 在结语中强调的，数据库与文件系统往往要跨越多个世代的硬件持续运行数十年，其底层不仅有 CPU 多级缓存，还有操作系统内存缓冲池与多级磁盘/SSD 页缓存。缓存无关 B 树与优先队列让底层存储引擎彻底摆脱了对特定硬件块长和缓存容量的脆弱依赖，成为现代分形树（Fractal Tree）等高性能存储索引的重要理论源头。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+从矩阵乘法、热扩散模板，到 Funnelsort 与缓存无关 B 树，我们看到“面向未知多级缓存做递归自相似分治”不仅是一个局部算法技巧，更是一种普适的系统算法设计范式。最后一节，我们将全面压缩提炼本讲与整个缓存专题的核心洞见。
+
+% ============================================================================
+\section{总结与延伸：时空分治、带宽意识与缓存无关设计法则}
+\label{sec:summary}
+% ============================================================================
+
+第 15 讲与第 16 讲合璧，构成了 MIT 6.172 中理论深度与实机震撼度双双拉满的“缓存与缓存无关算法”完整模块。第 15 讲在空间二维平面上展示了递归矩阵乘法如何甩掉巫毒参数追平 Hong--Kung 下界；第 16 讲则把分治视野升维至\textbf{时空联合空间}，借热扩散模板亲身证明了：即使在硬件预取极其强大的现代 CPU 上，缓存无关算法在多核内存带宽受限场景下依然拥有无可替代的爆发力。
+
+\subsection{第 16 讲核心算法与缓存复杂度全景速查}
+
+表~\ref{tab:lec16-cheatsheet} 将本讲涵盖的模板计算（1D、2D、$d$-D 串行与并行）及拓展的缓存无关排序/数据结构浓缩为一页速查对照，方便在后续性能工程项目中快速检索套用。
+
+\begin{table}[H]
+\centering
+\caption{第 16 讲缓存无关算法工作量、缓存缺失界与核心机理全景速查表}
+\label{tab:lec16-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.9cm}p{2.3cm}p{3.5cm}p{5.1cm}@{}}
+\toprule
+\textbf{算法 / 问题} & \textbf{工作量 / 空间} & \textbf{理想缓存缺失界 $Q$} & \textbf{关键结构技巧与工程特性} \\
+\midrule
+1D 朴素循环模板 & $\Theta(NT)$ / $\Theta(N)$ & $\Theta(NT/\mathcal{B})$（$N>\mathcal{M}$） & \texttt{u[2][N]} 奇偶双行；单核靠预取，多核打满内存带宽 \\
+1D 缓存无关梯形 & $\Theta(NT)$ / $\Theta(N)$ & $\Theta\bigl(NT/(\mathcal{B}\mathcal{M})\bigr)$ & 蹲型空间斜切（$-1$）+ 高型时间横切；省 $\mathcal{M}$ 倍缺失 \\
+$d$-D 缓存无关模板 & $\Theta(N_{\text{pts}} T)$ / $\Theta(N_{\text{pts}})$ & $\Theta\bigl(N_{\text{pts}} T / (\mathcal{B}\mathcal{M}^{1/d})\bigr)$ & 2D 省 $\mathcal{B}\sqrt{\mathcal{M}}$、3D 省 $\mathcal{B}\mathcal{M}^{1/3}$，均达渐近最优 \\
+并行 V 型/楔形梯形 & $W=\Theta(N_{\text{pts}} T)$ & $Q_1 + O(S_P\mathcal{M}/\mathcal{B})$ & 正梯形 V 切 + 倒梯形楔切解锁并行；4 核实测 3.96$\times$ \\
+Funnelsort 排序 & $\Theta(n \lg n)$ & $\Theta\bigl(1 + (n/\mathcal{B})(1 + \log_{\mathcal{M}} n)\bigr)$ & $n^{1/3}$ 组递归 + $k$-漏斗归并；免参达 \texttt{[AV88]} 最优 \\
+缓存无关 B 树 & 同标准 B 树 & 检索 $O(1+\log_{\mathcal{B}+1} n)$ & 自动适配磁盘页/内存缓冲/CPU 缓存全存储栈 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{贯穿第 15--16 讲的五条缓存工程实战法则}
+
+跳出具体方程与代码细节，本讲留给系统性能工程师的五条核心信条值得反复咀嚼：
+\begin{practicebox}{时空分治与多核缓存性能工程的五条黄金法则}
+\begin{enumerate}
+    \item \textbf{别被单核硬件预取蒙蔽双眼，用多核眼光评估内存流量}：单核上顺序循环看似仅慢 10\%--20\%，只是因为单核带宽冗余与硬件预取掩盖了延迟；一旦铺开多核，唯有真正削减片外总访存量的缓存无关算法才能打破内存带宽墙。
+    \item \textbf{跨时间步复用要靠几何倾斜化解数据依赖}：当循环存在邻居耦合（如有限差分模板、动态规划）而无法简单垂直分块时，沿着依赖斜率构造时空梯形（串行单斜切、并行 V 型切与楔形切）即可安全打开时间复用与并行大门。
+    \item \textbf{永远优先切分最长的维度以锁死纵横比}：无论是第 15 讲矩形矩阵乘法的最长维二分，还是本讲梯形算法在 $\text{width} \ge 2\cdot\text{height}$ 时切宽、否则切高，核心数学原理都是保证递归叶子的纵横比有界，从而最大化“计算体积 / 缓存表面积”之比。
+    \item \textbf{严格按“频次与易诊度双同序”排查并行加速障碍}：遇到多核加速不及预期，先用 Cilkscale 查并行度与负担跨度，再用“并行跑 $P$ 份独立串行副本”排查内存带宽，只有前三项全部清白后，再去深挖锁竞争与真/伪共享。
+    \item \textbf{递归分治要与基例粗化并重}：缓存无关递归负责在宏观上自动贴合 L3、L2、L1 各级缓存并兼容多租户波动，而微观上务必把最底层叶递归粗化为紧凑循环（辅以内联核与向量化），兼收理论最优与零函数调用开销之利。
+\end{enumerate}
+\end{practicebox}
+
+至此，MIT 6.172 的缓存体系与缓存无关算法双讲（第 15--16 讲）圆满收官。带着这两讲建立的理想缓存分析工具、时空分治思维与四大障碍诊断框架，读者已经具备了从单核微架构到多核内存带宽全景剖析复杂高性能计算系统的核心内功。
+
+\end{document}
