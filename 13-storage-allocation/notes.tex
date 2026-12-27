@@ -1,0 +1,899 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：动态存储分配}
+\newcommand{\notesubtitle}{Lecture 13: Storage Allocation（栈、显式堆、分箱空闲链表、虚拟内存碎片与垃圾回收机制）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-10-20（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:18:24（4704 秒）}
+\newcommand{\videourl}{https://youtu.be/NyFVjeSSYsA}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：系统剖析单线程动态存储管理的核心数据结构与性能权衡——从极简 $O(1)$ 栈分配出发，深入定长位图与嵌入式空闲链表、按页分治抗外部碎片、变长分箱空闲链表（BFL）的 $O(M\lg M)$ 空间界与 6-竞争比分析、64 位虚拟内存与磁盘颠簸矛盾，并完整拆解引用计数、广度优先标记-清除与半空间停止-复制垃圾回收器的算法细节与均摊复杂度。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{动态存储分配全景：栈、显式堆与垃圾回收的权衡}
+\label{sec:overview}
+% ============================================================================
+
+动态存储分配（Dynamic Storage Allocation）直接决定了程序在运行期如何向系统申请、复用并归还内存，是系统性能工程中最容易被忽视却又牵一发而动全身的基础设施之一。本讲由 MIT EECS 教授 Jonathan Ragan-Kelley 主讲，定位为整周“存储分配专题”的基础篇：先厘清单线程场景下存储分配器的核心机制与数据结构（也为紧随其后的课程项目提供设计蓝本），再为下一讲多线程并发分配器中的锁竞争与跨核协调难题做好铺垫。
+
+在宏观层面，现代编程语言与系统运行时演化出了三大类动态存储管理范式（见图~\ref{fig:three-allocation-kinds}）：\textbf{栈分配（Stack Allocation）}、\textbf{显式堆分配（Explicit Heap Allocation）}与\textbf{自动垃圾回收（Garbage Collection, GC）}。三者并非简单的“新旧替代”关系，而是沿着“分配自由度、执行速度、内存局部性与开发安全性”多维光谱所做的系统性权衡。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_three_allocation_kinds.jpg}
+\caption{动态存储管理的三大核心范式：栈、显式堆与自动垃圾回收\vtag}
+\label{fig:three-allocation-kinds}
+\end{figure}
+\srcnote{00:02:45--00:03:00}
+
+\subsection{栈分配：后进先出纪律与编译器自动化}
+
+栈分配是三类方案中最简洁也最迅捷的一种，它只提供压栈（\texttt{push}）与弹栈（\texttt{pop}）两个操作：压栈分配新对象，弹栈则释放最近一次分配的对象。课程用餐厅的弹簧盘子架（cafeteria plate dispenser）来类比这一机制（见图~\ref{fig:stack-allocation}）——你永远只能把新盘子压在最顶层，也只能从最顶层取走盘子。这种严格遵守\textbf{后进先出（LIFO, Last In, First Out）}次序的内存使用约束称为\textbf{栈纪律（Stack Discipline）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_stack_allocation.jpg}
+\caption{栈分配的后进先出纪律、C 语言调用栈帧管理与弹簧餐盘架类比\vtag}
+\label{fig:stack-allocation}
+\end{figure}
+\srcnote{00:04:45--00:05:00}
+
+绝大多数开发者平时几乎无需操心栈内存，是因为 C 等语言的编译器已经把函数调用栈（C call stack）完全自动化：每当调用一个函数，编译器将包含该函数局部变量与参数的整个栈帧（frame）一次性压入调用栈；当函数返回时，该栈帧随即弹出并释放。栈分配的极速恰恰源于其严苛的约束——如果某段逻辑需要保留刚创建的对象，同时却想释放更早之前分配的旧对象，或者希望让某个对象的生命周期跨越创建它的函数返回边界，栈就无能为力了。
+
+\subsection{显式堆分配：任意次序自由度与底层安全陷阱}
+
+为了突破生命周期与释放次序的桎梏，通用程序必须借助\textbf{堆（Heap）}来管理动态内存。在显式堆分配模式下，程序员可以在任意时刻申请任意数量的对象，并以任意顺序将它们释放——C 语言通过 \texttt{malloc()} 与 \texttt{free()} 暴露这一能力，C++ 的 \texttt{new} 与 \texttt{delete} 本质上只是语法糖封装（见图~\ref{fig:heap-allocation}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_heap_allocation.jpg}
+\caption{显式堆分配接口、典型内存错误类别（泄漏、悬空指针、双重释放）及检测工具\vtag}
+\label{fig:heap-allocation}
+\end{figure}
+\srcnote{00:07:15--00:07:30}
+
+显式内存管理是 C/C++ 能榨干硬件性能的关键基石，但自由度的反面是沉重的工程心智负担与高危漏洞。主讲人特别归纳了三类最常见且最具破坏力的堆内存错误：
+\begin{itemize}
+    \item \textbf{内存泄漏（Memory Leak）}：对象已不再使用却忘记调用 \texttt{free} 或 \texttt{delete}，导致进程占用的内存持续膨胀，直至耗尽系统资源（虽然极短命的小脚本在进程退出时会被操作系统统一回收，但对常驻服务而言内存泄漏是致命隐患）。
+    \item \textbf{悬空指针（Dangling Pointer）}：指向已被释放或尚未分配内存区域的指针；一旦程序在释放后继续解引用该指针（use-after-free），轻则读写脏数据，重则酿成严重的远程代码执行安全漏洞。
+    \item \textbf{双重释放（Double Freeing）}：对同一块已经归还给分配器的内存再次调用 \texttt{free}，极易破坏底层空闲链表或元数据结构的完整状态。
+\end{itemize}
+
+\begin{warningbox}{术语防混淆与内存体检工具}
+尽管名字重合，系统层的\textbf{堆存储（Heap Storage）}与算法数据结构课上的\textbf{二叉堆（Heap Data Structure，如优先队列）}在概念和实现上并无必然联系。编写 C/C++ 显式内存管理代码时，切忌仅凭肉眼审计，务必在开发与测试阶段常态化开启 \textbf{AddressSanitizer（ASan）}（基于编译期插桩）或 \textbf{Valgrind}（基于动态二进制插桩与追踪）等内存体检工具，将悬空指针与双重释放扼杀在上线之前。
+\end{warningbox}
+
+\subsection{自动垃圾回收：生产力换取性能与 L1 局部性代价}
+
+既然手动追踪每一块堆内存的生命周期既繁琐又凶险，Python、Java、Julia、OCaml、Haskell、JavaScript 等现代高级语言普遍选择了\textbf{垃圾回收（Garbage Collection）}机制：程序员只需按需申请对象，无需手动调用 \texttt{free}，由语言运行时自动识别程序再也无法访问的“死对象”并加以回收（见图~\ref{fig:garbage-collection-overview}）。这印证了本课程第一讲反复强调的理念——\textbf{性能本身不能当饭吃，它是一种用于换取安全性、开发效率与抽象能力的货币}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_garbage_collection_overview.jpg}
+\caption{垃圾回收核心思想、三种执行模式（停顿/实时/并发）及其对 L1 缓存局部性的影响\vtag}
+\label{fig:garbage-collection-overview}
+\end{figure}
+\srcnote{00:11:00--00:11:15}
+
+从执行形态上看，垃圾回收器可分为三类：在回收窗口暂停主程序执行的\textbf{停顿式（Stop-the-World）}回收器、将少量扫描工作分摊到每次内存分配路径中的\textbf{实时增量式（Real-Time / Incremental）}回收器，以及借助并发数据结构与主程序并行运转的\textbf{并发式（Concurrent）}回收器。
+
+然而，垃圾回收通常比显式 \texttt{malloc}/\texttt{free} 更慢。除了运行时必须周期性扫描内存图所消耗的额外 CPU 指令外，主讲人点出了一个经常被忽略的深层微架构原因：\textbf{缓存局部性退化}。显式堆分配器往往将刚刚释放的“热内存”立即重新分配出去，而垃圾回收器通常是延迟批量回收早已不再使用的冷对象，新分配出来的内存大概率早已跌出 \textbf{L1 缓存}，导致程序首次写入时频繁触发缓存缺失。
+
+\begin{table}[H]
+\centering
+\caption{三大动态存储管理范式核心特征与性能权衡对比}
+\label{tab:three-schemes}
+\small
+\begin{tabular}{@{}p{2.1cm}p{2.5cm}p{2.8cm}p{3.2cm}p{2.9cm}@{}}
+\toprule
+\textbf{管理范式} & \textbf{分配与释放次序} & \textbf{管理责任与典型语言} & \textbf{核心优势} & \textbf{主要局限与代价} \\
+\midrule
+栈分配（Stack） & 严格后进先出（LIFO），仅操作栈顶 & 编译器自动管理（C/C++ 局部变量与调用帧） & 极简 $O(1)$ 指针加减，极佳的时间与空间局部性 & 对象生命周期受限于函数作用域，无法任意次序释放 \\
+显式堆（Heap） & 任意次序申请与释放 & 程序员手动调用 \texttt{malloc}/\texttt{free}（C、C++） & 完全通用且可精细控制性能，近期释放块可快速复用 & 易引入内存泄漏、悬空指针、双重释放与安全隐患 \\
+垃圾回收（GC） & 任意次序申请，由系统自动判定并回收 & 运行时自动管理（Python、Java、Julia、JS 等） & 极大提升开发效率，消除绝大多数释放类内存缺陷 & 存在扫描/停顿开销，延迟回收导致新块常不在 L1 缓存 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+本节勾勒了动态存储分配的全局版图：栈以牺牲释放自由度换取极致的速度与局部性，显式堆以牺牲安全与心智成本换取通用性与可控性，而垃圾回收则以运行期扫描与缓存局部性损耗换取高抽象层面的安全与生产力。理解了三者的宏观定位后，接下来我们将沉入机器与数据结构底层，首先拆解最简单却最精妙的\textbf{栈分配器}实现细节。
+
+% ============================================================================
+\section{栈分配器实现：数组指针模型与系统约束}
+\label{sec:stacks}
+% ============================================================================
+
+既然栈在单核顺序执行中如此高效，它的底层究竟需要多复杂的数据结构？答案出人意料地简单：只需一块连续内存数组 \texttt{A} 外加一个指向当前已用区边界的\textbf{栈指针（Stack Pointer, \texttt{sp}）}。数组中位于起点与 \texttt{sp} 之间的区域即为已分配内存，\texttt{sp} 之后直到数组末尾的区域则全部为空闲空间。
+
+\subsection{数组加指针：\texorpdfstring{$O(1)$}{O(1)} 分配与释放操作}
+
+假设程序请求在栈上分配 \texttt{x} 字节空间（按栈向高地址生长的直观模型，见图~\ref{fig:stack-allocating}），分配器只需两行极简代码：先将 \texttt{sp} 向前推进 \texttt{x} 字节，把这段区间划归已用区域，随后返回 \texttt{sp - x} 作为新对象的起始地址。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_stack_allocating.jpg}
+\caption{栈分配器压栈实现（\texttt{sp += x; return sp - x;}）、溢出检查及向下生长硬件注记\vtag}
+\label{fig:stack-allocating}
+\end{figure}
+\srcnote{00:14:45--00:15:00}
+
+对应地，当程序需要释放栈顶的 \texttt{x} 字节对象时（见图~\ref{fig:stack-deallocating}），只需执行一条减法指令 \texttt{sp -= x;} 将栈指针回退 \texttt{x} 字节，原先位于栈顶的内存区域即刻重新归入空闲区，等待下一次压栈复用。整个分配与释放过程不需要任何查表、遍历或链表维护，时间复杂度严格为 $O(1)$。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_stack_deallocating.jpg}
+\caption{栈分配器释放实现：将栈指针回退 \texttt{x} 字节即完成 $O(1)$ 退栈\vtag}
+\label{fig:stack-deallocating}
+\end{figure}
+\srcnote{00:15:30--00:15:45}
+
+\begin{lstlisting}[language=C, caption={栈分配器的极简 C 伪代码实现（含溢出与下溢检查位置说明）}, label={lst:stack-alloc}]
+/* Upward-growing stack model: array A with stack pointer sp */
+void *stack_alloc(size_t x) {
+    /* Safety check (omitted by C compilers via VM guard page):
+       if (sp + x > stack_end) handle_stack_overflow(); */
+    sp += x;
+    return sp - x;
+}
+
+void stack_free(size_t x) {
+    /* Safety check: if (sp - x < stack_base) handle_underflow(); */
+    sp -= x;
+}
+\end{lstlisting}
+
+\subsection{栈生长方向、溢出保护与默认容量限制}
+
+仔细审视清单~\ref{lst:stack-alloc} 会发现一个细节：向高地址生长时，分配完成后还需额外做一次 \texttt{sp - x} 才能拿到新对象的首地址。如果反过来让栈\textbf{从高地址向低地址生长}（x86 架构上绝大多数 C 运行时正是如此），那么分配时只需执行 \texttt{sp -= x}，此时 \texttt{sp} 本身就恰好指向新对象的首地址，免去了返回时的减法运算。不过主讲人指出，在现代超标量处理器上，整数算术几乎是免费的（每个核心内置多个算术逻辑单元 ALU，且编译器极易将该偏移折叠到寻址模式中），因此栈向上还是向下生长在算术开销上并无实质差别。
+
+更值得关注的是\textbf{栈溢出（Stack Overflow）}与\textbf{栈下溢（Underflow）}的防护机制。安全起见，手动编写的栈分配器在每次压栈和退栈时都应检查边界；但 C 编译器在生成函数调用代码时，通常\textbf{不会}在每个函数入口插入显式的软件边界判断指令，而是巧妙地借力操作系统的虚拟内存保护：调用栈末端之外紧邻着未映射的保护页（Guard Page），一旦递归过深或局部数组过大越过栈界，硬件内存管理单元（MMU）会立刻触发段错误（Segmentation Fault）中止程序，避免静默踩坏相邻内存。若遇到栈溢出，开发者必须重构代码减少递归深度与大体积局部变量，或在编译/链接阶段显式请求更大的栈空间。
+
+关于默认栈容量，主讲人在课堂问答中说明，这是由具体 C 实现与操作系统平台共同决定的参数：在 Linux x86 平台上，默认调用栈大小通常在 \textbf{1 MB} 量级（常见默认上限亦可通过系统参数调整），而 Windows 平台的默认栈容量甚至更小，稍不留神在栈上开大数组就可能触顶崩溃。
+
+\begin{knowledgebox}{硬件保护页如何取代软件边界检查？}
+在高性能 C/C++ 运行时中，函数调用频率极高；若每次压栈都额外插入一条软件条件分支判断 \texttt{if (sp + x > stack\_end)}，不仅增加指令数与分支预测压力，还会在每层递归调用中累积显著开销。通过将栈末端紧邻的虚拟页设为不可读写的保护页（Guard Page），正常执行路径完全零检查开销；唯有真正发生越界访问的极少数异常情况才由硬件 MMU 触发段错误。需要特别留意的是，这一机制要求栈步进不能一次跳过整个保护页大小（例如在函数内直接声明数兆字节的超大局部数组），否则仍可能跨过保护页误伤相邻内存区域。
+\end{knowledgebox}
+
+\begin{importantbox}{栈生长方向与现代 CPU 算术成本的再认识}
+教科书常强调“x86 调用栈向下生长可以让 \texttt{sp} 直接指向新对象首地址，从而省去向上生长时的 \texttt{sp - x} 减法”。但在现代超标量处理器视角下，单个核心拥有多个并行整数算术逻辑单元（ALU），且常量偏移量通常直接折叠进内存寻址指令中，因此向上生长还是向下生长在计算速度上并无实质优劣。真正赋予栈不可替代性能优势的，是其连续紧凑的线性内存访问模式——最新活跃的栈帧永远紧挨在高速缓存最热的少数缓存行中。
+\end{importantbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_summary_of_stacks.jpg}
+\caption{栈分配器特性总结及 \texttt{alloca()} 动态栈分配的弃用警示\vtag}
+\label{fig:stack-alloc-summary}
+\end{figure}
+\srcnote{00:17:30--00:17:45}
+
+\begin{warningbox}{为何不应在 C 代码中滥用 \texttt{alloca()}？}
+C 语言历史上曾提供 \texttt{alloca()} 函数（其名称也延续为 LLVM IR 中分配栈空间的指令），允许开发者在运行期按变量大小向当前调用栈帧动态申请额外空间（见图~\ref{fig:stack-alloc-summary}）。但该函数现已被\textbf{弃用（deprecated）}：一方面它极易在未知输入下悄然引爆栈溢出，另一方面，动态变长栈帧会破坏“栈帧尺寸为编译期常量”的假设，迫使编译器放弃基于固定偏移的寄存器与帧指针优化，反倒拖累整体代码生成质量。
+\end{warningbox}
+
+\subsection{本章小结}
+
+栈分配器用“一块数组加一个指针”将内存管理压榨到了 $O(1)$ 的理论极限，并借助虚拟内存保护页实现零软件检查开销的溢出捕获；但也正因为它依赖严格的 LIFO 顺序，无法胜任通用动态对象的生命周期管理。要解除释放次序的封印，我们必须进入堆分配器的世界——先从所有块尺寸完全一致的\textbf{定长堆分配器}着手，为通用变长分配器打好地基。
+
+% ============================================================================
+\section{定长堆分配器：位图搜索、嵌入式空闲链表与外部碎片治理}
+\label{sec:fixed-heap}
+% ============================================================================
+
+在直接攻克任意字节长度的通用 \texttt{malloc} 之前，先解决一个受限但至关重要的子问题：\textbf{所有申请和释放的内存块都具有完全相同的固定大小（Fixed-Size Heap Allocation）}。这不仅在节点池、页框管理等场景中直接实用，更是下一节构建通用变长分配器的核心子程序。
+
+\subsection{位图分配器：任意粒度与线性搜索瓶颈}
+
+最直观的定长堆管理思路是引入一张\textbf{位图（Bitmap）}：为内存数组 \texttt{A} 中的每一个定长块分配 1 个比特位，例如用 \texttt{0} 表示已占用（\texttt{used}）、\texttt{1} 表示空闲（\texttt{free}）（取反约定亦等价，见图~\ref{fig:bitmap-allocator}）。图中 8 个块的状态可紧凑编码为二进制串 \texttt{01001101}。
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_bitmap_allocator.jpg}
+\caption{定长位图分配器原理：位图编码、位运算快速定位与线性搜索扩展性瓶颈\vtag}
+\label{fig:bitmap-allocator}
+\end{figure}
+\srcnote{00:20:00--00:20:15}
+
+位图方案的最大亮点是\textbf{块尺寸可以任意小}——哪怕每个对象只有 1 字节，也不受指针宽度限制；而且结合第 03 讲学过的位运算技巧（如用 \texttt{bitmap \& (-bitmap)} 一条指令提取最低位的 \texttt{1} 比特，再配合硬件前导/尾随零计数指令），可以在 64 位机器字内瞬间定位空闲槽位。因此，磁盘、闪存存储系统或虚拟内存页表追踪中常能见到分层位图（例如“每页一张位图 + 顶层一张汇总页位图”）的身影。
+
+但作为通用的大规模堆分配器，纯位图存在一个\textbf{根本性的可扩展性缺陷}：无论位运算技巧多巧妙，它们带来的都只是常数因子加速；当堆中存在数百万个内存块且大部分已满时，查找下一个空闲块在渐近意义上依然退化为\textbf{线性时间搜索}，无法满足通用 \texttt{malloc} 对常数时间响应的苛求。
+
+\subsection{嵌入式空闲链表：零额外元数据的 \texorpdfstring{$O(1)$}{O(1)} 分配与释放}
+
+为了将查找空闲块的时间彻底压降至 $O(1)$，现代分配器普遍采用\textbf{空闲链表（Free List）}。其核心巧思在于\textbf{将链表指针直接嵌入空闲内存块自身}，无需另辟空间存放链表节点（见图~\ref{fig:free-list-structure}）：既然一块内存处于空闲状态，里面存放的用户数据已经失效，只要每个定长块的尺寸至少不小于一个指针（在 x86-64 平台上即 \textbf{64} 位、8 字节），就可以把空闲块开头的 64 位空间复用来存放指向下一块空闲内存的 \texttt{void *next} 指针，整个堆只需维护一个全局头指针 \texttt{free}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_free_list_structure.jpg}
+\caption{嵌入式定长空闲链表结构：在空闲块头部直接存放 \texttt{next} 指针\vtag}
+\label{fig:free-list-structure}
+\end{figure}
+\srcnote{00:22:15--00:22:30}
+
+当系统最初拿到一大片新内存时，需先做一次初始化扫描，把所有定长块首尾串联成初始空闲链表。此后，每次分配 1 个对象只需三步（见图~\ref{fig:freelist-allocating} 与清单~\ref{lst:freelist-ops}）：取出链表头 \texttt{x = free}，将头指针推进到下一空闲块 \texttt{free = free->next}（工程实现还需检查 \texttt{free != NULL} 以防耗尽内存），然后返回 \texttt{x}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_freelist_allocating.jpg}
+\caption{空闲链表分配过程及“垃圾指针”残留隐患示意图\vtag}
+\label{fig:freelist-allocating}
+\end{figure}
+\srcnote{00:25:45--00:26:00}
+
+这里暗藏一个极易忽略的细节：刚摘下的空闲块 \texttt{x} 的前 64 位中，此时仍然残留着刚才指向下一空闲块的内部链表指针（图中红箭头标出的 \textbf{garbage pointer}）。如果不做清零直接交还给上层用户代码，一方面可能向用户暴露分配器内部地址结构，另一方面一旦用户未初始化就直接读取该内存，极易诱发离奇崩溃。因此，很多现代内存分配接口（或如 \texttt{calloc}）会在交付前将块内容清零初始化，而标准 C 的 \texttt{malloc} 则出于极致速度考量将该责任留给程序员自行决定。
+
+\begin{warningbox}{垃圾指针残留与初始化责任边界}
+嵌入式空闲链表把链表元数据直接写在空闲块的首字，这在释放阶段零开销，却在分配阶段埋下双刃剑：若上层代码调用 \texttt{malloc} 后忘记对结构体指针字段赋初值，读到的并非空指针 \texttt{NULL}，而是分配器内部指向另一块空闲内存的“垃圾指针”。一旦对其解引用或写入，就会静默破坏空闲链表结构（heap corruption），造成极难复现的延迟崩溃。因此，生产代码中凡不打算立刻全量覆写的堆对象，均应优先清零（如使用 \texttt{calloc} 或显式初始化）。
+\end{warningbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_freelist_deallocating.jpg}
+\caption{空闲链表释放过程：将待释放块 \texttt{x} 直接头插回空闲链表\vtag}
+\label{fig:freelist-deallocating}
+\end{figure}
+\srcnote{00:28:30--00:28:45}
+
+释放对象 \texttt{x} 时（见图~\ref{fig:freelist-deallocating}），操作同样对称简洁：将 \texttt{x} 重新解释为 \texttt{FreeList\_Item}，令 \texttt{x->next = free}，再将 \texttt{free = x}，即把刚释放的块\textbf{头插}到空闲链表最前端。
+
+\begin{lstlisting}[language=C, caption={定长嵌入式空闲链表的数据结构及 $O(1)$ 分配/释放实现}, label={lst:freelist-ops}]
+struct FreeList_Item {
+    void *next;
+};
+
+void *freelist_alloc(void) {
+    /* Production code must check: if (free == NULL) grow_heap(); */
+    struct FreeList_Item *x = free_head;
+    free_head = (struct FreeList_Item *)x->next;
+    /* Optional: zero out x->next (or entire block) to avoid leaking internal pointer */
+    return (void *)x;
+}
+
+void freelist_free(void *ptr) {
+    struct FreeList_Item *x = (struct FreeList_Item *)ptr;
+    x->next = free_head;
+    free_head = x;
+}
+\end{lstlisting}
+
+\begin{importantbox}{空闲链表的“类栈”行为与 L1 时间局部性红利}
+观察头插释放与头取分配可以发现，空闲链表在内存块复用次序上表现得像一个栈——\textbf{最后被释放的块，就是下一次最先被重新分配的块}。从微架构性能视角看，这是一个巨大的红利：刚刚被释放的内存块大概率还热乎地躺在 CPU 的 \textbf{L1 缓存}中，立即将其复用可以显著降低缓存缺失率，换取极佳的\textbf{时间局部性（Temporal Locality）}；与此同时，它又保留了堆的通用性，允许程序按任意顺序释放任意历史对象。
+\end{importantbox}
+
+\subsection{外部碎片、TLB 压力与按页分治策略}
+
+尽管定长空闲链表同时拿下了 $O(1)$ 复杂度与良好的时间局部性，它在经过大量乱序申请与释放后会暴露出一个棘手的副作用：\textbf{空间局部性恶化}（见图~\ref{fig:summary-freelists}）。由于空闲块与已用块如同“盐和胡椒粉（salt and pepper）”般零散交错地散布在整个虚拟内存地址空间中，已用块之间充斥着大量空隙——这种现象称为\textbf{外部碎片（External Fragmentation）}。
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_summary_of_freelists.jpg}
+\caption{定长空闲链表优缺点总览：时间局部性、外部碎片、磁盘颠簸与 TLB 瓶颈\vtag}
+\label{fig:summary-freelists}
+\end{figure}
+\srcnote{00:31:00--00:31:15}
+
+外部碎片为什么会拖慢现代 CPU？主讲人顺着课堂提问补充了虚拟内存与硬件翻译机制：除少数嵌入式设备外，现代系统均采用基于分页（常见页大小为 \textbf{4 KB}）的虚拟内存体系；CPU 每次执行加载/存储指令，都必须借助名为\textbf{转译后备缓冲器（TLB, Translation Lookaside Buffer）}的硬件缓存将虚拟页号快速翻译为物理页框号。如果同样数量的存活对象因为外部碎片而被稀疏地摊开到十倍数量的 4 KB 虚拟页上，就会引发三重雪崩：页表体积急剧膨胀、容量有限的 TLB 频频发生缺失（TLB miss）而被迫走慢速多级页表遍历、极端内存紧张时甚至诱发灾难性的\textbf{磁盘颠簸（Disk Thrashing）}。
+
+为了遏制外部碎片，分配器可以引入一层\textbf{按页分治（Per-Page Hierarchy）}结构（见图~\ref{fig:mitigating-ext-frag}）：不再用单一全局空闲链表管辖所有内存，而是为每一个虚拟内存页（或磁盘页）各自维护一条独立的空闲链表（或位图）。分配时始终优先从\textbf{当前最满但尚未填满（fullest unfull page）}的那一页中取块；释放时则根据对象地址将其精确归还给所属页的空闲链表。这样一来，系统会自发把存活对象朝少数几页“挤紧”，其余被彻底清空（全为空闲链表项）的整页便可被操作系统无痛换出（page out）甚至回收，而不影响热页性能。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_mitigating_ext_frag.jpg}
+\caption{按页分治缓解外部碎片：“90--10 布局胜过 50--50 布局”的同页命中概率分析\vtag}
+\label{fig:mitigating-ext-frag}
+\end{figure}
+\srcnote{00:33:45--00:34:00}
+
+课程用一个简单的概率模型直观量化了“把页装满”的威力：假设有 2 个内存页、每页容纳 10 个块，当前共分配了 10 个存活对象。对比两种分布——集中分布（第一页占 9 个即 \textbf{90\%}、第二页占 1 个即 10\%）与均匀分散分布（两页各占 5 个即 50\%--50\%），连续两次独立随机访问存活对象恰好命中同一内存页的概率分别为：
+\begin{equation}
+\label{eq:page-hit-prob}
+P_{\text{same}}(p_1, p_2) = p_1^2 + p_2^2 \;\Longrightarrow\;
+\begin{cases}
+P_{\text{same}}(0.9, 0.1) = 0.9^2 + 0.1^2 = 0.82, & \text{90--10 集中分布}, \\
+P_{\text{same}}(0.5, 0.5) = 0.5^2 + 0.5^2 = 0.50, & \text{50--50 均匀分布}.
+\end{cases}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $p_1, p_2$ 分别表示某次随机访问落入第一页与第二页存活对象的概率（满足 $p_1 + p_2 = 1$）；
+    \item $P_{\text{same}}(p_1, p_2)$ 表示两次独立随机访问恰好命中同一虚拟内存页的总概率。
+\end{itemize}
+显然，\textbf{0.82} 远高于 0.50——仅仅通过优先填满“最满未满页”的策略，就能大幅拉高同页局部性命中率，显著减轻 TLB 与缓存压力。
+
+\subsection{本章小结}
+
+定长堆分配器展示了两条重要工程定律：嵌入式空闲链表把查找开销从位图的线性时间压缩到了 $O(1)$ 并白捡了 L1 时间局部性；而按页独立维护链表并优先填满“最满未满页”，则以极小代价有效治理了外部碎片。掌握了定长分配子程序后，下一节我们将把它升级为能够应对任意字节请求的通用\textbf{变长堆分配器}，并给出严谨的理论空间界分析。
+
+% ============================================================================
+\section{变长堆分配器（分箱空闲链表）、虚拟内存布局与合并策略}
+\label{sec:bfl-vm}
+% ============================================================================
+
+真实程序中，有的对象只有十几个字节，有的缓冲区则高达数兆字节，单一定长块显然无法通吃。如何把上一节 $O(1)$ 的定长空闲链表拓展成通用的变长分配器？答案是工业界与教科书中最经典的架构之一——\textbf{分箱空闲链表（Binned Free Lists, BFL）}。
+
+\subsection{2 的幂次分箱与内部碎片权衡}
+
+分箱空闲链表的核心思想非常直接：设置一组（例如 $r$ 个）不同尺寸档位的“箱子（bin）”，每个箱子内部就是一个标准的定长空闲链表，只管理同一规格的内存块（见图~\ref{fig:binned-free-lists}）。最常见的尺寸划分规则是按 \textbf{2 的幂次}递增，即第 $k$ 号箱子专门存放大小为 $2^k$（或 $2^k$ 乘以某个最小基本粒度）的内存块；这样覆盖整个内存尺度只需对数数量级条空闲链表（也有实现采用斐波那契数列等更细密的递增序列以进一步压缩浪费）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_binned_free_lists.jpg}
+\caption{分箱空闲链表架构：第 $k$ 号箱存放大小为 $2^k$ 的定长空闲链表\vtag}
+\label{fig:binned-free-lists}
+\end{figure}
+\srcnote{00:36:45--00:37:00}
+
+由于可选块尺寸是离散的，用户请求的字节数 $x$ 往往无法刚好塞满一个箱子的规格，块内多出来却未被用户使用的空间称为\textbf{内部碎片（Internal Fragmentation）}。请务必区分这两种碎片：
+\begin{itemize}
+    \item \textbf{外部碎片}：存在于\emph{已分配块之间}的零散空闲间隙，导致存活数据稀疏、页表与 TLB 受损；
+    \item \textbf{内部碎片}：存在于\emph{已分配块内部}的冗余空间（因为分配器向上取整分配了略大于请求值的块）。
+\end{itemize}
+分箱空闲链表主动接受有界的内部碎片，换来的却是几乎与定长空闲链表同等简洁高效的常数因子管理开销。
+
+\subsection{变长分配算法与拆箱演练}
+
+当用户请求分配 $x$ 字节内存时，BFL 执行以下两步判定（见图~\ref{fig:bfl-allocating-split} 与图~\ref{fig:bfl-allocating-final}）：
+\begin{enumerate}
+    \item 计算能够容纳 $x$ 字节的最小目标箱号 $k = \lceil \lg x \rceil$（块大小为 $2^k$）。若第 $k$ 号箱非空，直接从其空闲链表头部弹出 1 个块返回，$O(1)$ 结束。
+    \item 若第 $k$ 号箱为空，则向高阶箱号扫描，找到下一个最近的非空大箱 $k' > k$，从中取出一块大小为 $2^{k'}$ 的大内存，将其按 2 的幂次逐级对半拆分并分发到途经的各个空箱中：
+\end{enumerate}
+
+\begin{equation}
+\label{eq:bfl-split}
+k = \lceil \lg x \rceil, \qquad 2^{k'} = 2^{k'-1} + 2^{k'-2} + \dots + 2^{k} + 2^{k}.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $x$ 为程序请求的字节数，$k = \lceil \lg x \rceil$ 为最小可用箱号（$\lg$ 表示以 2 为底的对数）；
+    \item $k'$ 为向上寻找到的第一个非空更大箱号（$k' > k$），拆分后产生尺寸为 $2^{k'-1}, 2^{k'-2}, \dots, 2^k$ 的剩余块分别插入对应空闲链表，最后多出的一块 $2^k$ 直接返回给调用者。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_bfl_allocating_split.jpg}
+\caption{BFL 拆箱演练（第一步）：请求 $x=3$ 对应箱 2 为空，将箱 4 中的 16 字节块切分为 $4+4+8$\vtag}
+\label{fig:bfl-allocating-split}
+\end{figure}
+\srcnote{00:39:30--00:39:45}
+
+以课堂示例 $x = 3$ 字节为例：$\lceil \lg 3 \rceil = 2$，目标箱 2（存放 4 字节块）为空，箱 3（8 字节）也为空，于是向上在箱 4 找到一块 16 字节空闲块。将其切分为两块 4 字节和一块 8 字节后（图~\ref{fig:bfl-allocating-split}），把其中一块 4 字节返回给本次请求，另一块 4 字节放入箱 2，8 字节放入箱 3（图~\ref{fig:bfl-allocating-final}）。倘若一直查到最高阶箱子仍然全空，分配器则必须向操作系统发起系统调用申请新的虚拟内存页，切分入箱后再继续分配。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_bfl_allocating_final.jpg}
+\caption{BFL 拆箱演练（第二步）：碎片块分发至箱 2 与箱 3，返回 4 字节块及向操作系统扩容提示\vtag}
+\label{fig:bfl-allocating-final}
+\end{figure}
+\srcnote{00:40:30--00:40:45}
+
+\subsection{进程虚拟地址段布局与“64 位空间永不释放”悖论}
+
+既然空箱耗尽要向操作系统要页，我们有必要退一步审视现代操作系统为 C 进程划分的虚拟内存段布局（见图~\ref{fig:program-segments}）。从低地址到高地址依次排布：
+\begin{itemize}
+    \item \textbf{\texttt{text} 段}：存放只读的可执行机器指令代码；
+    \item \textbf{\texttt{data} 段}：存放有显式非零初值的全局与静态变量，启动时直接从磁盘二进制镜像读入；
+    \item \textbf{\texttt{bss} 段}：存放启动时自动初始化为 0 的全局与静态变量，无需在磁盘可执行文件中占据实际存储空间，既省磁盘体积又加快程序加载；
+    \item \textbf{\texttt{heap} 段}：紧随 \texttt{bss} 之上，向高地址动态生长，专门供给 \texttt{malloc} 等堆分配器扩张使用；
+    \item \textbf{\texttt{stack} 段}：位于虚拟地址空间的极高地址端，向低地址生长，默认容量约 1 MB。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_program_segments.jpg}
+\caption{现代进程虚拟内存地址空间布局：\texttt{text}、\texttt{data}、\texttt{bss}、向上生长的堆与向下生长的栈\vtag}
+\label{fig:program-segments}
+\end{figure}
+\srcnote{00:43:30--00:43:45}
+
+课堂上有同学追问“堆向上长、栈向下长，两者撞车怎么办？”。历史上在窄地址空间机器上确需严密防范（例如在中间插入禁止访问的保护页触发段错误），但现代 64 位机器的虚拟地址空间高达 $2^{64}$ 字节，远远超过任何物理内存乃至全机磁盘容量总和，堆与栈在物理现实中几乎不可能相撞。
+
+由此引出一个极富启发性的思想实验（见图~\ref{fig:virtual-memory-goal}）：以高端 GPU 的 GDDR6 显存为例，即便按单通道 \textbf{64 GB/s} 的恐怖速率持续不停地顺序写入（即便多通道聚合带宽达半 TB/s 到 1 TB/s 量级），填满整个 64 位虚拟地址空间也需要\textbf{超过 8 年}！既然虚拟地址事实上“用不完”，为什么我们还要大费周章写复杂的 \texttt{free} 与分配器，而不干脆一路递增虚拟地址、永远只分配不释放呢？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_virtual_memory_goal.jpg}
+\caption{“虚拟内存究竟有多虚拟”：64 位地址空间带宽估算、外部碎片与磁盘颠簸灾难及分配器终极目标\vtag}
+\label{fig:virtual-memory-goal}
+\end{figure}
+\srcnote{00:46:15--00:46:30}
+
+答案直指存储分配器的存在意义：\textbf{如果不回收复用，外部碎片将会达到灾难级程度}！废弃数据留下的海量空洞把真正存活的字节拉散到无穷多张虚拟页上，页表无限膨胀，而操作系统必须为每一个包含非零数据的脏页在物理内存或磁盘交换区保留整页大小的后备存储，很快就会把系统拖入惨不忍睹的\textbf{磁盘颠簸（Disk Thrashing）}。由此，主讲人凝练出了所有存储分配器的核心工程目标：\textbf{尽可能少地消耗虚拟内存，并尽可能把已使用区域紧致地打包在一起}。
+
+\subsection{BFL 空间上界证明、6-竞争比与块合并（Coalescing）}
+
+回到分箱空闲链表，有同学敏锐地指出：如果恶意构造对抗性请求，每次都申请 $x = 2^k + 1$ 字节，那么 BFL 每次都得向上分配 $2^{k+1}$ 字节，最坏空间利用率只有约 \textbf{50\%}。这一观察非常准确，但从理论分析来看，BFL 的最坏虚拟内存膨胀其实受到非常紧的上界控制（见图~\ref{fig:bfl-analysis-theorem}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_bfl_analysis_theorem.jpg}
+\caption{分箱空闲链表理论分析：$O(M \lg M)$ 虚拟内存上界证明与 6-竞争比结论\vtag}
+\label{fig:bfl-analysis-theorem}
+\end{figure}
+\srcnote{00:48:30--00:48:45}
+
+\begin{importantbox}{定理：分箱空闲链表的虚拟内存消耗上界与竞争比}
+设程序在任意时刻同时处于使用状态的最大堆内存总量为 $M$。若堆由 2 的幂次分箱空闲链表（BFL）管理，则整个堆累计消耗的虚拟内存总量 $V_{\text{BFL}}$ 满足：
+\begin{equation}
+\label{eq:bfl-bound}
+2^{\lceil \lg x \rceil} < 2x \;\Longrightarrow\; V_{\text{BFL}} \le \sum_{k=0}^{\lceil \lg M \rceil} 2M = O(M \lg M).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $M$ 为程序在整个运行周期内任意瞬时并发存活的堆内存峰值总量；
+    \item $x$ 为单次分配请求的字节数，向上取整至 2 的幂次所占空间不超过 \textbf{2x}（两倍）；
+    \item $V_{\text{BFL}}$ 为 BFL 向虚拟内存申请的总容量。对任意单一尺寸档位 $2^k$，其历史峰值对应所占用空间至多为 $2M$，而可能的档位箱数至多为 $\lg M$ 个，相乘即得 $O(M \lg M)$ 上界。
+\end{itemize}
+更进一步，主讲人指出了一项更强的理论结果：即便完全不做相邻块合并，BFL 相对于“能预知未来全部申请与释放序列的全知最优分配器（optimal omniscient allocator）”也达到了 \textbf{6}-竞争比（6-competitive，即空间消耗至多为全知最优者的 6 倍常数因子）。
+\end{importantbox}
+
+尽管不合并已有不俗的理论保障，实践中的 BFL 分配器往往还会叠加一项启发式优化——\textbf{合并（Coalescing）}（见图~\ref{fig:coalescing}）：既然分配时可以把大块劈成小块，释放时也可以把地址相邻的两个空闲小块重新拼回一个更大的空闲块，以防小尺寸箱子囤积过多闲置内存而大尺寸请求却被迫不断向系统要新页。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_coalescing.jpg}
+\caption{块合并策略：伙伴系统（Buddy System）、理论界缺失与实际降碎片效果\vtag}
+\label{fig:coalescing}
+\end{figure}
+\srcnote{00:49:15--00:49:30}
+
+寻找相邻空闲块的经典数据结构包括\textbf{伙伴系统（Buddy System，利用地址异或快速定位对齐伙伴块）}等，不过这类结构通常会引入略高于纯 BFL 的维护常数开销。有趣的是，目前学术界尚缺乏能严格证明“合并必然优于不合并”的漂亮最坏情况理论界，但大量工程实测表明合并在现实负载下确实能有效压低碎片——原因在于真实程序的堆分配往往带有显著的局部类栈模式或成批释放（batch deallocation）特征，相邻块很容易在相近时刻一同变空并成功合并。
+
+\subsection{本章小结}
+
+分箱空闲链表通过在定长空闲链表外包裹一层对数级尺寸分箱，用有界的内部碎片（单次至多 2 倍、全局 6-竞争比与 $O(M \lg M)$ 界）换取了近乎 $O(1)$ 的变长分配速度；而 64 位虚拟地址的“8 年悖论”深刻揭示了分配器的核心使命是压低碎片与页表体积、避免磁盘颠簸。至此，显式堆分配的核心技术拼图已经齐备。接下来，我们将跨入自动内存管理领域，探究语言运行时如何彻底解放程序员的 \texttt{free()} 负担。
+
+% ============================================================================
+\section{自动垃圾回收基础与引用计数机制}
+\label{sec:gc-refcount}
+% ============================================================================
+
+自动垃圾回收（Garbage Collection, GC）的目标是让系统或语言运行时自动识别并回收程序再也无法触达的堆对象，从而从根源上消除内存泄漏、悬空指针与双重释放这三类顽疾。要设计或分析任何一种垃圾回收算法，必须先建立一套精确的图论语义与指针识别前提。
+
+\subsection{GC 核心术语与指针识别前提}
+
+课程明确定义了垃圾回收领域的三个基本集合（见图~\ref{fig:gc-terminology-pointers}）：
+\begin{itemize}
+    \item \textbf{根集合（Roots）}：程序无需经过堆指针解引用即可直接访问到的所有对象引用，具体包括全局变量、静态变量以及当前活跃函数调用栈上的局部变量（及寄存器中的引用）。
+    \item \textbf{存活对象（Live Objects）}：从根集合出发，沿着对象内部指针经过零步或多步跳转能够到达的所有堆对象——只要存在可达路径，程序未来就有可能访问它们，绝对不可回收。
+    \item \textbf{死亡对象（Dead Objects）}：虽已分配在堆上，但从根集合出发经由任何指针链都无法触及的对象；程序已经丧失了对它们的全部访问通道，系统可以安全地将其回收复用。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_gc_terminology_pointers.jpg}
+\caption{垃圾回收基础术语（根、存活对象、死亡对象）及语言层识别指针的两大前提\vtag}
+\label{fig:gc-terminology-pointers}
+\end{figure}
+\srcnote{00:52:30--00:52:45}
+
+但一个紧迫的系统问题随之浮现：\textbf{内存里存的都是一堆 0 和 1，垃圾回收器凭什么分辨某 64 位比特究竟是一个指向堆对象的指针，还是一个恰好长得像内存地址的普通整数？}正因如此，内置精确垃圾回收的语言（如 Java 等）通常依赖两项强约束：
+\begin{enumerate}
+    \item \textbf{强类型系统（Strong Typing）}：每个对象的内存布局与字段类型在编译期（或带即时编译 JIT 的运行期）完全可知，运行时精确掌握对象内哪些偏移量存放着指针；
+    \item \textbf{禁止指针算术（Prohibit Pointer Arithmetic）}：严禁用户像 C 语言那样把指针转成整数加减移位后再强转回指针，确保运行时不会遗漏任何“伪装成整数”的合法引用（代价是某些极客级底层优化无法施展，可能拖慢部分程序）。
+\end{enumerate}
+
+\subsection{引用计数的工作机制与级联回收}
+
+在所有垃圾回收策略中，\textbf{引用计数（Reference Counting）}最为直观，也是少数极易在 C++ 等无内置 GC 的语言中通过用户态智能指针（如 \texttt{std::shared\_ptr}）自行实现的方案。它的核心思想极其朴素：在每一个堆对象内部附加一个整数字段，实时记录当前指向该对象的入边指针总数（见图~\ref{fig:refcount-initial}）。一旦某个对象的引用计数归零，就说明世上再无任何指针指向它，系统立刻将其就地释放。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_refcount_initial.jpg}
+\caption{引用计数初始对象图：3 个根引用指向堆对象，每个对象记录实时入边计数\vtag}
+\label{fig:refcount-initial}
+\end{figure}
+\srcnote{00:53:45--00:54:00}
+
+每当程序修改一个指针的指向时，引用计数运行时必须同步执行“一减一加”两个动作：将原目标对象的计数减 1，将新目标对象的计数加 1。更关键的是，当原目标对象的计数跌至 0 并被释放时，它自身持有的所有出边指针也随之消亡，必须递归递减其下游邻居的引用计数，从而触发\textbf{级联回收（Cascading Reclamation）}。图~\ref{fig:refcount-cascading} 完整展示了这一连锁反应：顶层左起第二个对象因唯一入边改指别处而计数归零被回收，它的两条出边断开后，右下方节点计数从 3 降至 2（仍存活），而正下方独立节点计数从 1 降至 0 并被连带回收（图中两枚绿色回收标志）。
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_refcount_cascading.jpg}
+\caption{引用计数指针重定向与级联回收：节点计数归零后断开出边并触发下游死亡对象连带释放\vtag}
+\label{fig:refcount-cascading}
+\end{figure}
+\srcnote{00:55:45--00:56:00}
+
+\subsection{环状引用死穴与强/弱指针补救}
+
+引用计数实现简单、回收即时（无需全局停顿），但它存在一个与生俱来的致命缺陷：\textbf{无法回收包含循环引用的孤岛垃圾}（见图~\ref{fig:refcount-cycle-limit}）。只要若干个对象之间首尾相连形成一个有向环（图中红色高亮环路），即便外部所有来自根集合的通路都已经彻底斩断，环内每个节点仍然因为“被环中前驱指着”而维持着至少为 1 的引用计数——它们永远不会归零，于是整片不可达子图（及其挂靠的下游节点，图中共 4 个节点）将作为永久内存泄漏滞留在堆中（课件戏称 ``Uncollected garbage stinks!''）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_refcount_cycle_limit.jpg}
+\caption{引用计数的根本局限：与根集合彻底失联的有向环（红色高亮）计数恒为 1，永远无法回收\vtag}
+\label{fig:refcount-cycle-limit}
+\end{figure}
+\srcnote{00:58:15--00:58:30}
+
+\begin{knowledgebox}{强/弱指针拆环与无环结构的实用价值}
+面对循环引用难题，以引用计数为主导的语言或框架（如 Objective-C 的 ARC 与 C++ 的 \texttt{std::shared\_ptr} / \texttt{std::weak\_ptr}）通常引入\textbf{强指针（Strong Pointer）}与\textbf{弱指针（Weak Pointer）}之分：强指针负责增减引用计数并决定对象生死，弱指针则仅做观察而不增加计数。构建双向链表、父子树或图结构时，开发者必须有意识地将环中至少一条回指边声明为弱指针，手动打破循环。尽管存在这一限制，对于大量天然无环的数据结构（如表达式树、不可变 DAG、缓冲区句柄），引用计数依然极为高效且易于掌控，在工业界有着极高的出场率。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本节建立了垃圾回收的根集合与可达性语义，说明了强类型与禁用指针算术为何是精确识别指针的前提，并剖析了引用计数“增量及时、实现简洁、却被循环引用卡死”的双面性。为了彻底根治循环引用垃圾，我们需要抛弃局部的入度计数，转而从全局可达性出发——这正是下一节\textbf{标记-清除（Mark-and-Sweep）}算法的切入点。
+
+% ============================================================================
+\section{图可达性抽象与标记-清除（Mark-and-Sweep）垃圾回收}
+\label{sec:mark-sweep}
+% ============================================================================
+
+要根除引用计数的循环引用盲区，最根本的办法是回归存活对象的第一性定义：\textbf{不再数每个节点有几条入边，而是直接从根集合出发做一次全局图遍历，凡是能走到的节点一律标活，凡是没走到的节点——哪怕内部缠绕着再复杂的闭环——统统视作垃圾清扫出局}。这就是经典的\textbf{标记-清除（Mark-and-Sweep）}垃圾回收范式。
+
+\subsection{有向图抽象与广度优先标记算法}
+
+标记-清除算法将整个堆内存抽象为一张有向图 $G = (V, E)$：每个已分配对象是一个顶点 $v \in V$，对象内部指向另一对象的指针是一条有向边 $(u, v) \in E$（见图~\ref{fig:gc-graph-bfs-code}）。算法借助一条先进先出队列 \texttt{Q}（配 \texttt{head} 与 \texttt{tail} 指针）执行标准的\textbf{广度优先搜索（BFS, Breadth-First Search）}：初始化阶段把所有根节点的标记位 \texttt{mark} 置 1 并入队，其余节点置 0；主循环不断从队头弹出节点 \texttt{u}，遍历其全部出边邻居 \texttt{v}，凡是尚未标记（\texttt{v.mark == 0}）的邻居立即标 1 并压入队尾，直至队列为空。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_gc_graph_bfs_code.jpg}
+\caption{标记-清除的图论抽象 $G=(V,E)$、FIFO 队列 \texttt{Q} 与广度优先标记伪代码\vtag}
+\label{fig:gc-graph-bfs-code}
+\end{figure}
+\srcnote{00:59:15--00:59:30}
+
+\begin{lstlisting}[language=C, caption={基于广度优先搜索（BFS）的标记阶段核心伪代码}, label={lst:bfs-mark}]
+for (each vertex v in V) {
+    if (root(v)) {
+        v.mark = 1;
+        enqueue(Q, v);
+    } else {
+        v.mark = 0;
+    }
+}
+
+while (Q != empty) {
+    u = dequeue(Q);
+    for (each vertex v in V such that (u, v) in E) {
+        if (v.mark == 0) {
+            v.mark = 1;
+            enqueue(Q, v);
+        }
+    }
+}
+\end{lstlisting}
+
+主讲人在讲解伪代码时特别提醒了一个工程细节：检查某个节点是否已经被标记（\texttt{v.mark == 0}）绝不能通过对队列 \texttt{Q} 做线性扫描来完成，而是必须在对象头部（或独立的辅助位图中）维护 $O(1)$ 可查的标记位，从而确保整趟图遍历的时间复杂度严格保持在 $O(|V| + |E|)$。
+
+\begin{warningbox}{切忌用线性队列扫描替代 $O(1)$ 标记位}
+若为了省去对象头中的标记位而直接扫描队列 \texttt{Q} 来判定邻居 \texttt{v} 是否已经入队，每条出边检查都将退化为 $O(|V|)$，整趟标记阶段的时间复杂度将从线性 $O(|V| + |E|)$ 恶化为二次方 $O(|V|\cdot |E|)$，在百万级对象堆上完全不可接受。真实回收器通常在对象头预留 1 比特标记位，或另辟紧凑的按地址索引标记位图（mark bitmap），既保证 $O(1)$ 查重，又能减少清除阶段对对象本体的随机缓存行写操作。
+\end{warningbox}
+
+\subsection{BFS 追踪演练与两阶段回收流程}
+
+对照图~\ref{fig:marksweep-bfs-done} 的完整追踪示例，我们可以清楚看到标记-清除如何利落地劈开循环引用与不可达子图：
+\begin{enumerate}
+    \item 初始时仅有根节点 \texttt{r} 入队；弹出 \texttt{r} 后沿出边发现并入队 \texttt{b} 与 \texttt{c}；
+    \item 弹出 \texttt{b} 时，其唯一邻居 \texttt{c} 已在队列中且标记为 1，直接跳过（不会因重复访问或环路陷入死循环）；
+    \item 弹出 \texttt{c} 发现新节点 \texttt{d} 与 \texttt{e} 并入队；弹出 \texttt{d} 无新出边；弹出 \texttt{e} 发现 \texttt{f}，弹出 \texttt{f} 发现 \texttt{g}，弹出 \texttt{g} 后队列清空，标记阶段宣告结束（\texttt{Done!}）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_marksweep_bfs_done.jpg}
+\caption{BFS 标记完成状态：存活顶点 \texttt{r, b, c, d, e, f, g} 全部染黑并紧致排入队列 \texttt{Q}，不可达顶点 \texttt{a, h, i} 保持未标记\vtag}
+\label{fig:marksweep-bfs-done}
+\end{figure}
+\srcnote{01:01:45--01:02:00}
+
+此时整张图的生死阵营泾渭分明：\texttt{r, b, c, d, e, f, g} 七个可达对象全部被染黑标记，而图中左侧的孤立点 \texttt{a} 以及右侧互相指涉的 \texttt{h, i} 始终未被触达。紧接着进入第二阶段——\textbf{清除阶段（Sweep Stage）}：回收器线性扫描全部已分配内存区域，把所有 \texttt{mark == 0} 的未标记对象（即 \texttt{a, h, i}）统一释放归还给空闲链表，同时复位存活对象的标记位以备下次回收。
+
+\subsection{标记-清除的碎片短板与“队列紧致排列”启发}
+
+需要指出的是，标记阶段其实既可以用广度优先搜索（BFS），也可以用深度优先搜索（DFS），两者都能彻底攻克循环引用难题。然而，基础的标记-清除算法暴露出一个与显式空闲链表如出一辙的性能软肋：\textbf{它完全无法治理内存碎片}。由于清除阶段只是把死亡对象在原地挖空，原本存活的对象依然像散落的意大利面条一样（spaghettied）零星分布在堆的各个角落，外部碎片与页表膨胀问题依然存在。
+
+\begin{knowledgebox}{标记-清除的 BFS 与 DFS 遍历次序权衡}
+从单纯判定图可达性的角度看，DFS 与 BFS 标记出的存活对象集合完全等价，但两者在系统实现上各有侧重：递归式 DFS 若遇到极深链表可能撑爆运行时调用栈，通常需改写为显式辅助栈；而课程特意以 BFS 展开标记阶段，不仅因为队列迭代无需担心栈深溢出，更关键的是它为下一节埋下了伏笔——BFS 先进先出队列 \texttt{Q} 所记录的存活对象序列，天然对应于目标搬迁空间中的连续写入窗口。
+\end{knowledgebox}
+
+\begin{importantbox}{通往复制回收的关键洞见：BFS 队列天然完成了紧致化}
+回看图~\ref{fig:marksweep-bfs-done} 下方的 FIFO 队列 \texttt{Q}，主讲人引导大家注意一个极具美感的结构事实：尽管存活对象 \texttt{r, b, c, d, e, f, g} 在原堆内存里东一块西一块、中间夹杂着已被废弃的 \texttt{a, h, i}，但当 BFS 结束时，队列 \texttt{Q} 中存放的恰恰是\textbf{全部存活顶点按连续顺序紧密排列成的致密数组}！如果我们在遍历时不再仅仅往队列里塞指针，而是干脆把对象本体直接搬进一块崭新的连续目标空间里充当队列，不就一举消灭了所有碎片吗？
+\end{importantbox}
+
+\subsection{本章小结}
+
+标记-清除通过全局图可达性遍历彻底终结了引用计数的循环引用死穴，却把外部碎片问题原封不动地留在了原地；与此同时，BFS 队列将所有存活节点紧致排列的结构特征，为我们指明了从“原地清扫”跃升至“搬迁压缩”的绝妙捷径。下一节，我们将顺着这一洞见，完整构建兼具自动回收与内存去碎片能力的\textbf{停止-复制（Stop-and-Copy）}垃圾回收器。
+
+% ============================================================================
+\section{停止-复制（Stop-and-Copy）回收器与摊还复杂度分析}
+\label{sec:stop-copy}
+% ============================================================================
+
+既然基础的标记-清除无法消除碎片，而 BFS 队列又天然具备“只留活物、紧密挨排”的魔力，我们就可以直接在其骨架上构建一种更高级的搬迁式回收器——\textbf{停止-复制（Stop-and-Copy）垃圾回收器}（算法史上亦称 Cheney 复制回收算法）。
+
+\subsection{双半空间设计与 TO 空间直接充当 BFS 队列}
+
+停止-复制回收器把堆内存划分为两片互不重叠的独立区域（见图~\ref{fig:copying-gc-overview}）：
+\begin{itemize}
+    \item \textbf{\texttt{FROM} 空间（源空间）}：程序正常运行时，所有新对象都从 \texttt{FROM} 空间按序分配，久而久之内部逐渐积累起存活对象（蓝）、死亡对象（橙）与剩余空闲槽位（白）；
+    \item \textbf{\texttt{TO} 空间（目标空间）}：平时完全空闲待命；一旦 \texttt{FROM} 空间被宣告“已满”，回收器启动，从根集合出发执行广度优先遍历，\textbf{直接把 \texttt{TO} 空间本身当作 BFS 的 FIFO 队列}，每发现一个尚未搬迁的存活对象，就将其本体逐字节复制到 \texttt{TO} 空间的队列尾部，并顺势推进 \texttt{next allocation} 指针。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_copying_gc_overview.jpg}
+\caption{停止-复制垃圾回收器总览：\texttt{FROM} 空间满时启动，直接以 \texttt{TO} 空间作为 BFS 队列搬迁存活对象\vtag}
+\label{fig:copying-gc-overview}
+\end{figure}
+\srcnote{01:06:15--01:06:30}
+
+待整趟 BFS 扫描完毕，所有存活对象都已经毫无缝隙地紧致排列在 \texttt{TO} 空间前端；此时回收器只需瞬间丢弃整个 \texttt{FROM} 空间（连同里面的所有死亡垃圾），并将 \texttt{FROM} 与 \texttt{TO} 的角色指针互换，程序即可从紧致后的新空闲起点继续以近乎“栈压栈”般的极速分配新对象。
+
+\subsection{转发指针（Forwarding Pointer）与指针重写协议}
+
+把对象从 \texttt{FROM} 空间搬到 \texttt{TO} 空间带来了一个极其棘手的正确性难题：\textbf{对象搬家后地址变了，原来指向旧地址的所有内部指针全都失效了！}（课堂上有人用 Lisp/GC 经典术语 ``broken hearts'' 来形容这种被搬空的旧壳）。倘若不把所有已复制对象内部的指针字段同步改写为新地址，程序恢复执行后就会继续错指已被废弃的 \texttt{FROM} 空间；此外，如果多个对象共同指向同一个邻居，还得防止把同一个对象重复复制两遍。
+
+为了同时解决“去重防重拷”和“全量指针更新”，算法制定了两条极为精巧的规则（见图~\ref{fig:updating-pointers-rules}）：
+\begin{enumerate}
+    \item \textbf{留下转发指针}：每当把一个对象从 \texttt{FROM} 空间复制到 \texttt{TO} 空间时，立即在 \texttt{FROM} 空间原对象的隐藏元数据槽位中写入一个\textbf{转发指针（Forwarding Pointer）}，指向它在 \texttt{TO} 空间的新居。这根转发指针一石二鸟——既隐式充当了“该对象已被标记搬迁”的标志位，又像搬家留下的新地址便签，告诉后来者它搬去了哪里。
+    \item \textbf{出队时重写指针}：在 \texttt{TO} 空间队列中用 \texttt{head} 指针顺序扫描已搬入但尚未处理出边的对象；每从队头取出一个对象，检查它持有的每一条指向 \texttt{FROM} 空间的旧指针——若目标对象尚未搬迁，就先把它复制到 \texttt{tail} 处、留好转发指针并推进 \texttt{tail}；无论目标对象是刚搬过去还是早就搬过去了，最后都顺着它的转发指针，把当前出队对象里的旧指针原地改写为 \texttt{TO} 空间的新地址。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_updating_pointers_rules.jpg}
+\caption{停止-复制回收器的指针更新法则：在 \texttt{FROM} 留置转发指针，并在 \texttt{TO} 队列出队时重写全部出边\vtag}
+\label{fig:updating-pointers-rules}
+\end{figure}
+\srcnote{01:07:45--01:08:00}
+
+图~\ref{fig:copying-gc-forwarding} 与图~\ref{fig:copying-gc-completed} 完整定格了这一指针重写手术的关键帧。在图~\ref{fig:copying-gc-forwarding} 中，深蓝色区块是刚从 \texttt{TO} 队列 \texttt{head} 端弹出的对象，它有两条指向 \texttt{FROM} 空间的出边：左出边指向的 \texttt{FROM} 对象早已留有向下的转发指针（无需重复拷贝），而右出边指向的 \texttt{FROM} 对象尚未访问，于是算法把右侧对象复制到 \texttt{tail} 端（推进 \texttt{tail}），同时在右侧 \texttt{FROM} 原址写下新的转发指针。紧接着（见图~\ref{fig:copying-gc-completed}），算法沿着这两条转发指针，把刚才出队对象中的两条出边彻底改写为 \texttt{TO} 空间内部的合法指针；当 \texttt{head} 一路追上 \texttt{tail} 时，整个对象图便以\textbf{严格线性时间}完成了全量搬迁与指针修正。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_copying_gc_forwarding.jpg}
+\caption{停止-复制演练（中段）：将未访问邻接对象复制到 \texttt{TO} 队尾，并在 \texttt{FROM} 原址安装转发指针\vtag}
+\label{fig:copying-gc-forwarding}
+\end{figure}
+\srcnote{01:09:45--01:10:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_copying_gc_completed.jpg}
+\caption{停止-复制演练（完成）：顺转发指针将出队对象的出边全部重定向至 \texttt{TO} 空间内部，总耗时与存活图规模成线性关系\vtag}
+\label{fig:copying-gc-completed}
+\end{figure}
+\srcnote{01:11:45--01:12:00}
+
+\begin{knowledgebox}{转发指针存放在哪里？——隐藏的对象头元数据}
+课堂上有同学提问：“之前空闲链表指针只存在空闲块里，现在 \texttt{FROM} 里的对象是活的，转发指针写在哪儿？”主讲人解释道，绝大多数垃圾回收运行时都会为每一个堆对象暗中分配额外的元数据头（header）或伴随字段，用户代码并不可见——引用计数把计数器藏在那里，而复制式回收器则在对象头中预留（或在复制完成后直接覆写 \texttt{FROM} 原对象首字，因为有效数据已安全拷走）存放转发指针的空间。
+\end{knowledgebox}
+
+\subsection{“满空间”阈值规则、均摊 \texorpdfstring{$O(1)$}{O(1)} 复杂度与空间代价}
+
+停止-复制回收器虽然一举扫清了外部碎片、大幅提升后续访问的空间局部性（主讲人特别强调，这也是自动垃圾回收在特定场景下\emph{反超}手动 \texttt{malloc}/\texttt{free} 性能的重要契机，因为 C 语言缺乏安全重定位所有指针的机制而难以在线紧致堆内存），并且因为存活数据紧缩到一端而极易把多余的虚拟内存整片归还给操作系统，但它也带来了显而易见的空间代价：\textbf{必须同时预留 \texttt{FROM} 与 \texttt{TO} 两片半空间，总容量至少达到存活数据量的 2 倍（\textbf{2x}）以上}。
+
+更精妙的问题在于：\textbf{我们究竟应该在什么时候判定 \texttt{FROM} 空间“满了”并触发复制回收？}如果每次只留极少余量就频繁回收，程序会陷入无休止的搬运拷贝；如果把 \texttt{FROM} 划得无限大，又会白白浪费内存。主讲人给出了类似动态数组倍增策略的经典阈值法则（见图~\ref{fig:from-space-full-analysis}）：每次回收结束后，记当前紧密压实后的存活空间大小为 $U_{\text{live}}$，系统紧接着申请一块\textbf{大小恰好等于 $U_{\text{live}}$ 的新堆空闲区}作为后续分配额度；只有当这片新额度全部用完时，才判定 \texttt{FROM} 空间“已满”并启动下一轮复制。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_31_from_space_full_analysis.jpg}
+\caption{\texttt{FROM} 空间判满准则与复杂度分析：按存活量等额扩容换取均摊 $O(1)$ 回收开销与 $O(1)\times$ 最优虚拟内存空间\vtag}
+\label{fig:from-space-full-analysis}
+\end{figure}
+\srcnote{01:14:15--01:14:30}
+
+借助这一规则，可以立刻推导出复制式垃圾回收的均摊时间与空间界：
+\begin{equation}
+\label{eq:copy-gc-amortized}
+H_{\text{new}} = U_{\text{live}}, \qquad W_{\text{GC}} = \Theta(U_{\text{live}}) \;\Longrightarrow\; \frac{W_{\text{GC}}}{H_{\text{new}}} = O(1), \qquad V_{\text{total}} = O(1) \cdot U_{\text{opt}}.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $U_{\text{live}}$ 为上次回收后紧致存放的存活对象总字节数，$H_{\text{new}}$ 为本轮新划拨的可分配堆空间额度（取 $H_{\text{new}} = U_{\text{live}}$）；
+    \item $W_{\text{GC}}$ 为触发一次复制回收所需的线性扫描与搬运工作量；在假设用户程序会对新分配的内存做实际读写操作的前提下，将 $\Theta(U_{\text{live}})$ 的回收工作量平摊到耗尽 $H_{\text{new}}$ 期间执行的 $\Omega(U_{\text{live}})$ 次内存操作上，单次操作的\textbf{均摊回收开销仅为 $O(1)$}；
+    \item $V_{\text{total}}$ 为 \texttt{FROM} 与 \texttt{TO} 两个半空间合计占用的虚拟内存总量，将两者分别安放在虚拟地址空间中互不干扰的独立区域后，总占用严格为理论最优空间 $U_{\text{opt}}$ 的常数倍（$O(1)$ 倍，通常略大于 \textbf{2x}）。
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{三种经典垃圾回收算法核心机制与工程权衡对比}
+\label{tab:gc-comparison}
+\small
+\begin{tabular}{@{}p{1.9cm}p{2.0cm}p{2.0cm}p{2.3cm}p{2.3cm}p{2.8cm}@{}}
+\toprule
+\textbf{GC 策略} & \textbf{循环引用处理} & \textbf{去碎片/紧致} & \textbf{额外空间开销} & \textbf{指针改写需求} & \textbf{典型优势与场景} \\
+\midrule
+引用计数 & 无法自动回收（需弱指针） & 否（原地释放） & 每对象 1 个计数字段 & 否 & 实现极简、即时回收、无全局停顿（C++ 智能指针、无环图） \\
+标记-清除 & 彻底支持（图可达性） & 否（留存外部碎片） & 标记位 + BFS/DFS 栈队列 & 否 & 空间利用率高于半空间法，无需移动对象地址 \\
+停止-复制 & 彻底支持（图可达性） & 是（自动线性紧致） & 至少 2x 半空间 + 转发指针 & 是（需强类型与精确根扫描） & 消除外部碎片、极速顺序分配、均摊 $O(1)$ 且易于还页给 OS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+停止-复制回收器把 \texttt{TO} 空间本身变成 BFS 队列，配合 \texttt{FROM} 空间留下的转发指针，以线性时间同步完成了垃圾清除与内存去碎片化，并通过“按存活量等额扩容”的判满准则把单次回收代价摊薄为均摊 $O(1)$、空间锁死在最优值的常数倍。至此，我们走完了单线程栈、显式堆与垃圾回收的完整技术链条；最后一节将把视野拉升至整个存储分配研究与工程前沿，并总结可迁移的性能工程法则。
+
+% ============================================================================
+\section{总结与延伸：动态存储分配生态与工程法则}
+\label{sec:summary}
+% ============================================================================
+
+在课程收官之际，Jonathan Ragan-Kelley 教授明确指出，本讲展示的栈、定长空闲链表、分箱空闲链表与三大基础 GC 算法，只是浩瀚的动态存储分配宇宙的冰山一角（见图~\ref{fig:closing-landscape}）。过去数十年来，国际学术界甚至专门围绕内存管理开设了长盛不衰的顶级专题会议（如 ISMM），累计产出了数以万计的论文与工业级系统创新。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_32_closing_landscape.jpg}
+\caption{动态存储分配的广阔生态：伙伴系统、分代与实时 GC、多线程与并行分配器\vtag}
+\label{fig:closing-landscape}
+\end{figure}
+\srcnote{01:16:00--01:16:15}
+
+\subsection{主讲人结语：工业界前沿演进方向}
+
+除了课堂已经触及的伙伴系统（buddy system）和标记-清除变体之外，主讲人特别点出了四个在现代生产环境中至关重要的演进方向：
+\begin{itemize}
+    \item \textbf{分代垃圾回收（Generational GC）}：利用现实程序中普遍成立的“弱分代假说”——绝大多数新创建的对象朝生夕死，而少数幸存下来的长寿对象往往会一直活很久。运行时将堆按对象“年龄”分层，新对象总是在年轻代分配并高频触发轻量回收，躲过数轮回收的幸存者被晋升（promote）至老年代，老年代仅以极低频率扫描，从而避免反复白扫大批常驻对象。
+    \item \textbf{实时垃圾回收（Real-Time GC）}：面向对尾延迟极度敏感的实时系统，通过精细的增量屏障与有界工作步长，将最坏停顿时间严格锁死在常数上限内。
+    \item \textbf{多线程与并行存储分配 / 并行垃圾回收}：现代多核处理器上，单锁全局空闲链表会瞬间成为全核争抢的串行瓶颈；如何设计线程局部缓存、无锁跨核归还与并行图标记，正是下一讲（第 14 讲）即将深潜的主题。
+    \item \textbf{基础 \texttt{malloc} 仍是充满活力的前沿阵地}：主讲人特别援引了一个令人振奋的近况——微软研究院学者 Daan Leijen 在本课前约一年刚发表了一款全新的通用 \texttt{malloc} 引擎（即业界闻名的 \texttt{mimalloc}），性能大幅超越既有主流分配器并迅速铺开至微软内部核心系统。这雄辩地证明，哪怕是最基础的堆内存分配问题，也远未“盖棺定论”，依然涌动着极富生命力的算法与系统创新。
+\end{itemize}
+
+\subsection{全讲核心分配器与回收机制全景速查}
+
+为了方便读者在课程项目（如手写高性能自定义堆分配器）与日常系统调优中快速检索对比，表~\ref{tab:lec13-cheatsheet} 将本讲全部八类存储管理机制的时间复杂度、空间/碎片特性与核心权衡浓缩于一表。
+
+\begin{table}[H]
+\centering
+\caption{第 13 讲动态存储分配与垃圾回收机制全景速查表}
+\label{tab:lec13-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.3cm}p{2.0cm}p{2.7cm}p{3.1cm}p{3.4cm}@{}}
+\toprule
+\textbf{机制 / 算法} & \textbf{操作复杂度} & \textbf{碎片与空间特性} & \textbf{核心数据结构 / 关键技巧} & \textbf{适用边界与工程注意} \\
+\midrule
+栈分配器 & $O(1)$ 分配/释放 & 零内外碎片，极佳时空局部性 & 数组 + \texttt{sp} 指针；VM 保护页防溢出 & 严格 LIFO；默认约 1 MB；避免弃用的 \texttt{alloca()} \\
+定长位图分配器 & $O(N)$ 最坏查找 & 零内部碎片，支持任意小块 & 位图数组 + \texttt{bitmap \& (-bitmap)} & 不适合超大规模平坦堆，宜分层用于页/磁盘块 \\
+定长空闲链表 & $O(1)$ 分配/释放 & L1 时间局部性好；存在外部碎片 & 空闲块内嵌 \texttt{void *next}（$\ge$64 位） & 注意防范残留垃圾指针泄露；避免跨页稀疏退化 TLB \\
+按页空闲链表 & $O(1)$ 级（辅以页管理） & 显著抑制外部碎片（90--10 达 0.82） & 每 4 KB 页独立链表，优先填最满未满页 & 空页可无痛换出，大幅降低页表膨胀与磁盘颠簸 \\
+分箱空闲链表（BFL） & 均摊近似 $O(1)$ & 单块 $\le$2x 内部碎片；$O(M\lg M)$ 与 6-竞争比 & 按 $2^k$ 分箱，空箱向上拆块，辅以合并/伙伴 & 通用变长 \texttt{malloc} 骨架；合并无紧最坏界但实测有效 \\
+引用计数 GC & 指针修改 $O(1)$（级联最坏 $O(N)$） & 即时回收无全局停顿；漏收环垃圾 & 每对象计数头；强/弱指针破环 & 适合无环结构与 C++ 智能指针，注意原子计数开销 \\
+标记-清除 GC & 回收 $O(|V|+|E|)$ & 彻底破环；不消除堆外部碎片 & 有向图 $G=(V,E)$ + BFS 队列 + $O(1)$ 标记位 & 需强类型与禁指针算术；停顿期间对象地址不变 \\
+停止-复制 GC & 均摊 $O(1)$ 分配；线性回收 & 彻底去碎片紧致；需 $\ge$2x 半空间 & \texttt{TO} 空间作 BFS 队列 + \texttt{FROM} 转发指针 & 按存活量等额判满扩容；极易将空闲虚拟页还给 OS \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{可迁移的性能工程设计法则}
+
+跳出具体代码细节，本讲揭示了五条放之系统软件设计皆准的底层工程法则：
+\begin{practicebox}{动态存储分配给系统工程师的五条实战启示}
+\begin{enumerate}
+    \item \textbf{用结构约束换取极致性能}：只要数据生命周期天然契合 LIFO 或区域批量释放（如临时缓冲区、帧内演算），就优先选用栈或区域（arena）分配器，不要为不需要的通用性买单。
+    \item \textbf{将元数据寄生于空闲资源本身}：嵌入式空闲链表把控制指针塞进闲置内存块内部，实现了零额外内存开销的 $O(1)$ 管理——这一“原地复用”思想广泛见于内核链表与对象池设计。
+    \item \textbf{虚拟地址充裕不等于可以放任碎片}：64 位地址空间虽近乎无限，但物理页表、4 KB 页粒度的 TLB 容量与 L1 缓存行极为稀缺；任何忽视空间紧致度的分配策略最终都会被缓存缺失与磁盘颠簸反噬。
+    \item \textbf{用有界内部浪费换取管理简单性与全局界}：BFL 欣然接受最坏约 50\% 的单块内部碎片，却以极简的 2 的幂次分箱一举锁死了全局 6-竞争比与 $O(M \lg M)$ 上界，远胜过复杂脆弱的精确匹配搜索。
+    \item \textbf{分摊昂贵维护动作以达成均摊常数开销}：无论是停止-复制 GC 的“按存活量等额判满”还是动态数组的倍增扩容，本质都是让两次重型整理之间必然隔着线性规模的有效计算，从而将全局线性成本稳稳压成均摊 $O(1)$。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{与前后课程的衔接}
+
+回望前十二讲，我们在第 01--06 讲打通了缓存局部性、位运算与 LLVM 编译器优化，在第 07--12 讲掌握了多核并行算法与 OpenCilk 运行时调度，而本讲则补齐了单核动态内存生命周期与空间紧致性的关键拼图。当单线程的分箱空闲链表撞上第 07--12 讲的多核并发世界，多个线程同时冲向同一条全局空闲链表将会引发惨烈的锁竞争与缓存行乒乓（false sharing）——请带着本讲的 BFL 与按页分治思想，迈入第 14 讲并行存储分配的进阶战场。
+
+\end{document}
+
