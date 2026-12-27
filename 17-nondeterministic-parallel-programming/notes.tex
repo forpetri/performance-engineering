@@ -1,0 +1,952 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setmainfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：非确定性并行编程}
+\newcommand{\notesubtitle}{Lecture 17: Nondeterministic Parallel Programming（互斥锁实现、竞态辨析、死锁/锁护航/锁争用与事务内存）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-11-03（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:22:17（4937 秒）}
+\newcommand{\videourl}{https://youtu.be/FmKgF4aKJY8}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：系统跨越确定性并行的舒适区，直面显式并发同步的核心原理与风险。从并行编程黄金与白银法则出发，依次剖析互斥锁与原子性、确定性竞争/数据竞争/良性竞争的严密界限、x86 底层自旋/让出/竞争式互斥锁实现、三大典型锁异常（死锁、MIT-Cilk 锁护航与含束缚时间 $B$ 的锁争用），并前瞻性介绍事务内存、Intel TSX 教训与算法 L 的无死锁前向进展协议。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{确定性与非确定性：并行编程的黄金法则与白银法则}
+\label{sec:det-rules}
+% ============================================================================
+
+在此前的课程中，MIT 6.172 一直有意将全部并行编程实践聚焦于\textbf{确定性并行程序（Deterministic Parallel Programs）}——这并非因为课程回避底层并发，而是主讲团队深思熟虑后的教学主张。许多传统并发教材一上来就教学习者徒手操作底层 POSIX 线程（Pthreads）与互斥锁，不仅极易滋生诡异缺陷，而且绝大多数科学计算与数据并行应用根本无需显式非确定性同步就能拿满多核加速比。然而，当性能工程真正触及运行时系统内核、并发数据结构或与外部异步世界交互时，显式并发终究无法彻底绕开。本讲中，Jonathan Ragan-Kelley 教授将带我们踏入这片标有“此处有恶龙（Here be dragons）”的险境，系统掌握非确定性并行编程的底层原语、异常诊断与高阶抽象。
+
+\subsection{何为确定性？以及海森堡 Bug 的根源}
+
+要驾驭非确定性，必须先给\textbf{确定性（Determinism）}立下精确的数学定义（见图~\ref{fig:determinism-def}）：\textbf{给定某个输入，如果程序在每次执行中，对每一个内存地址所写入的值序列都完全相同，则称该程序在该输入上是确定性的。}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_determinism_def.jpg}
+\caption{确定性程序的严格定义：单内存地址更新序列跨运行不变，以及由此带来的核心工程优势（调试）\vtag}
+\label{fig:determinism-def}
+\end{figure}
+\srcnote{00:03:30--00:03:45}
+
+这一定义暗藏着一条极易被初学者忽略的微妙边界：确定性并\textbf{不要求}两个不同内存地址在每次运行时按相同的全局墙钟顺序被修改。例如，线程 A 更新地址 $X$、线程 B 更新地址 $Y$，在两次运行中调度器可能先跑 A 再跑 B，也可能先跑 B 再跑 A；只要地址 $X$ 自身看到的值演化序列恒定、地址 $Y$ 自身看到的值演化序列也恒定，从外部可观测行为来看程序依然每次表现一致。
+
+确定性赋予工程师的最宝贵红利，是\textbf{可调试性（Debugging）与可验证性}。一旦程序沦为非确定性，同一次输入在不同运行之间可能呈现截然不同的交错路径，导致令人闻风丧胆的\textbf{海森堡 Bug（Heisenbug）}——缺陷在生产构建中随机闪现，可一旦你插上打印日志、更换编译选项或挂载调试器试图复现与观察它，调度时序发生微弱偏移，缺陷便凭空消失得无影无踪！
+
+\subsection{并行编程的黄金法则与白银法则}
+
+正因海森堡 Bug 的调试代价高到令人窒息，Charles E. Leiserson 教授提出了广为流传的\textbf{并行编程黄金法则（Golden Rule of Parallel Programming）}（见图~\ref{fig:golden-rule}）：\textbf{永远不要编写非确定性并行程序！}非确定性程序不仅会表现出死锁、护航、争用等形形色色的异常行为，还极难定位与回归测试。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_golden_rule.jpg}
+\caption{并行编程黄金法则：绝不轻易编写非确定性并行程序，以及当确定性制约性能时的现实张力\vtag}
+\label{fig:golden-rule}
+\end{figure}
+\srcnote{00:06:15--00:06:30}
+
+那么，是否任何场景都能死守黄金法则？课堂讨论揭示了两类不得不破例的现实情形：第一类是\textbf{与外部不确定世界交互的系统}（例如客户端--服务器架构、异步网络与磁盘 I/O，外部请求到达顺序天然非确定）；第二类则是本课程最关注的\textbf{极致性能诉求}——当确定性方案因为额外拷贝、同步屏障或算法约束而拖慢关键热点时，工程师有时必须下沉到低层显式并发原语以榨取额外性能。为此，课程退而求其次，给出领奖台次席的\textbf{并行编程白银法则（Silver Rule of Parallel Programming）}（见图~\ref{fig:silver-rule}）：\textbf{永远不要编写非确定性并行程序——但若你非写不可，务必预先设计一套专门管理非确定性的测试策略！}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_silver_rule.jpg}
+\caption{并行编程白银法则：被迫引入非确定性时，必须配套四大系统化测试与隔离策略\vtag}
+\label{fig:silver-rule}
+\end{figure}
+\srcnote{00:08:30--00:08:45}
+
+白银法则落地为四条极具实操价值的工程测试策略：
+\begin{enumerate}
+    \item \textbf{可关闭的非确定性（Turn off nondeterminism）}：正如随机化算法在调试时通过固定伪随机数种子（Fixed Seed）实现完全复现一样，为并发同步路径提供可切换的串行或确定性调度开关，便于隔离与稳定复现缺陷；
+    \item \textbf{封装非确定性（Encapsulate nondeterminism）}：将非确定性代码严密囚禁在不透明接口与底层抽象之后，不让其向业务层泄漏——\textbf{OpenCilk 运行时本身就是典范}，其内部工作窃取调度器充满了精细的非确定性原子操作与锁，但对上层用户暴露的 \texttt{cilk\_spawn}/\texttt{cilk\_sync} 接口却保持完全确定性；
+    \item \textbf{准备确定性替代实现（Substitute a deterministic alternative）}：保留一份逻辑等价但稍慢的确定性基线实现，测试时一键替换，用来快速甄别 Bug 究竟出在算法逻辑本身，还是出在非确定性同步层；
+    \item \textbf{善用静态与动态分析工具（Use analysis tools）}：尽管 Cilksan 的完备证明面向确定性程序，但针对特定锁与原子并发模式，依然要配合锁剖析器与竞态检测工具持续护航。
+\end{enumerate}
+
+\begin{knowledgebox}{为何并发编程难的不是“单个原语”，而是“组合爆炸”？}
+主讲人特别提醒初学者不要被表象麻痹：互斥锁、原子性、条件变量这些基本概念单独拆开来看都只需几分钟就能听懂；真正让资深系统工程师也屡屡栽跟头的，是当几十个锁、多个模块与异步调度器在大型系统中\textbf{彼此组合（Composition）}时，交错状态空间呈指数级爆炸，局部看似完全正确的两个模块拼在一起就可能瞬间死锁或丢数据。因此，“先避开、再封装、严测试”是踏入并发世界的保命铁律。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+明确了单地址更新序列一致的确定性定义后，我们确立了并行工程的最高行动指南：默认恪守黄金法则远离非确定性，万不得已时以白银法则的四大测试隔离策略兜底。接下来，我们从最经典的并发哈希表插入故障切入，正式引入互斥锁、原子性以及极易混淆的三类并发竞态。
+
+% ============================================================================
+\section{互斥、原子性与竞态辨析：确定性竞争、数据竞争与“良性”竞争}
+\label{sec:mutex-races}
+% ============================================================================
+
+要直观感受非确定性并发为什么会悄悄摧毁程序正确性，再没有比\textbf{链地址法哈希表（Chaining Hash Table）}的并发插入更犀利的教材了。
+
+\subsection{链地址哈希表并发插入竞态与互斥锁修复}
+
+先看单线程串行插入（见图~\ref{fig:hash-table-insert}）：假设哈希表按桶（Bucket/Slot）存放整数键值链表，现要将键值为 \textbf{81} 的新节点 \texttt{x} 插入表头，标准代码只需三步：（1）计算槽位 \texttt{slot = hash(x->key)}；（2）将新节点的后继指针指向当前桶头 \texttt{x->next = table[slot]}；（3）更新桶头指针指向新节点 \texttt{table[slot] = x}。单线程下这三行代码天衣无缝。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_hash_table_insert.jpg}
+\caption{单线程链地址哈希表插入示例：将键值 $x=81$ 头插至对应桶链表的三步操作\vtag}
+\label{fig:hash-table-insert}
+\end{figure}
+\srcnote{00:11:15--00:11:30}
+
+现在把同一份三行代码交给两个并发线程，同时插入键值分别为 \textbf{81} 的节点 \texttt{x} 与键值为 \textbf{37} 的节点 \texttt{y}，且二者恰好哈希到同一个桶（见图~\ref{fig:concurrent-hash-race}）。假设调度器走出如下交错序列：
+\begin{enumerate}
+    \item 线程 1 计算 \texttt{x} 的槽位，并执行 \texttt{x->next = table[slot]}，使 \texttt{x} 指向原桶头；
+    \item 在线程 1 尚未覆写 \texttt{table[slot]} 之前，线程 2 抢先算完 \texttt{y} 的同槽位、将 \texttt{y->next} 也指向原桶头，并把 \texttt{table[slot]} 更新为 \texttt{y}；
+    \item 线程 1 恢复执行最后一步 \texttt{table[slot] = x}，直接把刚才写入的 \texttt{y} 覆盖抹去！
+\end{enumerate}
+两段代码均“正常”返回，可节点 \texttt{y}（键值 \textbf{37}）却彻底悬空丢失——一场静默的数据灾难就此发生！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_concurrent_hash_race.jpg}
+\caption{并发哈希表头插竞态故障（RACE BUG!）：$x=81$ 与 $y=37$ 交错读写同一桶头指针，导致 $y$ 悬空丢失\vtag}
+\label{fig:concurrent-hash-race}
+\end{figure}
+\srcnote{00:14:00--00:14:15}
+
+深究这一故障的根源，我们引出并发编程中最核心的三块基石概念（见图~\ref{fig:atomicity-critical-section} 与图~\ref{fig:mutexes-def-code}）：
+\begin{itemize}
+    \item \textbf{原子性（Atomicity）}：若一段指令序列在系统其余部分的视角下永远不会表现为“部分执行”——在任意时刻，要么序列中一条指令都未生效，要么全部指令似乎一次性同时生效——则称该序列是原子的；
+    \item \textbf{临界区（Critical Section）}与\textbf{互斥（Mutual Exclusion）}：临界区是一段访问共享数据结构的代码区域，它要求任意时刻最多只能被一个线程执行（即满足互斥性）；
+    \item \textbf{互斥锁（Mutex，Mutual Exclusion 的缩写，亦常称 Lock）}：一种提供 \texttt{lock} 与 \texttt{unlock} 接口的同步对象；当线程试图对一把已被锁定的互斥锁调用 \texttt{lock} 时，该线程会被阻塞（Block/Wait），直至持锁线程调用 \texttt{unlock} 释放为止。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_atomicity_critical_section.jpg}
+\caption{原子性（Atomicity）与临界区（Critical Section）/ 互斥（Mutual Exclusion）的严格定义\vtag}
+\label{fig:atomicity-critical-section}
+\end{figure}
+\srcnote{00:15:30--00:15:45}
+
+为哈希表的每个桶改造成包含互斥锁 \texttt{L} 与头指针 \texttt{head} 的结构体，并用 \texttt{lock(\&table[slot].L)} 与 \texttt{unlock(\&table[slot].L)} 将读取旧头指针和写入新头指针的两步包裹进临界区（见图~\ref{fig:mutexes-def-code} 与清单~\ref{lst:hash-mutex} 版本 B），即可用互斥锁在软件层合成原本硬件不具备的多指令原子性。课堂上也有同学提问能否用硬件比较并交换（Compare-and-Swap，CAS）替代锁——主讲人确认完全可行，相关无锁（Lock-Free）数据结构将在下一讲专题展开。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_mutexes_def_code.jpg}
+\caption{互斥锁定义与按桶加锁（Per-Slot Mutex）的并发哈希表临界区改造代码\vtag}
+\label{fig:mutexes-def-code}
+\end{figure}
+\srcnote{00:18:00--00:18:15}
+
+\begin{lstlisting}[language=C, caption={链地址哈希表并发插入三版本对比：无锁竞态（A）、按桶互斥锁修复（B）与无数据竞争却仍违背原子性的拆锁反例（C）}, label={lst:hash-mutex}]
+/* (A) Unsynchronized: RACE BUG (lost update when x and y hit same slot) */
+slot = hash(x->key);
+x->next = table[slot];
+table[slot] = x;
+
+/* (B) Correct per-slot mutex: atomic read-modify-write critical section */
+slot = hash(x->key);
+lock(&table[slot].L);
+x->next = table[slot].head;    // critical section
+table[slot].head = x;
+unlock(&table[slot].L);
+
+/* (C) Data-race-free YET BUGGY: split critical section breaks atomicity! */
+slot = hash(x->key);
+lock(&table[slot].L);
+x->next = table[slot].head;
+unlock(&table[slot].L);        // <-- interleaving window opens here!
+lock(&table[slot].L);
+table[slot].head = x;
+unlock(&table[slot].L);
+\end{lstlisting}
+
+用按桶互斥锁修复后，当线程 1 持有槽位锁执行头插时，企图插入 \texttt{y=37} 的线程 2 会在 \texttt{lock} 处阻塞等待，待线程 1 完成插入并释放锁后，线程 2 醒来读到已经包含 \texttt{x=81} 的最新桶头，从而把 \texttt{y} 与 \texttt{x} 双双完整挂入链表（见图~\ref{fig:concurrent-hash-mutex-nondet}）。此时主讲人抛出一记直击灵魂的课堂投票：\textbf{“加上互斥锁之后，这个哈希表是确定性的吗？”}答案斩钉截铁——\textbf{NO！}尽管最终集合里都同时包含 \texttt{x} 和 \texttt{y}，但不同调度下链表可能是 \texttt{y -> x -> ...}，也可能是 \texttt{x -> y -> ...}，内存指针序列并不相同，因而该并发哈希表\textbf{正确但非确定}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_concurrent_hash_mutex_nondet.jpg}
+\caption{加互斥锁后的并发哈希表能正确保留 $x$ 与 $y$，但链表先后次序随调度变化，因此依然是非确定性的\vtag}
+\label{fig:concurrent-hash-mutex-nondet}
+\end{figure}
+\srcnote{00:21:30--00:21:45}
+
+\subsection{确定性竞争、数据竞争、原子性违规与“良性”竞争}
+
+互斥锁明明消除了丢失更新的 Bug，却依然留下了非确定性——为了精准描述这种区别，课程把第 8 讲的\textbf{确定性竞争（Determinacy Race）}与新引入的\textbf{数据竞争（Data Race）}并排对照（见图~\ref{fig:recall-determinacy-races} 与图~\ref{fig:data-races-def}）：
+\begin{itemize}
+    \item \textbf{确定性竞争}：两条\textbf{逻辑上并行}的指令访问同一内存地址，且至少一条为写操作。无确定性竞争等价于程序在当前输入上确定性；对于本意是确定性的程序（不使用互斥锁），Cilksan 保证在任意一次输入执行中检出存在的确定性竞争。
+    \item \textbf{数据竞争}：两条\textbf{逻辑上并行且未共同持有任何一把锁}的指令访问同一内存地址，且至少一条为写操作。无数据竞争的程序必然遵守其锁纪律隐含的互斥约束，但由于竞争获取同一把锁本身就在锁变量上构成了确定性竞争，\textbf{凡是带锁的程序在意图上都是非确定性的，因而会使 Cilksan 的完备检测保证失效！}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_recall_determinacy_races.jpg}
+\caption{回顾确定性竞争定义：无确定性竞争即保证确定性，且对无锁程序受 Cilksan 完备检测保障\vtag}
+\label{fig:recall-determinacy-races}
+\end{figure}
+\srcnote{00:23:15--00:23:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_data_races_def.jpg}
+\caption{数据竞争定义（逻辑并行且无公共持有锁）及重要警示：使用互斥锁会令程序有意非确定并使 Cilksan 保证失效\vtag}
+\label{fig:data-races-def}
+\end{figure}
+\srcnote{00:24:15--00:24:30}
+
+更耐人寻味的是，“数据竞争”与“并发 Bug”之间既非充分条件，也非必要条件！课程一正一反给出了两记精妙反例：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_no_data_races_neq_no_bugs.jpg}
+\caption{反例一（无数据竞争 $\ne$ 无 Bug）：将读旧头指针与写新头指针拆成两个独立锁区间，依然丢失节点更新\vtag}
+\label{fig:no-data-races-neq-no-bugs}
+\end{figure}
+\srcnote{00:26:45--00:27:00}
+
+\begin{warningbox}{反例一：为何“零数据竞争”依然可能藏着致命并发 Bug？}
+观察图~\ref{fig:no-data-races-neq-no-bugs} 与清单~\ref{lst:hash-mutex} 的版本 C：程序员确实在每次读写 \texttt{table[slot].head} 时都持有了同一把锁 \texttt{L}，严格满足“无数据竞争”定义；但他误把两行语句拆进了两段分开的 \texttt{lock/unlock} 之间！这导致线程 2 可以堂而皇之地插足在线程 1 释放第一把锁和抢到第二把锁的空隙里，最终重演节点丢失惨剧。这被称为\textbf{原子性违规（Atomicity Violation）}——虽然无数据竞争不能保证无 Bug，但互斥锁的正确存在至少说明作者认真思考过并发保护，而意外出现的数据竞争则极高概率意味着真 Bug。
+\end{warningbox}
+
+反过来，\textbf{存在数据竞争也不一定意味着存在 Bug}——这就是所谓的\textbf{“良性”竞争（“Benign” Races）}（见图~\ref{fig:benign-races-digits}）。考虑这样一个问题：给定一个由数字 0--9 构成的数组 $A$，统计其中出现过哪些数字，存入长度为 \textbf{10} 的标志数组 \texttt{digits[0..9]} 中。初始化全 0 后，我们用 \texttt{cilk\_for} 并行扫描数组 $A$，对每个元素直接执行 \texttt{digits[A[i]] = 1}。当数组里存在多个重复的 6 时，不同处理器会同时向 \texttt{digits[6]} 写入 1——不持公共锁且均为写，严格构成数据竞争！但由于写入常量 1 是\textbf{幂等操作（Idempotent）}（写一次与写一百次结果完全等价，且绝不会把 1 改回 0），只要底层写入本身是原子的，无论谁先谁后，最终结果恒定无误。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_benign_races_digits.jpg}
+\caption{反例二（“良性”竞争）：并行标记数组出现数字（\texttt{digits} 长 10）的幂等写入，及底层非原子写入架构警示\vtag}
+\label{fig:benign-races-digits}
+\end{figure}
+\srcnote{00:32:00--00:32:15}
+
+\begin{warningbox}{为何课程给“良性”二字打上引号？警惕字节撕裂与工具盲区！}
+主讲人特别强调，良性竞争的正确性推理往往比表面复杂得多：图~\ref{fig:benign-races-digits} 底部的黄色警示明确指出，该代码\textbf{仅在硬件保证数组元素写入是原子操作时才成立}。在 x86 上对对齐的 \texttt{int} 甚至单字节写通常是原子的，但在某些旧架构上对单字节写入，或者在 C++ 中把 \texttt{digits} 换成紧凑位掩码（如 \texttt{std::vector<bool>} 底层做“读字节--按位或--写回字节”），看似一行 C 代码底层却会被拆成非原子的读-改-写，导致相邻位互相踩踏！此外，Cilksan 并不知道某处竞争是“良性”的；虽然你可以局部关闭 Cilksan 检测（或像 Intel 商业工具 Cilkscreen 那样借助 \textbf{fake locks} 机制标注意图；OpenCilk 对带锁程序的更强竞态分析仍在演进中），但贸然屏蔽检测器极易漏放真正的缺陷。
+\end{warningbox}
+
+\begin{table}[H]
+\centering
+\caption{确定性竞争、数据竞争、原子性违规与“良性”竞争四维对比表}
+\label{tab:race-taxonomy}
+\small
+\begin{tabular}{@{}p{2.5cm}p{3.6cm}p{2.3cm}p{5.4cm}@{}}
+\toprule
+\textbf{竞态 / 缺陷类型} & \textbf{触发条件} & \textbf{是否必导致错误} & \textbf{典型案例与工具检测特性} \\
+\midrule
+确定性竞争（Determinacy Race） & 逻辑并行访问同地址且至少一写（不论是否持锁） & 否（仅破坏确定性） & 加锁并发哈希表仍存在；无锁程序可由 Cilksan 完备检出 \\
+数据竞争（Data Race） & 逻辑并行、\textbf{无公共持有锁}、同地址且至少一写 & 高度可疑，但非绝对 & 无锁哈希表头插丢失节点；加锁后即令 Cilksan 保证失效 \\
+原子性违规（Atomicity Violation） & 虽无数据竞争，但复合逻辑被拆入多个独立锁区间 & 是（逻辑不变量破损） & 哈希表头插读与写拆成两次 \texttt{lock/unlock}，依然丢节点 \\
+“良性”竞争（Benign Race） & 故意无锁并发执行幂等且硬件原子的单调写 & 仅在满足硬件原子前提时为否 & \texttt{digits[A[i]] = 1}；若退化为位掩码或非原子字节写立即出错 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+我们借并发哈希表完整厘清了互斥锁、临界区与原子性的关系，并划清了确定性竞争、数据竞争、原子性违规与“良性”竞争的四道分界线。明白互斥锁“能做什么、不能做什么”之后，下一节我们揭开黑盒，直探互斥锁在 x86 汇编与操作系统调度层的底层实现艺术。
+
+% ============================================================================
+\section{互斥锁底层实现：自旋锁、让出锁与竞争式自适应锁}
+\label{sec:mutex-impl}
+% ============================================================================
+
+在动手写汇编之前，必须先俯瞰互斥锁设计的全貌。不同的系统负载对锁有着截然不同的诉求，课程将其归纳为互斥锁实现的\textbf{三大正交属性轴}（见图~\ref{fig:mutex-properties} 与表~\ref{tab:mutex-axes}）：
+\begin{enumerate}
+    \item \textbf{让出 vs 自旋（Yielding vs. Spinning）}：当锁已被占用而阻塞时，让出型互斥锁把 CPU 控制权交还给操作系统调度器，允许核心转去跑其他就绪线程；自旋型互斥锁则霸占当前核心原地空转轮询，持续消耗时钟周期。
+    \item \textbf{可重入 vs 不可重入（Reentrant vs. Nonreentrant）}：可重入锁允许已经持有该锁的线程在嵌套临界区内再次获取同一把锁（内部维护持有计数）；不可重入锁结构更简单，一旦持锁线程试图二次加锁便立即自锁（Deadlock）。
+    \item \textbf{公平 vs 不公平（Fair vs. Unfair）}：公平锁把阻塞线程排入先进先出（FIFO）队列，解锁时严格唤醒等待最久的线程；不公平锁则允许任意争抢线程插队获锁，换取更高吞吐与更好缓存热度的代价是可能诱发饥饿。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_mutex_properties.jpg}
+\caption{互斥锁设计的三大正交属性轴：让出/自旋、可重入/不可重入、公平/不公平\vtag}
+\label{fig:mutex-properties}
+\end{figure}
+\srcnote{00:36:30--00:36:45}
+
+\begin{knowledgebox}{工程反直觉：为何默认应首选“不可重入锁”而非“可重入锁”？}
+初学者直觉上总觉得“让出 + 可重入 + 公平”集万千宠爱于一身，应该永远最好。但主讲人特别针对可重入性泼了一盆清醒的冷水：将锁改成可重入会深刻改变临界区的不变量语义——如果内层函数假定自己独占数据结构并破坏了外层正在维护的中间状态，嵌套重入将酿成极难察觉的逻辑灾难。因此，\textbf{绝大多数工程场景默认应当选用更简单、更严格的不可重入互斥锁}：一旦你不小心在同一线程内二次加锁，程序立刻卡死暴露缺陷，反而比带着破损不变量悄悄跑下去安全得多！只有经过严密论证确实需要重入语义时，才审慎启用可重入锁。
+\end{knowledgebox}
+
+\subsection{从 x86 汇编自旋锁到让出锁：硬件原子原语与延迟代价}
+
+抛开操作系统封装，一把最简单的\textbf{自旋互斥锁（Simple Spinning Mutex）}在 x86 汇编下竟然只需寥寥十余行代码（见图~\ref{fig:simple-spinning-mutex} 与清单~\ref{lst:x86-spin-mutex}）。约定内存标志位 \texttt{mutex} 为 0 表示空闲、为 1 表示被占，整个加解锁流程由三段标签组成：
+\begin{itemize}
+    \item \texttt{Spin\_Mutex}（只读轮询段）：反复执行 \texttt{cmp 0, mutex} 探测锁是否空闲；若等于 0 则跳入 \texttt{Get\_Mutex} 尝试抢锁，否则执行 \texttt{pause} 后跳回继续原地打转；
+    \item \texttt{Get\_Mutex}（原子抢锁段）：把 1 载入寄存器 \texttt{\%eax}，紧接着执行最关键的 \texttt{xchg mutex, \%eax}——这是 x86 提供的\textbf{内存与寄存器原子交换指令}（自带隐式总线/缓存锁语义）。交换完成后，若换回 \texttt{\%eax} 的旧值为 0，证明就在原子交换那一瞬锁确实仍处于空闲状态、抢锁大功告成，顺序滑入临界区；若旧值非 0，说明另一核抢先一步把 1 换进去了，只能跳回 \texttt{Spin\_Mutex} 重新等待；
+    \item \texttt{Critical\_Section}（临界区与释放段）：安全执行共享数据读写，离开时只需一条简单的 \texttt{mov 0, mutex} 清零即释放锁。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_simple_spinning_mutex.jpg}
+\caption{简单 x86 汇编自旋互斥锁实现：\texttt{pause} 防止乱序流水线过度推测，\texttt{xchg} 原子交换实现无竞态抢锁\vtag}
+\label{fig:simple-spinning-mutex}
+\end{figure}
+\srcnote{00:42:15--00:42:30}
+
+\begin{lstlisting}[caption={x86 AT\&T 语法简单自旋锁实现（将第 4 行 \texttt{pause} 替换为 \texttt{call pthread\_yield} 即得简单让出锁）}, label={lst:x86-spin-mutex}]
+Spin_Mutex:
+    cmp 0, mutex       ; Check if mutex is free (read-only test)
+    je  Get_Mutex
+    pause              ; x86 hint to unconfuse out-of-order pipeline
+                       ; (replace with `call pthread_yield` for yielding mutex)
+    jmp Spin_Mutex
+Get_Mutex:
+    mov 1, %eax
+    xchg mutex, %eax   ; Atomic exchange between memory and register
+    cmp 0, %eax        ; Test if old value was 0 (acquired!)
+    jne Spin_Mutex     ; Someone beat us; go back and spin
+Critical_Section:
+    <critical-section code>
+    mov 0, mutex       ; Release mutex
+\end{lstlisting}
+
+\begin{importantbox}{清单~\ref{lst:x86-spin-mutex} 中暗藏的两处体系结构精妙设计}
+\begin{enumerate}
+    \item \textbf{为何要先 \texttt{cmp} 轮询再 \texttt{xchg}，而不是直接在循环里死磕 \texttt{xchg}？}先用只读比较（Test-and-Test-and-Set）等待，能让等待核心的缓存行安稳停留在共享态（Shared），避免多核疯狂发起排他写所有权争夺把缓存一致性总线打瘫。
+    \item \textbf{神秘的 \texttt{pause} 指令究竟在干什么？}从指令集语义看，\texttt{pause} 不过是一条升级版空操作（NOP）；但在现代超标量乱序执行 CPU 中，若没有 \texttt{pause}，分支预测器会盲目推测循环永远继续，把成百上千次对 \texttt{mutex} 的推测加载塞满重排序缓冲与访存流水线，等到锁真正释放时触发猛烈的内存顺序违例流水线冲刷（Memory Order Violation Flush）！插入 \texttt{pause} 就是向微架构发出明确提示：此处正在自旋等待，请放慢推测、节省功耗并避免锁释放时的惨重流水线清零惩罚。
+\end{enumerate}
+\end{importantbox}
+
+自旋锁响应极快，但缺陷一目了然：如果持锁者还要干很久（甚至被操作系统切走了），自旋线程就会在核心上干烧海量宝贵 CPU 周期做无用功。只需把清单~\ref{lst:x86-spin-mutex} 里的 \texttt{pause} 一行替换成 \texttt{call pthread\_yield}（见图~\ref{fig:simple-yielding-mutex}），便摇身变为\textbf{简单让出互斥锁（Simple Yielding Mutex）}：一旦发现锁被占用，立刻主动交出当前时间片，让操作系统调度其他就绪线程干活。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_simple_yielding_mutex.jpg}
+\caption{简单让出互斥锁：仅将自旋循环中的 \texttt{pause} 替换为 \texttt{call pthread\_yield}，阻塞时即刻让出时间片\vtag}
+\label{fig:simple-yielding-mutex}
+\end{figure}
+\srcnote{00:45:15--00:45:30}
+
+可让出锁并非包治百病的银弹！它同时带来两重惨痛代价：一是\textbf{计算开销高昂}——自旋一圈只需寥寥几个周期，而一次完整的线程上下文切换（Context Switch）动辄消耗数千乃至上万时钟周期；如果锁其实几拍后就会释放，让出再切回反而白烧了成千上万倍的周期！二是\textbf{唤醒延迟剧增}——一旦交出时间片，直到操作系统下一次把该线程重新调度回来，可能已经过去数十万倍于单圈自旋的时间！
+
+\subsection{竞争式互斥锁（Competitive Mutex）：先旋后让的在线最优解}
+
+我们面临一对尖锐的矛盾目标：既想在锁释放后第一时间抢到手（极低延迟），又不想在漫长等待中空耗 CPU（极少浪费周期）。破局思路水到渠成——\textbf{先自旋一会儿，如果还没等到，再让出 CPU（Spin-then-Yield）}！这就是工业界通用互斥锁广泛采用的\textbf{竞争式互斥锁（Competitive Mutex）}（见图~\ref{fig:competitive-mutex}）。
+
+关键问题随之而来：\textbf{到底应该自旋多久再让出？}这正是经典的在线算法“滑雪板租买问题（Ski-Rental Problem）”在系统工程中的完美化身！设一次线程上下文切换的总开销为 $C$，锁从此刻起实际还要经过时间 $t$ 才被释放（算法事先不知 $t$）。如果上帝视角（离线最优算法）知道 $t$：当 $t < C$ 时最优策略是一直自旋（代价 $t$），当 $t \ge C$ 时最优策略是立刻让出（代价 $C$），故离线最优代价为 $T_{\text{opt}}(t) = \min(t, C)$。
+
+如果我们设定确定性阈值——\textbf{恰好自旋等于一次上下文切换的时长 $C$，到期仍未获锁则让出}：
+\begin{itemize}
+    \item 若锁在自旋期间释放（$t \le C$），总代价就是 $t = T_{\text{opt}}(t)$，\textbf{严格达到最优}；
+    \item 若锁在让出之后释放（$t > C$），我们付出了自旋代价 $C$ 加上切换代价 $C$ 共 $2C$，而离线最优也要付 $C$，故总代价至多为最优值的 \textbf{2x}（2 倍竞争比）！
+\end{itemize}
+Karlin 等人（\texttt{[KMMO94]}）进一步证明，若将切换阈值按特定指数分布随机化，期望竞争比还可从 $2$ 压低至 $e/(e-1) \approx \text{\textbf{1.58}}$：
+\begin{equation}
+\label{eq:competitive-ratio}
+T_{\text{det}}(t) \;\le\; 2 \cdot \min(t, C) \;=\; 2 \cdot T_{\text{opt}}(t),
+\qquad
+\frac{\mathbb{E}[T_{\text{rand}}(t)]}{T_{\text{opt}}(t)} \;\le\; \frac{e}{e - 1} \;\approx\; 1.58.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $C$ 为一次上下文切换（让出并恢复）的开销，$t$ 为锁从当前时刻至被释放的未知等待时长；
+    \item $T_{\text{opt}}(t) = \min(t, C)$ 为离线全知最优算法的等待代价；
+    \item $T_{\text{det}}(t)$ 为自旋时长等于 $C$ 时的确定性在线算法代价（2-竞争），$T_{\text{rand}}(t)$ 为随机化阈值算法 \texttt{[KMMO94]} 的期望代价（约 1.58-竞争）。
+\end{itemize}
+不过主讲人从实战出发指出：高质量随机数生成本身开销不菲，而 $2$ 与 $1.58$ 之间的常数差距相对有限，因此在真实系统中，简洁直观的“自旋约一次上下文切换时间后让出”的 \textbf{2x} 确定性策略已非常实用。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_competitive_mutex.jpg}
+\caption{竞争式自适应互斥锁：自旋一次上下文切换时长可保 2 倍竞争比，随机化算法 \texttt{[KMMO94]} 达 $e/(e-1)\approx 1.58$\vtag}
+\label{fig:competitive-mutex}
+\end{figure}
+\srcnote{00:48:45--00:49:00}
+
+\begin{table}[H]
+\centering
+\caption{互斥锁三大设计轴与主要实现策略工程权衡对照表}
+\label{tab:mutex-axes}
+\small
+\begin{tabular}{@{}p{2.3cm}p{2.7cm}p{4.3cm}p{4.5cm}@{}}
+\toprule
+\textbf{设计轴} & \textbf{具体选项} & \textbf{核心优势} & \textbf{主要代价 / 适用边界} \\
+\midrule
+等待方式 & 自旋锁（Spinning） & 无内核切换，极低获取延迟 & 长临界区空烧核心；适合极短临界区且核数充裕 \\
+等待方式 & 让出锁（Yielding） & 阻塞即释放 CPU 给其他线程 & 单次切换耗数千周期，唤醒延迟大 \\
+等待方式 & 竞争式（Spin-Yield） & 兼顾短等低延迟与长等低功耗 & 自旋时长 $\approx C$ 保 \textbf{2x} 最优（随机化 \textbf{1.58}） \\
+重入语义 & 不可重入（默认推荐） & 语义清晰，重复加锁立刻暴露 Bug & 禁止同线程嵌套重入同一锁 \\
+重入语义 & 可重入（Reentrant） & 允许同线程嵌套调用持锁函数 & 极易隐蔽破坏外层临界区不变量，慎用 \\
+唤醒顺序 & 公平 vs 不公平 & 公平（FIFO）防饥饿；不公平吞吐高 & 公平锁唤醒刚休眠线程常致缓存冷启动与锁护航 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+揭开互斥锁的底层面纱后，我们看到了硬件原子原语 \texttt{xchg}、微架构提示 \texttt{pause} 与在线竞争式自旋-让出策略的精妙结合。然而，哪怕你手握全世界实现得最完美的互斥锁，在多锁与多线程组合使用时依然潜伏着三大著名的“锁异常（Locking Anomalies）”——下一节，我们首先直面最臭名昭著的\textbf{死锁（Deadlock）}。
+
+% ============================================================================
+\section{锁异常之一：死锁三要素、线性锁序定理与 Cilk 单锁死锁}
+\label{sec:deadlock}
+% ============================================================================
+
+从某种意义上说，\textbf{死锁（Deadlock）}是性能工程的终极深渊——程序吞吐直接归零，所有涉事线程永远卡死在相互等待中不再向前迈出半步。只要程序需要同时持有两把及以上互斥锁，死锁的风险便如影随形。
+
+\subsection{死锁三大必要条件与“饥饿的哲学家”}
+
+最经典的最小死锁案例只需两个线程和两把锁 $A, B$（见图~\ref{fig:deadlock-two-threads}）：线程 1 先锁 $A$ 再锁 $B$，线程 2 先锁 $B$ 再锁 $A$。只要线程 1 刚拿住 $A$ 时线程 2 恰好拿住了 $B$，接下来双方都死等对方手里那把锁，而谁也走不到自己的 \texttt{unlock}，系统瞬间永久僵死。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_deadlock_two_threads.jpg}
+\caption{双线程双锁经典死锁：线程 1 按 $A \to B$、线程 2 按 $B \to A$ 顺序加锁，交错后彼此永久阻塞\vtag}
+\label{fig:deadlock-two-threads}
+\end{figure}
+\srcnote{00:50:30--00:50:45}
+
+理论归纳表明，死锁的发生必须同时凑齐\textbf{3}个必要条件（见图~\ref{fig:conditions-for-deadlock}）：
+\begin{enumerate}
+    \item \textbf{互斥（Mutual Exclusion）}：每个线程对其占有的资源声明排他控制权；
+    \item \textbf{不可抢占（Nonpreemption）}：线程在用完所持资源前不会被迫交出，其他线程不能硬抢；
+    \item \textbf{循环等待（Circular Waiting）}：存在一个线程等待环，环上每个线程都在等待下一个线程所持有的资源。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_conditions_for_deadlock.jpg}
+\caption{死锁发生的三大必要条件：互斥、不可抢占与循环等待（破除其一即可根绝死锁）\vtag}
+\label{fig:conditions-for-deadlock}
+\end{figure}
+\srcnote{00:51:45--00:52:00}
+
+既然三者缺一不可，根治死锁的思路就是打碎其中之一：互斥正是我们为了保护数据正确性而刻意引入的，无法放弃；允许强行抢占锁（Preemptable Mutex）比可重入锁还难写难证（不过第 7 节的事务内存会通过回滚巧妙重拾抢占能力！）；因此，常规锁编程几乎清一色瞄准打破第三条——\textbf{消除循环等待}。
+
+计算机科学两位先驱 Tony Hoare 与 Edsger Dijkstra 留下的\textbf{哲学家就餐问题（Dining Philosophers）}（见图~\ref{fig:starving-philosophers}）生动演绎了循环等待的威力：圆桌旁坐着 $n$ 位（图中 $n=\text{\textbf{5}}$）爱思考的哲学家，每人面前一碗面条，但为了省成本，餐厅总共只摆了 $n$ 根而非 $2n$ 根筷子，相邻两人共用一根。每人吃面都需要同时拿起左手边 \texttt{chopstick[i]} 与右手边 \texttt{chopstick[(i+1)\%n]} 两根筷子。平时大家错峰思考与进餐，相安无事；可一旦某天全部 5 位哲学家同时饿了、齐刷刷抓起左手边的筷子，再伸手抓右手边时全都被邻居占着——“就餐的哲学家”瞬间沦为永远动弹不得的\textbf{“饥饿的哲学家（Starving Philosophers）”}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_starving_philosophers.jpg}
+\caption{饥饿的哲学家（$n=5$）：所有人同时拿起左手筷子再等右手筷子，形成完美循环等待死锁\vtag}
+\label{fig:starving-philosophers}
+\end{figure}
+\srcnote{00:54:45--00:55:00}
+
+\subsection{线性锁序防死锁定理与 Cilk 单锁死锁陷阱}
+
+如何从数学上彻底消灭循环等待？答案是一条异常简洁、威力无穷的\textbf{线性锁序定理（Preventing Deadlock Theorem）}（见图~\ref{fig:preventing-deadlock-theorem}）：将系统所有互斥锁排成一个严格的线性全序，并强制规定——\textbf{任何线程在已持有锁 $L_i$ 的前提下，只允许继续申请排序严格更大的锁 $L_j$（递增顺序加锁）}：
+\begin{equation}
+\label{eq:linear-lock-order}
+L_1 \prec L_2 \prec \cdots \prec L_n, \qquad
+\text{持有 } L_i \text{ 且申请 } L_j \;\Longrightarrow\; L_i \prec L_j
+\quad\Longrightarrow\quad
+\text{若成环则必有 } L_{\max} \prec L\text{（矛盾）}.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $L_1, L_2, \dots, L_n$ 为系统中全部互斥锁按全局严格全序 $\prec$ 排列后的编号；
+    \item $L_{\max}$ 为假设存在的等待环上所有线程所持有的“最大编号”锁，$L$ 为该线程正在等待的下一把锁。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_preventing_deadlock_theorem.jpg}
+\caption{线性锁序防死锁定理及三行反证法证明：环上最大锁 $L_{\max}$ 绝不可能去等待更大的锁 $L$\vtag}
+\label{fig:preventing-deadlock-theorem}
+\end{figure}
+\srcnote{00:56:00--00:56:15}
+
+\begin{importantbox}{三行反证法的精髓与“反常规哲学家”破环法}
+定理的证明堪称算法优雅典范：假设存在一个等待环，考察环中持有全局编号最大那把锁 $L_{\max}$ 的线程；既然它在环上阻塞，它一定在等待环中下一个线程所持有的某把锁 $L$；依据递增申请纪律必然有 $L_{\max} \prec L$，但这与 $L_{\max}$ 是环中最大锁的定义直接矛盾！故等待环绝不可能存在。
+
+将定理套用到哲学家就餐问题（见图~\ref{fig:dining-philosophers-fix}），只需给 $n$ 根筷子按 $0, 1, \dots, n-1$ 编号，要求第 $i$ 位哲学家总是先锁编号较小者、再锁编号较大者：
+\begin{equation}
+\label{eq:dining-order}
+\text{先申请 } \text{chopstick}\bigl[\min(i,\,(i+1)\bmod n)\bigr], \qquad
+\text{再申请 } \text{chopstick}\bigl[\max(i,\,(i+1)\bmod n)\bigr].
+\end{equation}
+其中：
+\begin{itemize}
+    \item $i \in \{0, 1, \dots, n-1\}$ 为哲学家编号，$n$ 为哲学家及筷子总数（图示 $n=5$）；
+    \item $\min(i, (i+1)\bmod n)$ 与 $\max(i, (i+1)\bmod n)$ 确保前 $n-1$ 位哲学家照旧“先左后右”，唯独编号 $n-1$ 的最后一位“反常规者（Non-conformist）”反过来先抢 0 号筷子再抢 $n-1$ 号筷子，单凭一人之力便彻底斩断圆桌死环！
+\end{itemize}
+\end{importantbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_dining_philosophers_fix.jpg}
+\caption{哲学家就餐问题的线性锁序解法：按 $\min/\max$ 编号递增拿筷子，边界哲学家反向拿筷彻底破环\vtag}
+\label{fig:dining-philosophers-fix}
+\end{figure}
+\srcnote{00:57:15--00:57:30}
+
+听到这里，你可能会松一口气：“既然死锁需要循环等待，那我整个程序只用\textbf{一把锁}岂不就高枕无忧了？”——大错特错！在 Cilk 任务并行框架下，\textbf{哪怕只有一把用户级互斥锁，照样能精准造出死锁！}（见图~\ref{fig:deadlocking-cilk-one-lock}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_deadlocking_cilk_one_lock.jpg}
+\caption{Cilk 单锁死锁陷阱与三条黄金戒律：主干跨 \texttt{cilk\_sync} 持有锁 $L$，与子任务 \texttt{foo()} 形成“锁--同步”隐式死环\vtag}
+\label{fig:deadlocking-cilk-one-lock}
+\end{figure}
+\srcnote{01:00:00--01:00:15}
+
+\begin{warningbox}{Cilk 单锁死锁铁律：绝不允许跨 \texttt{cilk\_sync} 持有互斥锁！}
+剖析图~\ref{fig:deadlocking-cilk-one-lock} 中的短短十行代码：\texttt{main()} 先 \texttt{cilk\_spawn foo()}，接着获取锁 \texttt{L}，在\textbf{尚未解锁}时执行 \texttt{cilk\_sync}，最后才 \texttt{unlock(\&L)}；而子任务 \texttt{foo()} 内部也要获取并释放同一把锁 \texttt{L}。只要某空闲工作线程抢先窃取了 \texttt{main()} 的延续并率先拿到锁 \texttt{L}（步骤 1），随后 \texttt{foo()} 在申请 \texttt{L} 时被阻塞（步骤 2），而 \texttt{main()} 紧接着撞上 \texttt{cilk\_sync} 必须死等 \texttt{foo()} 返回（步骤 3）——用户显式锁 \texttt{L} 与 \texttt{cilk\_sync} 隐式同步屏障联手构成了一个两节点死锁环！
+
+因此，在 Cilk 中使用锁必须严守三条底线：（1）\textbf{绝不跨越 \texttt{cilk\_sync} 持锁}；（2）\textbf{仅在单个串行链（Strand）内部加锁并释放}；（3）如白银法则所言，能不用锁就尽量不用锁。
+\end{warningbox}
+
+\subsection{本章小结}
+
+死锁源自互斥、不可抢占与循环等待三者的合谋，常规锁代码靠全局线性锁序破环，而在 Cilk 中还必须警惕 \texttt{cilk\_sync} 充当隐式同步边制造单锁死锁。接下来，我们看第二种更阴险的锁异常——程序明明“还在往前走”，多核吞吐却崩塌成单核串行的\textbf{锁护航（Convoying）}。
+
+% ============================================================================
+\section{锁异常之二：锁护航（Convoying）与 MIT-Cilk 启动期性能缺陷}
+\label{sec:convoying}
+% ============================================================================
+
+如果说死锁像高速路彻底封路，那么\textbf{锁护航（Convoying）}就是整条高速路所有车辆排成一列长龙、贴着保险杠以龟速逐辆过收费站——程序并没有彻底卡死，仍在缓慢取得进展，但多核并行效率却遭受毁灭性打击。
+
+\subsection{锁护航的定义与 MIT-Cilk 早期真实性能 Bug}
+
+严格而言，\textbf{锁护航是指多个同等优先级的线程反复争抢同一把互斥锁的现象}（见图~\ref{fig:convoying-mit-cilk}）。每次一个线程试图加锁失败并阻塞，它就被迫交出剩余调度时间片并触发昂贵的上下文切换，随后被排进等待长队，周而复始地将本应并行的执行流拧成缓慢蠕动的串行车队。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_convoying_mit_cilk.jpg}
+\caption{锁护航定义与早期 MIT-Cilk 工作窃取启动期性能 Bug：空闲窃贼集体汇聚在初始工作线程队列锁上\vtag}
+\label{fig:convoying-mit-cilk}
+\end{figure}
+\srcnote{01:02:15--01:02:30}
+
+主讲人分享了一个发生在早期 \textbf{MIT-Cilk} 运行时自身身上的经典真实性能缺陷！在早期的随机工作窃取调度器实现中，每个工作线程的双端队列（Deque）由一把简单的阻塞式互斥锁保护：当一名空闲窃贼（Thief）随机挑中一名受害者（Victim）准备偷任务时，它会先调用阻塞式 \texttt{lock()} 获取受害者队列的锁——若队列为空，立刻解锁并重新随机挑人；若队列有活可偷，就偷走最顶端任务帧再解锁。
+
+这套逻辑平时运转正常，却在\textbf{程序刚启动的那一刻}暗藏雪崩陷阱（见图~\ref{fig:convoy-diagram}，图中展示了 \textbf{6} 名工作线程）：
+\begin{enumerate}
+    \item 程序伊始，只有 1 号工作线程（蓝色忙碌）的队列里装有初始主任务，其余 2--6 号共 5 名工作线程全是空闲状态（绿色）；
+    \item 所有空闲窃贼随机抽签：抽到空队列的瞬间解锁重抽（速度极快），而一旦某名窃贼（如 3 号）抽中了唯一非空的 1 号队列并拿到锁开始执行偷帧操作，由于实际窃取开销相对较大，3 号会握着 1 号的锁持续一阵子；
+    \item 就在 3 号忙着偷帧的窗口期里，其他原本抽到空队列的窃贼（2、4、5、6 号）高速重抽，很快接二连三撞到 1 号队列上，并全部在阻塞式 \texttt{lock()} 处卡住排成长队！
+\end{enumerate}
+转眼之间，全部空闲核心像飞蛾扑火般全数粘死在 1 号线程的队列锁上，原本指数级扩散的并发任务分发硬生生退化成一个个窃贼排队串行从 1 号手里领活的惨烈护航！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_convoy_diagram.jpg}
+\caption{MIT-Cilk 六线程启动期锁护航演变终态：2、4、5、6 号窃贼全部阻塞在 1 号队列锁上串行排队\vtag}
+\label{fig:convoy-diagram}
+\end{figure}
+\srcnote{01:05:15--01:05:30}
+
+\subsection{用非阻塞 \texttt{try\_lock()} 一举瓦解护航车队}
+
+拆掉这场护航车队的手术刀出人意料地简洁：放弃阻塞式 \texttt{lock()}，改用\textbf{非阻塞尝试加锁原语 \texttt{try\_lock()}}（见图~\ref{fig:solving-convoying-trylock}）！\texttt{try\_lock()} 同样尝试原子获取互斥锁，并返回一个布尔标志指示成败；不同之处在于，\textbf{一旦发现锁已被他人持有，它绝不阻塞挂起，而是立即返回失败标志！}
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_solving_convoying_trylock.jpg}
+\caption{化解锁护航的利器：改用非阻塞 \texttt{try\_lock()}，窃取遇锁即退并重新随机选择其他受害者\vtag}
+\label{fig:solving-convoying-trylock}
+\end{figure}
+\srcnote{01:06:30--01:06:45}
+
+在 Cilk Plus 及后续的 OpenCilk 实现中，窃贼把 \texttt{lock()} 换成 \texttt{try\_lock()} 后，规则变得无比清爽：无论是撞上空队列还是撞上正在被别的窃贼锁定的队列，都绝不原地干等排队，而是马上掉头随机去偷别的工作线程！这样一来，一旦 3 号偷到一半任务变成忙碌线程，游走中的其他窃贼立刻就能分散去偷 3 号，任务重新以二叉树指数速度瞬间铺满全芯片核心。
+
+\begin{practicebox}{死锁 vs 锁护航的识别边界与 \texttt{try\_lock()} 适用场景}
+死锁的特征是\textbf{零前向进展}（CPU 占用跌零或全核永动空转且任务永不结束）；锁护航则是\textbf{有进展但扩展性断崖式暴跌}（程序终能跑完，但核数越多，排队与切换开销越剧烈）。每当你设计高并发的随机负载均衡、工作窃取或连接池分配器时，若存在多个等价候选目标，切忌对单个热点目标死磕阻塞式 \texttt{lock()}——用 \texttt{try\_lock()} 实现“遇忙即换目标”的散射退避，是根治锁护航的教科书级架构手法。
+\end{practicebox}
+
+\subsection{本章小结}
+
+MIT-Cilk 启动期锁护航的真实案例提醒我们：阻塞式锁在热点汇聚时会把并行任务分发压扁成串行长队，而非阻塞 \texttt{try\_lock()} 配合随机重试能让争抢瞬间分流瓦解。但如果所有线程逻辑上都\textbf{不得不访问同一个唯一共享变量}（没有别的目标可换），哪怕换上再快的自旋锁也会撞上第三种锁异常——下一节，我们用数学模型定量刻画\textbf{锁争用（Contention）}与\textbf{束缚时间（Bondage）}。
+
+% ============================================================================
+\section{锁异常之三：锁争用（Contention）与含束缚时间 B 的调度界}
+\label{sec:contention-bondage}
+% ============================================================================
+
+锁护航尚可通过“换个目标偷”绕开，可当所有并行任务的核心计算步骤都被迫挤过同一扇窄门时，就构成了最直接的性能杀手——\textbf{锁争用（Lock Contention）}。
+
+\subsection{从并行求和竞态到自旋锁彻底抹杀并行度}
+
+考察一个再朴素不过的数组归约求和程序（见图~\ref{fig:summing-cilk-work-span}）：给定长度为 $n = \text{\textbf{1000000}}$（一百万）的数组 \texttt{myArray[n]}，循环对每个元素调用耗时 $\Theta(1)$ 的 \texttt{compute(\&myArray[i])} 并累加到全局变量 \texttt{result} 中。如果我们直接把 \texttt{for} 改成 \texttt{cilk\_for}，立刻就会在 \texttt{result += ...} 处触发严重数据竞争——因为 \texttt{+=} 并非硬件单条原子指令，底层被拆成“读 \texttt{result}、做加法、写回 \texttt{result}”三步，多线程交错必定丢掉大量累加项！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_summing_cilk_work_span.jpg}
+\caption{Cilk 并行求和示例（$n = 1{,}000{,}000$）：\texttt{result += ...} 触发竞态，以及理想无锁时的工作量/跨度理论界\vtag}
+\label{fig:summing-cilk-work-span}
+\end{figure}
+\srcnote{01:09:45--01:10:00}
+
+先抛开竞态，按第 8--9 讲的理想工作量/跨度理论估算这个 \texttt{cilk\_for} 应有的加速潜力（单次 \texttt{compute} 耗时 $\Theta(1)$）：
+\begin{equation}
+\label{eq:work-span-sum}
+T_1(n) = \Theta(n), \qquad
+T_\infty(n) = \Theta(\lg n), \qquad
+T_P(n) = O\!\left(\frac{n}{P} + \lg n\right).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $n = 1{,}000{,}000$ 为数组长度，$P$ 为处理器核心数；
+    \item $T_1(n)$ 为串行总工作量，$T_\infty(n)$ 为 \texttt{cilk\_for} 分治展开树带来的对数级跨度，$T_P(n)$ 为理想贪心调度下的 $P$ 核运行时间上界。
+\end{itemize}
+
+现在，一位急于求成的程序员为了消除 \texttt{result +=} 的数据竞争，随手声明了一把 POSIX 自旋锁 \texttt{pthread\_spinlock\_t slock}，把整个累加语句用 \texttt{pthread\_spin\_lock(\&slock)} 与 \texttt{pthread\_spin\_unlock(\&slock)} 裹了起来（见图~\ref{fig:summing-mutex-contention} 与清单~\ref{lst:cilk-sum-contention}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_summing_mutex_contention.jpg}
+\caption{全局自旋锁方案引发极端锁争用：尽管 $T_\infty(n)=\Theta(\lg n)$，但全部 $n$ 次迭代被迫串行，致 $T_P(n) = \Omega(n)$\vtag}
+\label{fig:summing-mutex-contention}
+\end{figure}
+\srcnote{01:11:30--01:11:45}
+
+\begin{lstlisting}[language=C, caption={在 \texttt{cilk\_for} 内对共享累加器加全局自旋锁，引发极端锁争用导致并行度完全归零}, label={lst:cilk-sum-contention}]
+#include <pthread.h>
+int compute(const el_t *v);
+const size_t n = 1000000;
+extern el_t myArray[n];
+
+int main() {
+    int result = 0;
+    pthread_spinlock_t slock;
+    pthread_spin_init(&slock, 0);
+    cilk_for (size_t i = 0; i < n; ++i) {
+        pthread_spin_lock(&slock);
+        result += compute(&myArray[i]);   // extreme contention: serialized!
+        pthread_spin_unlock(&slock);
+    }
+    printf("The result is: %d\n", result);
+    return 0;
+}
+\end{lstlisting}
+
+结果惨不忍睹！由于一百万次迭代全部抢同一把锁 \texttt{slock}，任意时刻全芯片最多只能有一个核心在临界区里算 \texttt{compute} 并累加，其余 $P-1$ 个核心统统在门外自旋空转！哪怕形式上的工作量仍是 $\Theta(n)$、忽略锁时的形式跨度仍是 $\Theta(\lg n)$，真实 $P$ 核运行时间却彻底退化为毫无加速可言的线性下界：
+\begin{equation}
+\label{eq:contention-omega}
+T_1(n) = \Theta(n), \qquad
+T_\infty(n) = \Theta(\lg n), \qquad
+T_P(n) = \Omega(n).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $T_P(n) = \Omega(n)$ 宣告无论投入多少处理器核心 $P$，运行时间都被全局互斥锁强行钉死在 $\Omega(n)$ 量级，多核加速比不仅不超过 1，加上锁开销甚至比单核串行还慢！
+    \item （附注：哪怕把 \texttt{compute()} 挪到锁外，只锁 \texttt{result += tmp}，当 \texttt{compute()} 较轻量时，一百万次对单一共享缓存行的跨核排他写争夺仍会诱发剧烈的 MSI 缓存一致性行乒乓失效，彻底拖垮多核扩展性能。）
+\end{itemize}
+
+\subsection{含束缚时间（Bondage）的贪心调度定理及其理论局限}
+
+如何将互斥锁造成的串行化代价正式纳入第 8 讲的贪心调度理论？课程引入了一个极具画面感的新术语——\textbf{束缚时间（Bondage，记作 $B$）}，定义为\textbf{程序中所有临界区执行时间的总和}（见图~\ref{fig:scheduling-with-mutexes-bondage}）。由此，贪心调度器在带互斥锁程序上的运行时间上界顺理成章地推广为：
+\begin{equation}
+\label{eq:bondage-bound}
+T_P \;\le\; \frac{T_1}{P} + T_\infty + B.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $T_1$ 为程序总工作量，$T_\infty$ 为计算 DAG 的关键路径跨度，$P$ 为处理器核心数；
+    \item $B$（Bondage）为全程序所有临界区耗时之和——即便最坏情况下所有临界区统统彼此串行排队，额外增加的总延迟也绝不超过 $B$。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_scheduling_with_mutexes_bondage.jpg}
+\caption{含互斥锁的贪心调度上界：$T_P \le T_1/P + T_\infty + B$（$B$ 为总临界区束缚时间），及多小锁场景下界偏松的理论注记\vtag}
+\label{fig:scheduling-with-mutexes-bondage}
+\end{figure}
+\srcnote{01:12:15--01:12:30}
+
+\begin{warningbox}{束缚时间上界的理论局限，以及并行求和的正确工程解法}
+主讲人坦诚地指出了式~\ref{eq:bondage-bound} 的两大现实短板：第一，该上界在许多实际程序中\textbf{非常宽松（Weak）}——如果你的系统用几千把细粒度小锁分别保护互不相交的数据桶（例如大哈希表的按桶锁），这些临界区本来就可以高度并行，但把它们全部机械相加得到的 $B$ 却会虚高得离谱；第二，遗憾的是，学术界目前对真实复杂多锁争用的紧致理论刻画依然知之甚少。
+
+回到清单~\ref{lst:cilk-sum-contention} 的求和问题：现实工程中绝不该用一把全局锁去保护 \texttt{result +=}，而应采用\textbf{分治归约（Divide-and-Conquer Reduction）}、各线程私有局部累加器汇总，或 OpenCilk 提供的确定性超对象归约器（Reducer Hyperobject），从根源彻底消除锁争用并重回黄金法则的确定性怀抱！
+\end{warningbox}
+
+\subsection{本章小结}
+
+借助并行求和示例与含束缚时间 $B$ 的贪心调度定理，我们定量看清了锁争用如何在一瞬间将 $O(n/P + \lg n)$ 的理想并行程序打回 $\Omega(n)$ 原形。死锁、锁护航与锁争用这三大锁异常一再揭示了底层显式锁“粒度粗了争用惨、粒度细了极难写且易死锁”的两难困境。有没有一种更高层、更声明式的并发抽象能让我们跳出手工编排细粒度锁的泥潭？下一节，我们走进前沿并发机制——\textbf{事务内存（Transactional Memory）}。
+
+% ============================================================================
+\section{超越显式锁：事务内存（Transactional Memory）与算法 L}
+\label{sec:transactional-memory}
+% ============================================================================
+
+在简单的哈希表或数组求和里，加锁策略尚且一眼能看穿；可一旦面对结构高度不规则、并发访问集合在运行前无法预知的\textbf{大规模图分析（Graph Analytics）}问题，手工管理互斥锁的复杂度便瞬间飙升至人类大脑难以承受的极限。
+
+\subsection{并发图高斯消元的锁困境与事务内存抽象}
+
+考虑社交网络等大规模无向图上的\textbf{图高斯消元（Graph Gaussian Elimination）}算法（见图~\ref{fig:concurrent-graph-elim}，它与稀疏线性代数矩阵消元存在深刻同构）。每一步消去一个选定顶点 $v$ 时，算法必须先找到 $v$ 的全体邻居集合 $S = \text{neighbors}[v]$，删除顶点 $v$ 及所有与 $v$ 相连的边，再将 $S$ 中所有邻居两两直接连边形成一个全连接团（Clique）：
+\begin{equation}
+\label{eq:graph-elim-ops}
+\begin{aligned}
+S &= \text{neighbors}[v], \qquad V(G) \leftarrow V(G) \setminus \{v\}, \\[3pt]
+E(G) &\leftarrow \Bigl(E(G) \setminus \bigl\{(u,v),(v,u) : u \in S\bigr\}\Bigr)
+\;\cup\; \bigl\{(u, u') : u \in S,\; u' \in S \setminus \{u\}\bigr\}.
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $G = (V(G), E(G))$ 为待消元图的顶点集与边集，$v$ 为当前待消去的顶点；
+    \item $S = \text{neighbors}[v]$ 为 $v$ 的直接邻接点集合；消去 $v$ 后原本经由 $v$ 相距两跳的任意邻居对 $(u, u')$ 均变为直接相邻。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_concurrent_graph_elim.jpg}
+\caption{大规模图并发高斯消元难题：同时消去两个邻域可能重叠的节点时，粗粒度锁零并行、细粒度锁极易死锁\vtag}
+\label{fig:concurrent-graph-elim}
+\end{figure}
+\srcnote{01:14:30--01:14:45}
+
+现在你想在多核上并行消去图中的不同顶点（如图~\ref{fig:concurrent-graph-elim} 中同时消去绿框和橙框两位人物）。如果给整张图只加一把全局锁，立刻撞上极端锁争用、并行度归零；而如果给每个顶点或每条边加细粒度锁，由于两个被消顶点的邻域 $S_1, S_2$ 可能毫无交集，也可能部分重叠，你必须在修改前动态锁定整片未知邻域并小心维护全局锁序以防死锁——代码迅速变得晦涩臃肿、脆弱不堪。
+
+\textbf{事务内存（Transactional Memory，TM）}正是为打破这道“粗锁无并行 vs 细锁地狱”的死局而生（见图~\ref{fig:transactional-memory-atomic}）：借鉴数据库事务（Transaction）的声明式理念，程序员不再手动申请和释放锁，只需用 \texttt{atomic \{ ... \}} 关键字将整段 \texttt{Gaussian\_Eliminate(G, v)} 包裹起来，由底层运行时或硬件保证其\textbf{全有或全无的原子语义}：
+\begin{itemize}
+    \item \textbf{提交（Commit）}：若临界区执行期间未与其他事务发生冲突，所有内存修改看起来一次性原子生效；
+    \item \textbf{中止与重启（Abort \& Restart）}：一旦检测到与其他并发事务冲突，本次事务的所有内存修改彻底回滚、宛如从未发生，并重新启动执行（注意：由于图结构可能已被别处改写，重启后的事务未必走与上次完全相同的代码路径！）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_transactional_memory_atomic.jpg}
+\caption{事务内存声明式 \texttt{atomic} 图高斯消元与事务原子语义：无冲突则提交（Commit），遇冲突则中止回滚并重启（Abort/Restart）\vtag}
+\label{fig:transactional-memory-atomic}
+\end{figure}
+\srcnote{01:17:15--01:17:30}
+
+\subsection{事务内存四大核心指标、Intel TSX 教训与算法 L}
+
+设计和评估任何一套软件、硬件或混合式事务内存系统，都离不开四个核心技术定义（见图~\ref{fig:tm-definitions} 与表~\ref{tab:tm-concepts}）：
+\begin{enumerate}
+    \item \textbf{冲突（Conflict）}：两个及以上并发事务试图同时访问事务内存中的同一地址（且至少一方写入）；
+    \item \textbf{争用消解（Contention Resolution）}：发生冲突时，决策究竟让哪一方等待、哪一方中止重启，以及在什么条件下触发；
+    \item \textbf{前向进展（Forward Progress）}：系统保证能够彻底避免死锁（Deadlock）、活锁（Livelock，双方反复互相逼退重启却谁都提交不了）与饥饿（Starvation）；
+    \item \textbf{吞吐率（Throughput）}：在保证正确性与前向进展的同时，尽可能让更多不冲突的事务并发提交。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_31_tm_definitions.jpg}
+\caption{事务内存四大核心概念定义：冲突、争用消解、前向进展（防死锁/活锁/饥饿）与高并发吞吐率\vtag}
+\label{fig:tm-definitions}
+\end{figure}
+\srcnote{01:19:30--01:19:45}
+
+\begin{knowledgebox}{现实系统警示录：为何 Intel x86 TSX 硬件事务内存两代折戟？}
+事务内存的接口优雅迷人，可将其在高速乱序硬件中正确实现却极其凶险！主讲人讲述了工业界最著名的教训：虽然 Clojure（JVM 上的 Lisp 方言）等高级语言包含纯软件事务内存（STM），但作为首家尝试在大众商用 CPU 中部署硬件事务内存的巨头，\textbf{Intel 早在六七年前推出 x86 TSX 扩展}时，首代芯片上市后便爆出严重硬件缺陷，被迫推送 BIOS 微码更新将 TSX 彻底禁用；随后 Intel 宣称已在下一代架构中修复漏洞并出货数百万颗处理器，结果再度被发现存在无法容忍的正确性缺陷！截至课程录制时（2020 年），TSX 虽名义上仍留在 x86 规范里，但在真实商用硬件中几乎没有一套完整可用的可靠实现——这再次印证了并发同步系统“概念易懂、实现极难”的残酷真理。
+\end{knowledgebox}
+
+即便在纯理论与软件算法层面，既简单又能严格保证\textbf{前向进展}的事务内存协议也是近年来才取得的突破。课程最后压轴介绍了 Leiserson 等人提出的\textbf{算法 L（Algorithm L \texttt{[L16]}）}（见图~\ref{fig:algorithm-l}）。假设底层事务系统具备读写日志记录（Logging）、中止回滚（Abort/Rollback）与重启能力，算法 L 用锁机制极其精巧地融合了两大经典思想：
+\begin{itemize}
+    \item \textbf{有限所有权数组（Finite Ownership Array \texttt{[HF03]}）}：用一个固定大小的锁数组配合哈希函数 $h$，将任意内存地址 $x$ 映射为一把编号确定的锁 \texttt{lock[h(x)]}，天然赋予全体锁一个全局线性顺序！
+    \item \textbf{释放--排序--重获协议（Release-Sort-Reacquire \texttt{[L95, RFF06]}）}：平时在访问内存位置 $x$ 前贪心地非阻塞尝试获取 \texttt{lock[h(x)]}；一旦遭遇冲突（锁已被他人持有），立即按五步协议化解（见图~\ref{fig:release-sort-reacquire}）：
+    \begin{enumerate}
+        \item \textbf{回滚事务但不释放已持有的锁}（Roll back without releasing locks）；
+        \item \textbf{释放所有索引大于 $h(x)$ 的锁}（Release all locks with indexes larger than $h(x)$）；
+        \item \textbf{阻塞式获取目标锁 \texttt{lock[h(x)]}}（Acquire \texttt{lock[h(x)]}, blocking if already held）；
+        \item \textbf{按索引递增顺序重新阻塞获取第 2 步释放掉的全部锁}（Reacquire released locks in sorted order）；
+        \item \textbf{重启事务}（Restart the transaction）。
+    \end{enumerate}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_32_algorithm_l.jpg}
+\caption{算法 L（\texttt{[L16]}）总览：基于日志回滚机制，融合有限所有权数组 \texttt{[HF03]} 与释放--排序--重获 \texttt{[L95, RFF06]} 保障前向进展\vtag}
+\label{fig:algorithm-l}
+\end{figure}
+\srcnote{01:20:45--01:21:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_33_release_sort_reacquire.jpg}
+\caption{释放--排序--重获五步协议：遇冲突先回滚并只释放索引高于 $h(x)$ 的锁，再严格按递增顺序重获全部锁后重启\vtag}
+\label{fig:release-sort-reacquire}
+\end{figure}
+\srcnote{01:21:15--01:21:30}
+
+\begin{importantbox}{算法 L 的点睛之笔：如何同时击破死锁的“不可抢占”与“循环等待”？}
+把算法 L 与第 4 节的死锁三要素放在一起对照，顿时豁然开朗！
+\begin{enumerate}
+    \item \textbf{借回滚引入“可抢占性”}：普通互斥锁无法中途安全吐出锁，是因为临界区可能已经改了一半共享内存；而事务内存自带日志回滚能力，允许算法 L 在第 1--2 步干净撤回全部中间修改，从而安全释放高于 $h(x)$ 的锁——实质上等价于打破了死锁第二条件“不可抢占”！
+    \item \textbf{借排序重获回归“线性锁序”}：紧接着第 3--4 步严格按照所有权数组下标从小到大的顺序阻塞拿回 \texttt{lock[h(x)]} 及刚释放的高号锁——一旦进入阻塞等待阶段，所有线程完全遵守第 4 节的线性锁序防死锁定理！不仅彻底杜绝死锁，而且因保留了低号锁并按序阻塞拿回所需锁集合，也有效避免了传统乐观事务反复相互中止的活锁与饥饿，以惊人的简洁度实现了前向进展保障。
+\end{enumerate}
+\end{importantbox}
+
+\begin{table}[H]
+\centering
+\caption{事务内存（TM）生态与代表性方案对比表}
+\label{tab:tm-concepts}
+\small
+\begin{tabular}{@{}p{2.7cm}p{2.5cm}p{4.3cm}p{4.3cm}@{}}
+\toprule
+\textbf{方案 / 层次} & \textbf{代表系统或文献} & \textbf{核心机制与优势} & \textbf{主要局限与工程现状} \\
+\midrule
+纯软件事务内存（STM） & Clojure（JVM）等高级语言 & 借日志与多版本软件实现 \texttt{atomic}，语义干净易用 & 读写插桩日志开销高，难以直接用于极致底层 C 性能代码 \\
+硬件事务内存（HTM） & Intel x86 TSX 扩展 & 依托缓存一致性协议追踪读写集，无冲突时近零开销 & 硬件复杂度极高，Intel 两代芯片均因致命缺陷被 BIOS 禁用 \\
+算法 L 理论协议 & \texttt{[L16]}, \texttt{[HF03]}, \texttt{[L95, RFF06]} & 有限所有权数组 + 释放--排序--重获，简洁保证前向进展 & 需底层支持日志、回滚与重启；冲突时借按序阻塞杜绝活锁死锁 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+面对图高斯消元这类邻域动态变化、细粒度锁极难手工编排的并发计算，事务内存提供了声明式的 \texttt{atomic} 抽象；而 Intel TSX 的两代折戟与算法 L 借助“回滚 + 线性锁序”破局的精妙设计，再次展示了系统并发理论与硬件现实之间的深刻张力。最后一节，我们将整讲知识浓缩为一页工程速查与实战守则，并再次回到黄金与白银法则。
+
+% ============================================================================
+\section{总结与延伸：驯服非确定性并行编程的工程方法论}
+\label{sec:summary}
+% ============================================================================
+
+本讲是一趟高密度的“并发深水区求生之旅”。Jonathan Ragan-Kelley 教授在结尾特意再次切回\textbf{并行编程黄金法则}与\textbf{白银法则}两张幻灯片——整堂课学完互斥锁汇编、死锁证明、锁护航剖析、锁争用调度界与事务内存算法 L 之后，我们对这两条法则的敬畏已不再是空洞的口号，而是建立在看清每一处暗礁后的清醒自觉。
+
+\subsection{第 17 讲核心原语、锁异常与并发机制全景速查}
+
+表~\ref{tab:lec17-cheatsheet} 将本讲涵盖的并发概念、互斥锁实现、三大锁异常及事务内存浓缩为一张速查对照表，便于在调试并发系统或评审多线程代码时逐项核对。
+
+\begin{table}[H]
+\centering
+\caption{第 17 讲非确定性并行编程核心机制、异常特征与化解策略全景速查表}
+\label{tab:lec17-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.7cm}p{3.6cm}p{3.2cm}p{4.3cm}@{}}
+\toprule
+\textbf{主题 / 机制} & \textbf{核心机理 / 界} & \textbf{典型故障与陷阱} & \textbf{核心化解与工程准则} \\
+\midrule
+竞态辨析 & 确定性竞争 vs 数据竞争 & 拆锁致原子性违规；良性竞争遇非原子字节写出错 & 明确区分两者；带锁即令 Cilksan 失效；谨慎对待“良性”竞争 \\
+互斥锁底层实现 & \texttt{cmp}+\texttt{pause}+\texttt{xchg}；自旋 $C$ 保 \textbf{2x}（随机 \textbf{1.58}） & 盲旋耗核、盲让高切换延迟、滥用可重入锁破不变量 & 通用首选不可重入、竞争式先旋后让互斥锁 \\
+死锁（Deadlock） & 互斥 + 不可抢占 + 循环等待 & 双锁反向加锁；Cilk 跨 \texttt{cilk\_sync} 单锁死锁 & 强制全局线性锁序 $L_i \prec L_j$；Cilk 锁仅限单 Strand 内 \\
+锁护航（Convoying） & 同优先级线程反复争抢同一阻塞锁 & MIT-Cilk 启动期窃贼全堵死在 1 号队列锁 & 改用非阻塞 \texttt{try\_lock()}，遇锁即退并随机重试 \\
+锁争用（Contention） & 贪心界 $T_P \le T_1/P + T_\infty + B$ & \texttt{cilk\_for} 全局锁归约退化至 $\Omega(n)$ & 避免全局热点锁；改用分治归约、局部缓冲或 Cilk Reducer \\
+事务内存 / 算法 L & \texttt{atomic} 提交/回滚；所有权数组 + 释放排序重获 & 活锁/饥饿；Intel TSX 硬件两代缺陷被禁用 & 借回滚引入抢占、借排序重获恢复线性锁序以保前向进展 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{跨讲脉络串联与下一讲（无锁编程）衔接}
+
+站在整门 MIT 6.172 课程的宏观视角，第 17 讲并非孤立的并发语法课，而是把此前多讲留下的关键伏笔彻底打通的核心枢纽：
+\begin{itemize}
+    \item \textbf{上接第 8 讲（竞争条件与 Cilksan）}：本讲终于揭示了 Cilksan 完备检测保证的精确边界——它只对不含互斥锁的确定性并行程序成立；一旦引入锁，程序在意图上即转为非确定性，工程关注点也随之从“消灭确定性竞争”退守为“消除数据竞争并严防原子性违规”；
+    \item \textbf{呼应第 12 讲（Cilk 运行时）与第 16 讲（并行加速四大障碍）}：MIT-Cilk 早期启动期锁护航的真实故障，正是工作窃取运行时在底层不得不“封装非确定性”（白银法则）的生动注脚；而本讲剖析的锁争用与束缚时间 $B$，恰恰对应第 16 讲并行加速障碍清单中排名第四、最难诊断的“竞争冲突（Contention）”根因；
+    \item \textbf{下启第 18 讲（无锁并发与原子原语）}：无论是课堂提问中提到的用硬件比较并交换（CAS）替换链地址哈希表互斥锁，还是良性竞争中对底层硬件原子写语义的苛刻依赖，都指向同一个前沿领域——\textbf{无锁（Lock-Free）数据结构与现代处理器内存一致性模型}。带着本讲建立的锁开销与异常认知，读者已做好充分准备迎接下一讲的深入探索。
+\end{itemize}
+
+\subsection{驯服非确定性并行的五条工程守则与后续展望}
+
+面向真实多核系统开发（无论是维护像 OpenCilk 这样的底层运行时，还是构建高并发服务与图计算引擎），建议将本讲精髓固化为五条日常代码评审与设计守则：
+
+\begin{practicebox}{非确定性并行编程的五条工程保命守则}
+\begin{enumerate}
+    \item \textbf{第一选择永远是确定性（黄金法则）}：在动念加锁之前，先问能否用分治、数据划分、局部缓冲归约或确定性并行原语解决；绝大多数高性能科学计算并不需要显式非确定性。
+    \item \textbf{非写不可时，先把测试隔离框架搭好（白银法则）}：提供关闭非确定性的开关、将锁与原子代码严密封装在极小底层模块内、保留确定性对照基线，绝不把非确定性蔓延到高层业务逻辑。
+    \item \textbf{把“数据竞争”当底线，而非“正确性”的终点}：无数据竞争既不代表无原子性违规，也不代表无死锁或无争用；检查复合读-改-写是否被完整包裹在同一临界区内，绝不跨 \texttt{cilk\_sync} 持锁。
+    \item \textbf{按异常指纹对症下药}：程序彻底卡死查线性锁序与隐式同步环（死锁）；多核热点排队雪崩换 \texttt{try\_lock()} 分流（锁护航）；全核卡在同一全局计数器则重构数据流消灭共享写热点（锁争用）。
+    \item \textbf{敬畏硬件与组合复杂度，关注下一讲的无锁原语}：从 x86 \texttt{pause}/\texttt{xchg} 到 Intel TSX 两代折戟，底层并发的魔鬼藏在内存模型与原子操作细节中——带着本讲建立的互斥锁与竞态认知，下一讲我们将进一步深入比较并交换（CAS）与无锁（Lock-Free）并发数据结构设计！
+\end{enumerate}
+\end{practicebox}
+
+\end{document}
