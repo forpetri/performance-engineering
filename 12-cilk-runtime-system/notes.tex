@@ -1,0 +1,839 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：Cilk 运行时系统}
+\newcommand{\notesubtitle}{Lecture 12: Cilk Runtime System（Cheetah 架构、工作窃取、THE 协议、全帧树与延续窃取）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（特邀主讲：I-Ting Angelina Lee）}
+\newcommand{\videopublishdate}{原课录于 2020-10-08（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:15:47（4547 秒）}
+\newcommand{\videourl}{https://youtu.be/6FQsDdTQ99M}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：特邀 OpenCilk 运行时架构师、圣路易斯华盛顿大学教授 I-Ting Angelina Lee 深度揭秘 Cheetah 工作窃取运行时的内部实现——阐明工作优先原则如何统领编译器快路径与运行时慢路径分工，逐行解析无锁乐观弹出 THE 协议、\texttt{setjmp}/\texttt{longjmp} 上下文恢复、按需构建的全帧树与 \texttt{cilk\_sync} 标志优化，并系统论证延续窃取为何全面压倒子任务窃取。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Cilk 调度概览、工作窃取机制与工作优先原则}
+\label{sec:ws-overview}
+% ============================================================================
+
+本讲是一堂极具含金量的特邀专家报告。课程开篇，Jonathan Ragan-Kelley 教授先通报了一项务实的考务决定：综合远程居家考试的现实挑战，即将到来的 Quiz 1 将取消 Zoom 摄像头监考，完全依托 MIT 荣誉准则（Honor Code）进行开卷作答。随后，Charles E. Leiserson 教授隆重引出本讲特邀主讲嘉宾——圣路易斯华盛顿大学（Washington University in St. Louis）的 \textbf{I-Ting Angelina Lee} 教授。她是任务并行语言运行时领域的世界顶尖学者，也是 MIT 6.172 全新采用的 **OpenCilk** 运行时系统（脱胎于其科研运行时 **Cheetah**）的总架构师。令人惊叹的是，整套 Cheetah/OpenCilk 运行时仅由区区数千行精炼代码构成，体量只有此前课程所用的 Intel Cilk Plus 运行时的约 1/4，更易于演进、调优与扩展新特性。接下来，Lee 教授将带我们亲手掀开 OpenCilk 的黑盒盖板，彻底看清“\texttt{cilk\_spawn} 与 \texttt{cilk\_sync} 究竟如何在现代多核处理器上化作近乎零开销的并发执行”。
+
+\subsection{逻辑并行性、动态映射与编译器—运行时协作}
+
+正如前序课程所述，Cilk 关键字表达的是纯粹的\textbf{逻辑并行性（Logical Parallelism）}：在平行斐波那契代码中写下 \texttt{x = cilk\_spawn fib(n - 1);} 并不意味着运行时一定会为它开新线程或强制与父延续 \texttt{y = fib(n - 2);} 并行，而是由底层\textbf{工作窃取调度器（Work-Stealing Scheduler）}在运行期根据空闲核心状况动态决定是否拆核执行（见图~\ref{fig:scheduling-cilk}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_scheduling_cilk.jpg}
+\caption{逻辑并行性与动态核心映射示意图：展示并行斐波那契与可证高效的工作窃取调度\vtag}
+\label{fig:scheduling-cilk}
+\end{figure}
+\srcnote{00:08:10--00:09:42}
+
+从系统架构视角看（见图~\ref{fig:cilk-platform}），Cilk 的工作窃取调度器绝非一个孤立的运行库，而是\textbf{编译器（Compiler）与运行时库（Runtime System）精密咬合的产物}：Cilk 源码经编译器转译为内嵌快速调度逻辑的二进制文件，在运行期与轻量级运行时库协同工作，将动态展开的计算任务高效调度至物理核心上。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_cilk_platform.jpg}
+\caption{编译器与运行时库协作架构图：源码经编译期生成二进制并联动运行时实现并行调度\vtag}
+\label{fig:cilk-platform}
+\end{figure}
+\srcnote{00:09:43--00:10:15}
+
+\subsection{工作双端队列与“成组窃取顶部两帧”的深层原因}
+
+程序启动进入并行区时，Cheetah 运行时会预先创建一组数量与系统物理核心数匹配的持久化工作线程（Workers，基于 \texttt{pthread} 实现，每个工作线程可视为一个逻辑处理器核心代理）。每个工作线程各自维护一条私有的\textbf{工作双端队列（Work Deque）}，存放待执行的就绪计算链（Ready Strands），其运作遵循经典的随机化工作窃取模型（源自 \texttt{[MKH90, BL94, FLR98]}，见图~\ref{fig:work-stealing-init}）：
+\begin{itemize}
+  \item \textbf{本地工作（LIFO 栈模式）}：当工作线程执行普通函数调用（\texttt{called}）或派生子函数（\texttt{spawned}）时，将对应栈帧压入自己队列的\textbf{底部（尾端）}；返回时也从底部弹出，因此每个工作线程在本地就像操作普通串行调用栈一样完全独立运行。
+  \item \textbf{空闲窃取（FIFO 顶部窃取）}：一旦某个工作线程把自己队列里的活干光，它便化身\textbf{窃贼（Thief）}，掷骰子随机挑选一名\textbf{受害者（Victim）}，并尝试从受害者队列的\textbf{顶部（头端）}窃取最顶层的可并行工作。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_work_stealing_init.jpg}
+\caption{四工作线程本地队列与随机窃取初态图：展示底部入栈与闲置线程掷骰选受害者\vtag}
+\label{fig:work-stealing-init}
+\end{figure}
+\srcnote{00:10:50--00:12:30}
+
+请紧盯图~\ref{fig:steal-two-frames} 中一个极为精妙的细节：当 2 号工作线程从 3 号工作线程顶部窃取工作时，它\textbf{并非只偷走最顶上的 1 个栈帧，而是一口气成组偷走了顶部的 2 个栈帧（1 个 \texttt{called} 帧 + 1 个 \texttt{spawned} 帧）}！为什么？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_steal_two_frames.jpg}
+\caption{成组窃取顶部两个栈帧终态图：揭示普通调用帧与下方派生帧作为原子单元迁移\vtag}
+\label{fig:steal-two-frames}
+\end{figure}
+\srcnote{00:12:31--00:14:52}
+
+\begin{importantbox}{为何窃贼必须把顶部 \texttt{called} 帧与紧邻的 \texttt{spawned} 帧打包窃取？}
+回顾 Cilk 的基本语义：\textbf{只有通过 \texttt{cilk\_spawn} 派生的子函数，其父函数后续的延续（Continuation）才有权与该子函数并行执行；普通函数调用（\texttt{call}）的父函数必须死等子函数返回，绝无并行许可！}在图~\ref{fig:work-stealing-init} 中，3 号线程队列最顶部的第 1 帧只是普通 \texttt{call} 了第 2 帧，直到第 2 帧才真正执行了 \texttt{cilk\_spawn} 派生出第 3 帧。因此，2 号窃贼唯一合法的并行切入点是\textbf{第 2 帧派生之后的那段延续代码}；第 1 帧必须挂在第 2 帧上方等它返回后才能继续，二者天然绑定为一个不可分割的执行单元，因而必须成组窃取全部 2 个栈帧。
+\end{importantbox}
+
+\subsection{工作窃取期望时间界与运行时“工作优先原则”}
+
+Blumofe 与 Leiserson 在 1994 年发表的奠基性论文 \texttt{[BL94]} 从理论上严格证明了随机化工作窃取调度器的期望运行时间界（见图~\ref{fig:ws-bounds} 与方程~\eqref{eq:ws-bound}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_ws_bounds.jpg}
+\caption{随机化工作窃取期望时间界定理卡片：划分有效工作时间与跨度均摊窃取开销\vtag}
+\label{fig:ws-bounds}
+\end{figure}
+\srcnote{00:15:00--00:18:18}
+
+\begin{equation}
+\label{eq:ws-bound}
+T_P = \frac{T_1}{P} + O(T_\infty).
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_P$ 表示在 $P$ 个处理器核心上运行并行程序的期望耗时，$T_1$ 为单核总工作量，$T_\infty$ 为关键路径跨度；
+  \item 首项 $T_1 / P$ 直观对应所有工作线程在本地队列上做\textbf{有用计算（Working）}所花的时间；
+  \item 尾项 $O(T_\infty)$ 直观对应空闲线程执行\textbf{随机窃取（Stealing）}所付出的时间成本，其中隐藏在 $O(\cdot)$ 中的常数因子近似正比于单次窃取的运行时开销！
+\end{itemize}
+
+进一步联立相对串行投影（Serialization，即删除所有 \texttt{cilk\_spawn}/\texttt{cilk\_sync} 并把 \texttt{cilk\_for} 改回普通 \texttt{for} 所得串行代码）的耗时 $T_S$，我们立即看清实现近完美线性加速比 $T_S / T_P \approx P$ 的两个充要条件（见图~\ref{fig:parallel-speedup} 与方程~\eqref{eq:linear-speedup}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_parallel_speedup.jpg}
+\caption{线性加速比双重要求卡片：必须同时具备充沛并行度与贴近单核串行的高工作效率\vtag}
+\label{fig:parallel-speedup}
+\end{figure}
+\srcnote{00:18:20--00:19:22}
+
+\begin{equation}
+\label{eq:linear-speedup}
+\text{并行加速比} = \frac{T_S}{T_P} \approx P \iff
+\text{充沛并行度 } \frac{T_1}{T_\infty} \gg P \quad \text{且} \quad
+\text{高工作效率 } \frac{T_S}{T_1} \approx 1.
+\end{equation}
+\begin{itemize}
+  \item 其中 $T_S$ 表示原并行程序去掉 Cilk 关键字后的串行投影运行时间，$T_1$ 为并行程序在单核上的工作量；
+  \item 当并行度 $T_1 / T_\infty \gg P$ 时，方程~\eqref{eq:ws-bound} 中的首项 $T_1 / P$ 绝对主导，尾项 $O(T_\infty)$ 退居次要地位；
+  \item 在此基础上，只有确保 $T_1 \approx T_S$（高工作效率），才能最终赢得相对串行基线的真实 $P$ 倍线性加速！
+\end{itemize}
+
+正是这一数学洞见，孕育出了主导整套 Cilk-5（Frigo、Leiserson 与 Randall，1998 年 \texttt{[FLR98]}）与 Cheetah 运行时架构设计的最高指导方针——\textbf{运行时工作优先原则（The Work-First Principle）}（见图~\ref{fig:work-first-rt}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_work_first_rt.jpg}
+\caption{运行时工作优先原则声明卡片：不惜增加窃取路径代价以换取常规串行执行极致轻快\vtag}
+\label{fig:work-first-rt}
+\end{figure}
+\srcnote{00:19:23--00:20:22}
+
+\begin{knowledgebox}{工作优先原则在运行时架构中的黄金落地：压死 $T_1$，宽容 $O(T_\infty)$}
+面向具备充沛并行度的程序，每一次常规串行路径上的指令都会计入所有核心共同分摊的主导项 $T_1 / P$，而窃取路径上的额外簿记成本只会计入稀疏的尾项 $O(T_\infty)$。因此，Cilk 运行时的核心设计哲学是：\textbf{竭尽全力优化“未发生窃取”的常规串行执行路径（快路径，Fast Path），哪怕为此给罕见的“窃取路径”（慢路径，Slow Path）叠加显著的额外同步与数据结构维护开销也在所不惜！}Leiserson 教授补充指出，这与第 2 讲 Bentley 规则中的“快路径优先（Fast-Path Optimization）”一脉相承。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章介绍了 Cheetah/OpenCilk 仅数千行代码（约为 Intel 运行时 1/4 体量）的精简基因，解析了多核持久化工作线程依托本地双端队列进行底部入栈与随机顶部窃取的核心模型（阐明普通调用帧与派生帧必须成组窃取 2 帧的语义约束），并由 Blumofe--Leiserson（1994）期望时间界 $T_P = T_1/P + O(T_\infty)$ 确立了统领全篇的\textbf{运行时工作优先原则}。下一章我们将顺着 \texttt{fib(4)} 的动态展开，逐一揭开运行时支撑仙人掌栈与同步屏障的三大核心数据结构。
+
+% ============================================================================
+\section{执行追踪模型、仙人掌栈与运行时三大核心数据结构}
+\label{sec:exec-ds}
+% ============================================================================
+
+要亲手构建一个工业级的工作窃取运行时，不能停留在抽象箭头图上，必须把运行期面临的每一项底层系统难题拆解到底：当多个核心在不同函数深度并发窃取并恢复执行时，栈帧指针怎么放？同步屏障如何知道有没有派生子任务还流落在别的核心上？编译器和运行时库各自又该负责哪一摊？本章以经典的平行 \texttt{fib(4)} 为解剖标本，全景呈现 Cheetah 的三大核心数据结构与快慢路径职责划分。
+
+\subsection{平行 \texorpdfstring{\texttt{fib(4)}}{fib(4)} 动态追踪与“窃取创造真实并行”}
+
+在 Cilk 执行模型中，程序被切分为不含并行关键字的连续串行指令序列——即\textbf{计算链（Strand）}（见图~\ref{fig:exec-model} 中按颜色区分的代码段）。运行 \texttt{fib(4)} 时，执行追踪 DAG 并非预先静态编译好的，而是随着函数调用与 \texttt{cilk\_spawn} 的推进在运行期动态展开。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_exec_model.jpg}
+\caption{平行斐波那契动态追踪展开图：按颜色标示串行计算链与运行时生长的派生树\vtag}
+\label{fig:exec-model}
+\end{figure}
+\srcnote{00:22:15--00:23:32}
+
+请顺着图~\ref{fig:steals-parallelism} 观察多核并发是如何从零诞生的：
+\begin{enumerate}
+  \item \textbf{单核严格镜像串行深度优先}：初始仅 1 号工作线程 \texttt{P1} 从 \texttt{fib(4)} 起步。遇到 \texttt{cilk\_spawn fib(3)} 时，\texttt{P1} 立刻一头扎进派生子函数 \texttt{fib(3)}，接着再扎进 \texttt{fib(2)}、\texttt{fib(1)}——在无人窃取时，\texttt{P1} 的执行次序与单核串行 C 程序丝毫不差；与此同时，\texttt{P1} 的双端队列里按自顶向下顺序静静躺着 \texttt{fib(4)}、\texttt{fib(3)}、\texttt{fib(2)} 三个可被窃取的父延续。
+  \item \textbf{成功窃取才诞生真实并行}：此时空闲的 2 号工作线程 \texttt{P2} 随机盯上了 \texttt{P1}，顺手从队列顶部偷走了最古老的 \texttt{fib(4)}！由于 \texttt{P1} 已经替 \texttt{fib(4)} 派生执行了 \texttt{fib(3)}，\texttt{P2} 必须\textbf{直接从 \texttt{fib(4)} 函数正中间（紧接 \texttt{cilk\_spawn} 之后的那一行 \texttt{y = fib(n - 2);}）接续恢复执行}！紧接着，3 号工作线程 \texttt{P3} 也来偷袭 \texttt{P1}，顺理成章偷走队列新顶部 \texttt{fib(3)} 并在其中部接续恢复。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_steals_parallelism.jpg}
+\caption{多核成功窃取创造真实并行过程：P2 与 P3 分别窃取顶层父延续并在函数中部接续恢复\vtag}
+\label{fig:steals-parallelism}
+\end{figure}
+\srcnote{00:24:30--00:26:05}
+
+课堂问答环节有同学好奇：“新派生出的子任务难道不是由调度器按轮询（Round-Robin）方式主动推给其他空闲核心吗？”Lee 教授与 Ragan-Kelley 教授联合澄清了一个核心机制：\textbf{OpenCilk 绝不主动把任务往外“推（Push）”，所有新派生任务一律留在发起线程的本地队列中，严格依靠空闲核心按需“拉（Pull / Steal）”来实现动态负载均衡！}
+
+\begin{importantbox}{纯拉取（Pull-Based）负载均衡：为什么 Cilk 从不“主动推”任务？}
+在课堂问答中，有同学追问新派生的子任务是否会由中心调度器按轮询（Round-Robin）方式分发给各个核心。Lee 教授与 Ragan-Kelley 教授明确澄清：Cilk 采用彻底的\textbf{纯拉取模型}——所有新派生任务一律保留在发起工作线程的本地双端队列中，绝不主动向外推送；只有当其他核心空闲下来变成窃贼时，才主动发起窃取。这样既彻底消除了中心任务队列的全局锁瓶颈，又保证了单核或满载时的极致数据局部性。
+\end{importantbox}
+
+\subsection{仙人掌栈并行多视图与同步屏障阻塞场景}
+
+就在 \texttt{P1}、\texttt{P2}、\texttt{P3} 三核并驾齐驱的这一瞬间，底层内存栈呈现出第 8 讲提及的经典\textbf{仙人掌栈（Cactus Stack）}形态（见图~\ref{fig:cactus-stack-12}）：\texttt{P1} 眼中的调用栈视图是 \texttt{[4, 3, 2, 1]}，\texttt{P2} 眼中的栈视图是 \texttt{[4, 2]}（注意此 \texttt{fib(2)} 与 \texttt{P1} 栈上的 \texttt{fib(2)} 是两个截然不同的函数实例！），\texttt{P3} 眼中的栈视图是 \texttt{[4, 3]}。三核并发共享祖先栈帧 \texttt{fib(4)} 从而完整维系了 C 语言“父栈指针可向下传给子函数、不可反向传回”的语义铁律，彼此独立的兄弟分支则互不干扰。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_cactus_stack.jpg}
+\caption{三工作线程并发仙人掌栈多视图结构：共享祖先帧同时隔离各并行分支栈空间\vtag}
+\label{fig:cactus-stack-12}
+\end{figure}
+\srcnote{00:26:10--00:28:52}
+
+紧接着，图~\ref{fig:syncs-blocked} 抛出了运行时必须处理的另一项高难度场景：假如 \texttt{P3} 很快算完了 \texttt{fib(3)} 里的后半段 \texttt{y = fib(1)} 并一头撞上 \texttt{cilk\_sync;}，而此时 \texttt{P1} 却仍在深处忙着算 \texttt{fib(3)} 当初派生的子任务 \texttt{fib(2)}（正卡在 \texttt{fib(0)} 里），\texttt{P3} 就必须立刻察觉“尚有派生子任务在别的核心上未完工，此刻绝不能越过同步屏障（Can't sync yet!）”，于是挂起当前 \texttt{fib(3)} 帧并转身为窃贼去寻找其他可做的工作；直到未来 \texttt{P1} 彻底算完返回，才由最后完工的线程唤醒并接续 \texttt{fib(3)}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_syncs_blocked.jpg}
+\caption{同步屏障遇阻示意图：P3 触及同步点但派生子任务仍在 P1 执行故必须挂起等待\vtag}
+\label{fig:syncs-blocked}
+\end{figure}
+\srcnote{00:28:54--00:30:15}
+
+\subsection{Cheetah 三大核心数据结构与编译器/运行时职责分工}
+
+将工作线程视角与全局状态汇总在一起（见图~\ref{fig:putting-together} 与图~\ref{fig:cheetah-ds}），Cheetah 运行时仅用\textbf{3 大核心数据结构}便优雅支撑起了全部动态窃取、函数中部恢复与嵌套同步需求：
+\begin{enumerate}
+  \item \textbf{工作双端队列（Work Deque）}：每个工作线程私有一条，存放指向就绪 Cilk 栈帧的轻量级引用，既记录本线程负责的任务，也暴露顶部供窃贼抓取。
+  \item \textbf{Cilk 栈帧（Cilk Stack Frame，简称 Frame）}：每个含派生能力的 Cilk 函数实例在调用栈上对应一个轻量级栈帧结构体，保存恢复延续所需的处理器上下文与状态标志。
+  \item \textbf{全帧树 / 闭包树（Full-Frame Tree / Closure Tree）}：仅当某个函数实例\textbf{真正遭到窃取、产生跨核真实并行}时，才按需在堆上延迟创建的重量级簿记节点树，专门用于追踪跨核未完成子任务计数与同步挂起恢复。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_putting_together.jpg}
+\caption{运行时全景集成架构图：汇总各线程队列、处理器状态、栈指针与全局仙人掌栈\vtag}
+\label{fig:putting-together}
+\end{figure}
+\srcnote{00:30:16--00:31:02}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_cheetah_ds.jpg}
+\caption{Cheetah 运行时三大核心数据结构清单：队列、轻量栈帧与按需创建的闭包全帧树\vtag}
+\label{fig:cheetah-ds}
+\end{figure}
+\srcnote{00:31:39--00:33:56}
+
+严格贯彻第 1 章确立的\textbf{工作优先原则}，Cheetah 在编译器与运行时库之间划下了一道极其锋利的\textbf{快慢路径分工线}（见图~\ref{fig:division-labor} 与表~\ref{tab:compiler-vs-rt}）：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_division_labor.jpg}
+\caption{编译器与运行时库职责分工图：编译生成快路径内联代码与运行时接管窃取慢路径\vtag}
+\label{fig:division-labor}
+\end{figure}
+\srcnote{00:34:00--00:36:52}
+
+\begin{table}[H]
+\centering
+\caption{工作优先原则下 Cilk 编译器与 Cheetah 运行时库的快慢路径职责分工}
+\label{tab:compiler-vs-rt}
+\small
+\begin{tabular}{@{}p{0.18\textwidth}p{0.26\textwidth}p{0.22\textwidth}p{0.22\textwidth}@{}}
+\toprule
+\textbf{负责模块} & \textbf{主要操作的数据结构} & \textbf{对应执行路径} & \textbf{典型机制实例} \\
+\midrule
+Cilk 编译器（编译生成内联代码） & 轻量级 Cilk 栈帧、本地工作双端队列尾指针 & \textbf{快路径（Fast Path）}：无窃取、镜像常规串行执行 & THE 协议乐观无锁弹出、\texttt{setjmp} 保存、未窃取 \texttt{cilk\_sync} 空操作 \\
+Cheetah 运行时库（库函数调用） & 重量级全帧树（闭包树）、队列互斥锁、仙人掌栈分配器 & \textbf{慢路径（Slow Path）}：发生跨核窃取或同步挂起 & 窃贼加锁窃取、延迟提升全帧、\texttt{\_\_cilkrts\_sync} 挂起与唤醒 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+本章借 \texttt{fib(4)} 揭示了 Cilk 纯拉取（Pull-Based）工作窃取如何仅在发生成功窃取时才激活真实并行与仙人掌栈多视图，并凝练出 Cheetah 运行时的 3 大支柱数据结构（工作双端队列、轻量 Cilk 栈帧与按需全帧树）及“编译器独揽无窃取快路径、运行时库接管跨核慢路径”的黄金分工。接下来两章将逐行剖析最核心的快路径协议——双端队列的 THE 无锁同步协议与 \texttt{setjmp} 上下文保存恢复。
+
+% ============================================================================
+\section{工作双端队列并发操作与无锁快路径 THE 协议}
+\label{sec:the-protocol}
+% ============================================================================
+
+既然每个工作线程都在本地高频压栈、弹栈，而外来的空闲窃贼随时可能从另一端突袭抢帧，双端队列的并发控制协议便直接决定了整个 Cilk 运行时的单核工作开销 $T_1$。如果每次派生与返回都要加一把互斥锁（Mutex），单核性能立刻惨不忍睹。本章将详细拆解 Cheetah 如何在首尾分离的双端队列上，凭借经典的 **THE 协议**实现绝大多数弹栈操作的\textbf{零加锁乐观快路径}。
+
+\subsection{队列尾入尾出与首尾分离并发模型}
+
+如图~\ref{fig:deque-spawn}、图~\ref{fig:deque-return} 与图~\ref{fig:deque-steal} 所示，工作双端队列维护两枚核心下标指针——指向顶部的 \textbf{\texttt{head}} 与指向底部的 \textbf{\texttt{tail}}（外加 \texttt{current} 指针指向当前正在执行的仙人掌栈帧）：
+\begin{itemize}
+  \item \textbf{派生入队（图~\ref{fig:deque-spawn}）}：当 \texttt{P1} 在 \texttt{fib(2)} 中执行 \texttt{cilk\_spawn fib(1)} 时，先把 \texttt{fib(2)} 的 Cilk 栈帧引用写入队列底部并自增 \texttt{tail++}（\texttt{push()}），随后将 \texttt{current} 切向新栈帧 \texttt{fib(1)} 开始执行。
+  \item \textbf{派生返回出队（图~\ref{fig:deque-return}）}：当 \texttt{fib(1)} 算完准备返回父函数 \texttt{fib(2)} 时，\texttt{P1} 尝试从队列底部弹出 \texttt{fib(2)}（\texttt{pop()}）。若 \texttt{fib(2)} 未被他人偷走，弹出成功，\texttt{P1} 顺滑接续执行 \texttt{fib(2)}；若已被窃贼偷走，弹出失败，说明 \texttt{P1} 本地已空，立刻转为窃贼去别处寻活。
+  \item \textbf{窃贼头部窃取（图~\ref{fig:deque-steal}）}：外部窃贼 \texttt{P2} 永远只从队列顶部 \texttt{head} 端下手（\texttt{steal()}）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_deque_spawn.jpg}
+\caption{派生入队状态示意图：工作线程将父栈帧引用压入队列尾部并切入子函数执行\vtag}
+\label{fig:deque-spawn}
+\end{figure}
+\srcnote{00:40:00--00:41:48}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_deque_return.jpg}
+\caption{派生返回出队状态图：子函数完工后工作线程尝试从队列尾部弹出父栈帧接续执行\vtag}
+\label{fig:deque-return}
+\end{figure}
+\srcnote{00:41:50--00:42:40}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_deque_steal.jpg}
+\caption{双端队列首尾并发访问示意：本地工作线程专攻尾部而外来窃贼专攻头部\vtag}
+\label{fig:deque-steal}
+\end{figure}
+\srcnote{00:42:42--00:44:00}
+
+在设计协调协议前，Lee 教授抛出了两道直指工作优先原则灵魂的课堂思考题：
+\begin{enumerate}
+  \item \textbf{应优先优化工作线程的操作，还是窃贼的操作？}——必然优先优化\textbf{工作线程}！因为工作线程处于高频串行计算快路径上，其开销直接放大 $T_1$；窃贼处于稀疏慢路径上，多付一次加锁代价微乎其微。
+  \item \textbf{工作线程 \texttt{pop()} 成功与失败两种分支，应优先优化哪一种？}——必然优先优化\textbf{成功弹出}！只要程序具备充沛并行度，绝大多数派生函数在返回时其父帧都安然留在本地队列底部，失败仅在极为罕见的被窃瞬间发生。
+\end{enumerate}
+
+\subsection{两大关键洞察与 THE 协议逐行代码剖析}
+
+支撑 Cilk 队列同步协议（称为 **THE 协议**，全称 **Tail-Head-Exception Protocol**；其中 \texttt{E} 代表支持异步中止/异常的第三枚指针，课堂呈现其精炼的核心 \texttt{T/H} 版本）的基石是两条闪耀着工程智慧的观察：
+\begin{itemize}
+  \item \textbf{观察一（极窄冲突窗口）}：工作线程只动 \texttt{tail}，窃贼只动 \texttt{head}，两者\textbf{仅当队列几乎为空（仅剩最后 1 个栈帧）、\texttt{head} 与 \texttt{tail} 指针即将交叉碰撞时}才可能争夺同一个帧，才真正需要互斥锁协调！
+  \item \textbf{观察二（成功占绝对多数）}：工作线程弹出成功的概率压倒性地高于失败概率。
+\end{itemize}
+
+据此，THE 协议为工作线程与窃贼分别写出了如清单~\ref{lst:the-protocol} 与图~\ref{fig:the-protocol} 所示的对称却不平等的精妙代码，其核心临界冲突判据见方程~\eqref{eq:the-invariant}：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_the_protocol.jpg}
+\caption{THE 协议完整伪代码展示：工作线程零锁乐观弹出与窃贼强制加锁的精妙不对称设计\vtag}
+\label{fig:the-protocol}
+\end{figure}
+\srcnote{00:46:57--00:49:44}
+
+\begin{lstlisting}[language=C, caption={Cilk 双端队列并发同步核心：THE 协议工作线程与窃贼伪代码}, label={lst:the-protocol}]
+/* Worker protocol (runs on fast path) */
+void push() { tail++; }
+
+bool pop() {
+    tail--;                       // Optimistically decrement tail without lock!
+    if (head > tail) {            // Danger: deque appears empty or crossing!
+        tail++;                   // Restore tail and fall back to slow path
+        lock(L);
+        tail--;
+        if (head > tail) {        // Re-check exact truth under mutex L
+            tail++;
+            unlock(L);
+            return FAILURE;       // Parent was stolen by a thief
+        }
+        unlock(L);
+    }
+    return SUCCESS;               // Fast path: 0 locks acquired!
+}
+
+/* Thief protocol (runs on slow path) */
+bool steal() {
+    lock(L);                      // Thief ALWAYS acquires deque mutex (via trylock)
+    head++;
+    if (head > tail) {
+        head--;
+        unlock(L);
+        return FAILURE;
+    }
+    unlock(L);
+    return SUCCESS;
+}
+\end{lstlisting}
+
+\begin{equation}
+\label{eq:the-invariant}
+\text{触发慢路径加锁重检（或窃取失败）} \iff \mathrm{head} > \mathrm{tail}.
+\end{equation}
+\begin{itemize}
+  \item 其中 $\mathrm{head}$ 表示窃贼端指向队列顶部首个可窃取槽位的指针，每次试探窃取先执行 $\mathrm{head}\text{++}$；
+  \item $\mathrm{tail}$ 表示工作线程端指向队列底部空槽的指针，每次乐观弹出先执行 $\mathrm{tail}\text{--}$；
+  \item 当队列至少存有 2 个栈帧时，工作线程执行 $\mathrm{tail}\text{--}$ 后必然仍有 $\mathrm{head} \le \mathrm{tail}$，外层 \texttt{if (head > tail)} 判定为假，直接返回 \texttt{SUCCESS}——\textbf{全程零互斥锁！}一旦 $\mathrm{head} > \mathrm{tail}$ 成立（仅剩最后 1 帧或已空，可能与窃贼的 $\mathrm{head}\text{++}$ 正面相撞），工作线程便先回退 \texttt{tail++}，再获取队列互斥锁 \texttt{L} 在持锁状态下重演判定，从而严格保证最后 1 帧绝不会被双方同时抢走，也绝不会凭空丢失！
+\end{itemize}
+
+\begin{warningbox}{底层硬件内存序补充说明（Dekker 风格同步）}
+虽然清单~\ref{lst:the-protocol} 呈现出极为简洁的伪代码逻辑，在真实的 x86-64 或 ARM 多核处理器上，由于写缓冲区（Store Buffer）的乱序重排，工作线程在无锁写 \texttt{tail--} 与紧接着读 \texttt{head} 之间（以及窃贼写 \texttt{head++} 与读 \texttt{tail} 之间）需要插入适当的硬件内存屏障（Memory Fence / Sequential Consistency 原子序），以防双方各自先读到了对方修改前的旧值而双双误判成功。这正是 THE 协议在真机工程实现中既保持无锁快路径又严格无竞态的底层保障。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章逐行剖析了 Cheetah 双端队列的 THE 同步协议：依托“仅当队列仅剩最后 1 帧时头尾才可能交叉”以及“弹出成功占绝对多数”两条洞察，让工作线程在 \texttt{push()} 与 \texttt{pop()} 快路径上乐观修改 \texttt{tail}、跳过互斥锁直达 \texttt{SUCCESS}，仅在触发 \texttt{head > tail} 临界警报时回退并加锁复核，同时强迫罕见的窃贼始终加锁操作 \texttt{head}。接下来，一旦窃贼成功抢走了队列顶部的帧引用，它又是如何奇迹般地“空降到函数代码正中间”恢复执行的？下一章将揭晓 \texttt{setjmp}/\texttt{longjmp} 的魔法。
+
+% ============================================================================
+\section{处理器上下文保存恢复：\texorpdfstring{\texttt{setjmp}}{setjmp} 缓冲区与队列引用}
+\label{sec:context-save}
+% ============================================================================
+
+当窃贼 \texttt{P2} 通过 THE 协议成功从受害者 \texttt{P1} 的双端队列头部抓走 \texttt{fib(4)} 后，一个棘手的底层系统问题摆在面前：\texttt{P1} 当初在 \texttt{fib(4)} 里刚刚执行完 \texttt{cilk\_spawn fib(3)}，此刻 \texttt{fib(4)} 既没有执行完，也没有像普通函数那样从头开始调用——\texttt{P2} 必须精准拿到 \texttt{P1} 在派生那一瞬间的指令指针（\texttt{RIP}）、栈指针（\texttt{RSP}/\texttt{RBP}）以及暂存在物理寄存器里的活跃局部变量，才能在 \texttt{fib(4)} 的正中央无缝接盘！本章将揭开 Cilk 编译器借用标准 C 机制 \texttt{setjmp}/\texttt{longjmp} 完成上下文保存与跨核恢复的精巧实现。
+
+\subsection{利用 \texorpdfstring{\texttt{setjmp}}{setjmp} 与本地 \texttt{ctx} 缓冲区保存延续状态}
+
+在 C 标准库中，有一对历史悠久却威力惊人的非局部跳转原语——\textbf{\texttt{setjmp} 与 \texttt{longjmp}}（并非 Cilk 专有，而是通用 C 系统库能力）：
+\begin{itemize}
+  \item 调用 \texttt{setjmp(\&ctx)} 时，它把当前处理器的关键执行状态（包括即将执行的下一条指令地址 \texttt{RIP}、栈帧指针与被调用者保存寄存器等）一股脑拍成快照存入缓冲区 \texttt{ctx}，并\textbf{初次返回 \texttt{0}}；
+  \item 之后无论在何处（甚至在另一颗核心的窃贼线程上！）以同一份快照调用 \texttt{longjmp(\&ctx, 1)}，处理器寄存器与指令指针会瞬间被强行还原为快照状态，控制流仿佛时光倒流般从当初那个 \texttt{setjmp(\&ctx)} 调用点“二次返回”，且这次返回值变为\textbf{非零值（如 \texttt{1}）}！
+\end{itemize}
+
+如图~\ref{fig:setjmp-context} 与清单~\ref{lst:spawn-setjmp} 所示，Cilk 编译器为每一个包含 \texttt{cilk\_spawn} 的函数在栈帧内部开辟一块本地上下文缓冲区 \texttt{BUFFER ctx;}，并将每一句 \texttt{x = cilk\_spawn fib(n - 1);} 自动转译为一段巧夺天工的 \texttt{if (!setjmp(\&ctx))} 逻辑：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_setjmp_context.jpg}
+\caption{处理器上下文保存恢复编译伪代码：派生前借助 setjmp 将延续状态快照存入本地缓冲区\vtag}
+\label{fig:setjmp-context}
+\end{figure}
+\srcnote{00:51:00--00:53:05}
+
+\begin{lstlisting}[language=C, caption={cilk\_spawn 借助本地缓冲区与 setjmp 保存延续状态的编译伪代码}, label={lst:spawn-setjmp}]
+/* Original Cilk code */
+x = cilk_spawn fib(n - 1);
+y = fib(n - 2);
+
+/* Compiled C pseudocode (conceptual fast/slow split) */
+BUFFER ctx;
+SAVE_STATE(&ctx);           // Save continuation RIP & live callee-saved regs
+if (!setjmp(&ctx)) {        // First return is 0: worker executes spawned child
+    x = fib(n - 1);         // Worker dives into spawned subroutine
+}
+/* If stolen, thief longjmps(&ctx, 1) -> setjmp returns non-zero -> skips if-body
+   and immediately resumes the parent continuation right here! */
+y = fib(n - 2);
+\end{lstlisting}
+
+请细细品味清单~\ref{lst:spawn-setjmp} 这短短四行伪代码所演绎的“一箭双雕”魔法：
+\begin{enumerate}
+  \item \textbf{工作线程初次路过（快路径）}：\texttt{setjmp(\&ctx)} 将延续点地址与寄存器快照存入栈帧缓冲区 \texttt{ctx} 后返回 \texttt{0}；于是 \texttt{!setjmp(\&ctx)} 为真，工作线程毫不迟疑地进入 \texttt{if} 分支，像普通串行调用一样一头扎进派生子函数 \texttt{x = fib(n - 1);}！若无人窃取，算完返回后自然顺序落出 \texttt{if} 块继续算 \texttt{y = fib(n - 2);}。
+  \item \textbf{窃贼跨核恢复（慢路径）}：若在 \texttt{P1} 忙着算 \texttt{fib(n - 1)} 期间，窃贼 \texttt{P2} 偷走了这份上下文快照并执行 \texttt{longjmp(\&ctx, 1)}，\texttt{P2} 的控制流便瞬间空降回 \texttt{setjmp(\&ctx)} 处并收到非零返回值！此时 \texttt{!setjmp(\&ctx)} 为假，\texttt{P2} 干脆利落地\textbf{跳过 \texttt{if} 块里的 \texttt{fib(n - 1)}}，直接从下一条语句 \texttt{y = fib(n - 2);} 处全速接续执行父函数的延续代码！
+\end{enumerate}
+
+\begin{knowledgebox}{为何 \texttt{setjmp}/\texttt{longjmp} 必须配合仙人掌栈才能跨核生效？}
+在普通单线程 C 程序里，一旦某个函数返回，其线性调用栈帧立刻被销毁，此后对旧 \texttt{ctx} 调用 \texttt{longjmp} 会引发未定义行为。而在 Cilk 运行时中，当窃贼 \texttt{P2} 在另一颗核心上通过 \texttt{longjmp(\&ctx, 1)} 恢复被窃父帧 \texttt{fib(4)} 时，受害者 \texttt{P1} 仍在其下方的 \texttt{fib(3)} 栈帧里运行——正是底层\textbf{仙人掌栈}将不同核心的动态栈帧解耦并保持共享祖先帧在同步前始终存活，才令跨核 \texttt{longjmp} 安全无误。
+\end{knowledgebox}
+
+\subsection{队列中究竟存了什么：指向仙人掌栈内 \texttt{ctx} 的轻量引用}
+
+至此，第 2 章留下的最后一个悬念也迎刃而解——工作双端队列里存储的“指向 Cilk 栈帧的引用”到底指向哪儿？图~\ref{fig:deque-ctx-refs} 给出了最直观的内存拓扑全景：每个活跃的 Cilk 函数在仙人掌栈上都内嵌了一块黄色 \texttt{ctx} 上下文缓冲区，而工作线程的双端队列数组里，仅仅依次存放着指向这些 \texttt{ctx}（即所属 Cilk 栈帧）的\textbf{轻量级内存指针}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_deque_ctx_refs.jpg}
+\caption{双端队列与仙人掌栈上下文引用拓扑图：队列仅存轻量指针而窃贼借此直接恢复状态\vtag}
+\label{fig:deque-ctx-refs}
+\end{figure}
+\srcnote{00:53:06--00:53:55}
+
+\begin{importantbox}{为何在队列中仅存指针而非拷贝整个栈帧？}
+同样是对工作优先原则的极致践行：在快路径执行 \texttt{push()} 时，工作线程只需要把当前 Cilk 栈帧的地址（区区 8 字节指针）写入双端队列尾部并自增 \texttt{tail}，无需在堆上分配任何对象，也无需搬运大块寄存器或局部变量内存；只有当罕见的窃贼真的从队列顶部抢走该指针后，窃贼才循着这根指针找到仙人掌栈帧里已经拍好快照的 \texttt{ctx}，完成切换栈与恢复执行上下文的重量级工作。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章揭开了 Cilk 能够在函数正中央跨核恢复父延续的底层魔法：编译器在每个派生栈帧内嵌入本地上下文缓冲区 \texttt{ctx}，通过 \texttt{if (!setjmp(\&ctx))} 让初次路过的工作线程直奔派生子函数，同时令窃贼在抢到队列里存放的轻量 \texttt{ctx} 指针后，借 \texttt{longjmp} 跳过子函数调用直接接续执行后续延续语句。解决了“如何派生与窃取”，接下来的两章将攻克运行时系统的另一半江山——如何在复杂的多层嵌套派生中高效、零开销地实现 \texttt{cilk\_sync}。
+
+% ============================================================================
+\section{嵌套同步与全帧树（闭包树）的延迟按需维护}
+\label{sec:full-frame-tree}
+% ============================================================================
+
+在简单的单层并发模型（如固定线程池加全局屏障）中，等待所有子任务结束并不困难；但在 Cilk 这样支持任意深度动态嵌套并行的语言里，同步屏障的语义要微妙得多：\textbf{每一个 \texttt{cilk\_sync} 只等待当前函数帧自身派生出的直接子计算完成，而绝不是等待整台机器上的所有工作线程！}本章将深入剖析 Cheetah 运行时如何通过按需延迟构建的\textbf{全帧树（Full-Frame Tree，源码中也称闭包树 Closure Tree）}，精确高效地追踪多级跨核同步依赖。
+
+\subsection{嵌套同步依赖与“仅被窃取函数才存在跨核并行”洞察}
+
+图~\ref{fig:nested-sync} 直观描绘了多核嵌套同步的复杂拓扑：假设 5 个工作线程（\texttt{P1}--\texttt{P5}）同时活跃在动态派生树的不同分支上，某个上层函数帧正同时等待分布在不同核心上的 3 个跨核子计算完成，而它下方的某个子函数帧自己又派生出并正等待另外 2 个跨核子计算完成。当任意一个工作线程抵达 \texttt{cilk\_sync} 时，运行时必须毫秒不差地回答：“当前函数帧还有几个流落在其他核心上的派生子任务尚未归来？”
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_nested_sync.jpg}
+\caption{多核嵌套同步依赖拓扑图：不同层级派生函数各自独立等待其直属跨核子计算完工\vtag}
+\label{fig:nested-sync}
+\end{figure}
+\srcnote{00:55:30--00:57:05}
+
+如果在每一次普通 \texttt{cilk\_spawn} 时都在堆上分配同步节点、维护原子引用计数，单核快路径就会瞬间被同步簿记拖垮。Lee 教授点破了破解这一难题的核心结构洞察：\textbf{一个函数帧内部，唯有当它自身曾经被窃贼偷走过，才有可能产生流落在其他核心上的未完成派生子任务！}反过来说，只要一个函数自诞生以来从未遭到窃取，它派生的全部子任务必然早就由本线程按深度优先顺序逐一执行完毕并正常返回了——它的 \texttt{cilk\_sync} 在逻辑上就是一条彻底的空操作（No-op）！
+
+\begin{warningbox}{同步语义辨析：\texttt{cilk\_sync} 等待的是“派生子帧”，绝非“工作线程”}
+幻灯片特意强调了一条极易误解的语义界定：\textbf{\texttt{cilk\_sync} 同步的对象是当前函数帧名下所有未完工的派生子帧（Child Frames），而不是某个特定的物理工作线程！}因为某颗工作线程 \texttt{P1} 在执行子任务途中可能又被别的核心偷走嵌套延续、或者自己挂起去偷了其他分支的活——工作线程与任务帧之间完全是动态解绑的，因此运行时必须按“函数帧层级树”而非“线程编号”来追踪同步状态。
+\end{warningbox}
+
+\subsection{全帧树（闭包树）结构与核心簿记字段}
+
+基于上述“按需延迟创建”原则，Cheetah 运行时仅针对那些\textbf{真正被窃取过（以及整个计算的根节点）}的函数实例，在堆上维护一棵\textbf{全帧树（Full-Frame Tree / Closure Tree）}（见图~\ref{fig:full-frame-tree} 与图~\ref{fig:full-frame-data}）：
+\begin{itemize}
+  \item \textbf{两种状态的全帧节点（图~\ref{fig:full-frame-tree}）}：深蓝色大方块代表当前正由某个工作线程活跃执行（Active）的全帧；浅蓝色大方块代表在 \texttt{cilk\_sync} 处发现尚有跨核子任务未完工而被迫挂起等待（Suspended）的全帧。每个全帧内部对应着至少一个（常是一串未遭窃取的连续调用链）轻量级 Cilk 栈帧。
+  \item \textbf{全帧三大核心字段（图~\ref{fig:full-frame-data}）}：
+    \begin{enumerate}
+      \item \textbf{汇合计数器（Join Counter）}：精确记录当前全帧尚有多少个未同步（Unsynched）的跨核子全帧正在其他核心上执行；
+      \item \textbf{父子全帧指针}：指向父全帧与子全帧的双向树形链接，用于子全帧完工返回时向上递减父全帧的 \texttt{join\_counter} 并在归零时唤醒挂起的父全帧；
+      \item \textbf{仙人掌栈引用}：指向该全帧所对应的底层仙人掌栈与 Cilk 栈帧，确保恢复执行时能瞬间接管正确的调用栈内存。
+    \end{enumerate}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_full_frame_tree.jpg}
+\caption{全帧树（闭包树）层级结构图：区分活跃执行全帧、挂起等待全帧及其内部轻量栈帧\vtag}
+\label{fig:full-frame-tree}
+\end{figure}
+\srcnote{00:57:50--00:59:55}
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_full_frame_data.jpg}
+\caption{全帧节点内部三大核心字段图：汇合计数器、父子全帧链接与仙人掌栈句柄\vtag}
+\label{fig:full-frame-data}
+\end{figure}
+\srcnote{00:59:56--01:00:30}
+
+\subsection{窃取时的延迟提升与同步挂起维护流程}
+
+全帧树究竟是如何随着窃取动态生长出来的？图~\ref{fig:maintain-ff-tree} 演示了完整的三步演化机制：
+\begin{enumerate}
+  \item \textbf{初始仅有一个根全帧}：程序启动伊始，\texttt{P1} 独揽根全帧并在本地不断压入轻量的 Cilk 栈帧，整棵全帧树仅有 1 个节点，几乎零额外开销。
+  \item \textbf{发生窃取时延迟分裂（Promote on Steal）}：当窃贼 \texttt{P3} 从 \texttt{P1} 顶部成组偷走最顶上的可窃取帧时，\texttt{P3} 拿走了原来的父全帧，同时运行时慢路径\textbf{为留在受害者 \texttt{P1} 上继续执行的子计算延迟创建一个全新的子全帧}，并将新子全帧挂在父全帧名下（父全帧的 \texttt{join\_counter} 加 1）。同理，当 \texttt{P2} 随后再偷袭 \texttt{P3} 时，又为留在 \texttt{P3} 上的子计算挂出一枚新的子全帧，父全帧随之记下两条未完工子分支。
+  \item \textbf{抵达同步屏障时查表挂起}：当 \texttt{P2} 带着父全帧一路算到 \texttt{cilk\_sync} 时，查询全帧树发现尚有分别运行在 \texttt{P1} 与 \texttt{P3} 上的子全帧未归来（\texttt{join\_counter > 0}），于是将当前全帧标记为\textbf{挂起（Suspended，浅蓝）}并释放自己去窃取新活；待日后 \texttt{P1} 与 \texttt{P3} 陆续完工返回并逐一递减 \texttt{join\_counter}，最后一个将计数器减为 0 的工作线程便立即唤醒这个挂起的全帧，越过 \texttt{cilk\_sync} 继续执行！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_maintain_ff_tree.jpg}
+\caption{全帧树动态维护流程终态图：展示窃取分裂子全帧与同步点发现未完工子帧后挂起\vtag}
+\label{fig:maintain-ff-tree}
+\end{figure}
+\srcnote{01:00:32--01:03:10}
+
+\begin{knowledgebox}{为什么说全帧树把同步开销精准压在了“慢路径”？}
+如果一段程序调用了一百万次 \texttt{cilk\_spawn}，但在 16 核机器上实际只发生了 200 次跨核窃取，那么整套运行过程中全帧树上被创建过的重量级全帧节点总数仅仅在几百个量级，而不是一百万个！其余 99.98\% 未遭窃取的函数始终只以极轻量的栈帧形态在本地双端队列里飞速进出，这就是延迟提升（Lazy Promotion）的惊人威力。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章深入解析了 Cheetah 支撑任意深度嵌套 \texttt{cilk\_sync} 的核心数据结构——全帧树（闭包树）：依托“只有曾被窃取过的函数才可能存在跨核未完成子任务”的洞察，运行时仅在发生窃取的慢路径上延迟分裂创建携带 \texttt{join\_counter} 与父子指针的全帧节点；当工作线程抵达同步点发现尚有活跃子全帧时将其挂起并转去窃取新任务，由最后返回的子全帧负责唤醒。下一章我们将揭晓编译器如何在快路径上用一枚极简标志位，让未遭窃取的 \texttt{cilk\_sync} 彻底化作零开销空操作。
+
+% ============================================================================
+\section{同步屏障快路径优化与 \texorpdfstring{\texttt{cilk\_sync}}{cilk\_sync} 编译代码}
+\label{sec:sync-fastpath}
+% ============================================================================
+
+有了全帧树作为慢路径兜底，最后一个关乎单核效率的问题便浮出水面：在日常代码中，每个派生函数结尾几乎都伴随至少一条 \texttt{cilk\_sync}（即便用户没显式写，Cilk 也在每个派生函数返回前隐式插入一条 \texttt{cilk\_sync} 以维持仙人掌栈安全）。如果每次遇到 \texttt{cilk\_sync} 都要调用运行时库去查全帧树、加锁读 \texttt{join\_counter}，快路径成本依然过高。本章将展示编译器与运行时如何用一枚单比特状态标志与复用的 \texttt{setjmp} 缓冲区，把常规 \texttt{cilk\_sync} 极致压缩为一次廉价的本地条件分支。
+
+\subsection{同步的常见情形与 Cilk 栈帧 \texttt{stolen} 状态标志}
+
+在课堂互动提问环节，Lee 教授再次考验大家的直觉：对于一个具备充沛并行度的程序，当执行流撞上 \texttt{cilk\_sync} 时，究竟是\textbf{直接成功越过（无未完成跨核子任务）}更常见，还是\textbf{同步失败被迫挂起}更常见？经过短暂辨析，答案依然指向工作优先原则的基石——\textbf{绝大多数 \texttt{cilk\_sync} 都会直接成功！}因为绝大多数工作线程一旦偷到一块粗粒度子树，就会在本地队列里沿着串行深度优先快路径马不停蹄地派生、返回、同步，整个过程中几乎没有窃贼光顾。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_sync_flag.jpg}
+\caption{同步快路径状态标志机制图：仅在栈帧遭到窃取时置位标志以触发非平凡同步检查\vtag}
+\label{fig:sync-flag}
+\end{figure}
+\srcnote{01:05:55--01:06:42}
+
+为将这一高频常见情形优化到极致，Cheetah 在每一个轻量级 Cilk 栈帧里嵌入了一个状态字段 \texttt{flags}（见图~\ref{fig:sync-flag}）：
+\begin{itemize}
+  \item 函数刚被调用创建栈帧时，\texttt{stolen} 标志位默认为 \textbf{0（未窃取）}；
+  \item 唯有当某个窃贼真的在慢路径中偷走了这个栈帧、触发全帧树分裂时，窃贼才会顺手将该栈帧的 \texttt{stolen} 标志位置为 \textbf{1}；
+  \item 于是，当工作线程执行到 \texttt{cilk\_sync} 时，只需做一次极快的本地内存位检查：\textbf{只要 \texttt{stolen} 标志位为 0，立刻直接放行，完全不调用任何运行时库函数——整条 \texttt{cilk\_sync} 几乎退化为一条被 CPU 分支预测器 99.9\% 精准命中的空操作！}
+\end{itemize}
+
+\subsection{\texorpdfstring{\texttt{cilk\_sync}}{cilk\_sync} 的编译伪代码与 \texttt{setjmp} 缓冲区复用}
+
+那么，万一检查发现 \texttt{stolen} 标志位确实已被置为 1（慢路径），工作线程不仅需要进入运行时核对全帧树的 \texttt{join\_counter}，还做好了随时被挂起、日后由其他核心在 \texttt{cilk\_sync} 之后重新唤醒的准备！怎么保存挂起那一瞬间的处理器现场？如图~\ref{fig:compiled-sync} 与清单~\ref{lst:sync-setjmp} 所示，编译器极其优雅地\textbf{直接复用了前面 \texttt{cilk\_spawn} 已经在栈帧里分配好的同一块 \texttt{BUFFER ctx;}}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_compiled_sync.jpg}
+\caption{同步屏障编译伪代码展示：复用派生上下文缓冲区并借 setjmp 与运行时联动挂起\vtag}
+\label{fig:compiled-sync}
+\end{figure}
+\srcnote{01:06:45--01:08:00}
+
+\begin{lstlisting}[language=C, caption={cilk\_sync 的快慢路径条件检查与 setjmp 挂起编译伪代码}, label={lst:sync-setjmp}]
+/* Original Cilk code */
+cilk_sync;
+
+/* Compiled C pseudocode (guarded by stolen flag on fast path) */
+BUFFER ctx;                           // Reuses the same local buffer as spawns!
+...
+if (sf.flags & CILK_FRAME_STOLEN) {   // Fast path: 0 -> skip runtime call!
+    if (!setjmp(&ctx)) {              // Save continuation right after cilk_sync
+        __cilkrts_sync(&ctx);         // Slow path: suspend or continue in runtime
+    }
+}
+\end{lstlisting}
+
+\begin{importantbox}{为何 \texttt{cilk\_sync} 可以安全复用 \texttt{cilk\_spawn} 的同一个 \texttt{ctx} 缓冲区？}
+因为在一个函数帧内，任意时刻至多只会有一个挂起或等待恢复的延续点！当执行流已经推进到 \texttt{cilk\_sync} 语句时，此前派生点保存的旧延续早已被执行完毕（要么从未被窃取，要么已被窃贼恢复并推进到了此处）；此时用 \texttt{setjmp(\&ctx)} 覆盖写入 \texttt{cilk\_sync} 之后的指令地址，若 \texttt{\_\_cilkrts\_sync(\&ctx)} 判定需要挂起，它就保存当前全帧并转去窃取其他任务，等到最后一个子全帧完工归零 \texttt{join\_counter} 时，再通过 \texttt{longjmp(\&ctx, 1)} 瞬间跳回 \texttt{if (!setjmp(\&ctx))} 之后恢复执行！
+\end{importantbox}
+
+\begin{knowledgebox}{工作优先原则下的三大快慢路径工程杰作}
+至此，我们已经完整见证了 Cheetah 运行时中将“工作优先原则”发挥到淋漓尽致的三大标志性机制：
+\begin{enumerate}
+  \item \textbf{THE 队列协议}：工作线程无锁乐观 \texttt{pop()}（快路径），仅在近空边界或窃贼端加锁（慢路径）；
+  \item \textbf{轻量栈帧 vs 闭包全帧树}：编译器管理栈上轻量 \texttt{ctx}（快路径），运行时仅在窃取时按需堆分配全帧（慢路径）；
+  \item \textbf{\texttt{cilk\_sync} 状态位守卫}：未窃取帧通过单次 \texttt{stolen} 位检测跳过运行时调用（快路径），仅被窃取帧才调用 \texttt{setjmp} 与 \texttt{\_\_cilkrts\_sync}（慢路径）。
+\end{enumerate}
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章揭晓了 \texttt{cilk\_sync} 保持极低单核开销的秘密武器：借助 Cilk 栈帧中仅在被窃时置位的 \texttt{stolen} 状态标志，编译器令绝大多数未遭窃取的同步屏障在快路径上直接跳过运行时调用；仅当标志置位时，才复用本地 \texttt{ctx} 缓冲区调用 \texttt{if (!setjmp(\&ctx)) \_\_cilkrts\_sync(\&ctx);}，以极简统一的代码同时支持同步放行与跨核挂起唤醒。最后一章核心内容将站在架构师高度，系统复盘工作窃取运行时背后两项最关键的设计抉择。
+
+% ============================================================================
+\section{调度设计抉择：随机化窃取与延续窃取压倒子任务窃取}
+\label{sec:design-choices}
+% ============================================================================
+
+看懂了 Cheetah 运行时的全部内部齿轮之后，站在架构师视角回头追问两个根本性的“为什么”，往往比记住实现细节更具迁移价值：\textbf{第一，为什么窃贼必须“随机”挑受害者并从队列“顶部”偷？第二，遇到 \texttt{cilk\_spawn} 时，为什么 Cilk 坚持让工作线程亲自去算派生子任务、把父延续留给窃贼（延续窃取），而绝不采用看似直观的“把子任务塞进队列让别人偷”（子任务窃取）？}
+
+\subsection{为什么随机选取受害者、从顶部窃取并用 \texttt{trylock}？}
+
+经典随机化工作窃取坚持两条铁律：\textbf{随机挑选受害者（Random Victim）}与\textbf{从其队列顶部窃取（Steal from Top）}（见图~\ref{fig:random-steal}）。这背后同时蕴含着算法理论与多核工程的双重智慧：
+\begin{enumerate}
+  \item \textbf{理论时间界的基石}：从队列顶部窃取，抢到的永远是递归树中最靠上、粒度最粗、最接近关键路径的高层任务；配合均匀随机选受害者，Blumofe--Leiserson 理论得以将全系统的窃取总次数与成本精确均摊到跨度项 $O(T_\infty)$ 上，从而严格证明期望运行时间 $T_P = T_1 / P + O(T_\infty)$。
+  \item \textbf{借非阻塞 \texttt{trylock} 与随机性化解锁争用}：回顾第 3 章 THE 协议，窃贼在动用受害者队列的 \texttt{head} 前必须先加锁。Cheetah 的窃贼实际调用的并非阻塞式 \texttt{lock(L)}，而是非阻塞的 \textbf{\texttt{trylock(L)}}——若发现已有另一名窃贼正锁着该受害者的队列，直接立刻返回失败并放弃，转身随机再换一名新受害者！随机选目标天然把大量空闲窃贼打散到不同受害者身上，极大避免了锁热点争用。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_random_steal.jpg}
+\caption{随机受害者与顶部窃取设计依据：均摊跨度开销、规避锁争用与同随机种子历史缺陷\vtag}
+\label{fig:random-steal}
+\end{figure}
+\srcnote{01:09:33--01:11:42}
+
+\begin{warningbox}{真实运行时的经典踩坑史：同随机种子引发的“集体撞车”}
+图~\ref{fig:random-steal} 底部记载了一段发生在真实 Cilk 运行时里的精彩历史 Bug：早期开发时，每个工作线程虽然各自拥有一个伪随机数生成器（PRNG），却不小心被\textbf{初始化成了完全相同的随机种子（Same Seed）}！结果每当多核同时空闲开始窃取时，所有窃贼竟然生成了\textbf{一模一样的受害者编号序列}，像蜂群一样齐刷刷撞向同一个受害者队列的互斥锁，引发惨烈的锁争用与缓存行乒乓！仅仅通过为每个工作线程分配互异的随机种子，这一性能灾难便瞬间烟消云散。
+\end{warningbox}
+
+\subsection{延续窃取（Continuation-Stealing）vs 子任务窃取（Child-Stealing）}
+
+面对 \texttt{x = cilk\_spawn bar(n); y = baz(n); cilk\_sync;}，历史上任务并行运行时曾分裂出两大截然不同的实现流派：
+\begin{itemize}
+  \item \textbf{延续窃取（Continuation-Stealing / Work-First，Cilk 路线）}：工作线程一遇到 \texttt{cilk\_spawn}，立刻马不停蹄地执行派生子函数 \texttt{bar(n)}，而将父函数剩余的延续（\texttt{y = baz(n); ...}）打包压入双端队列等待被窃。
+  \item \textbf{子任务窃取（Child-Stealing / Help-First，许多线程池与早期库路线）}：工作线程遇到 \texttt{cilk\_spawn} 时，把派生子函数 \texttt{bar(n)} 打包成任务对象压入队列供别人偷，自己则继续往下执行父函数里的 \texttt{baz(n)}；直到撞上 \texttt{cilk\_sync} 时，再回头检查 \texttt{bar(n)} 若还没被偷走就把它弹出自己执行。
+\end{itemize}
+
+为什么许多不熟悉运行时原理的工程师初看会觉得“子任务窃取无需 \texttt{setjmp} 魔法，写起来简单多了”，而 Cilk 架构师却对它坚决说不？请看图~\ref{fig:child-steal-space} 给出的致命空间反例：
+\begin{quote}
+\texttt{for (int i = 0; i < 1000; i++) \{ cilk\_spawn foo(i); \} cilk\_sync;}
+\end{quote}
+在\textbf{子任务窃取}模式下，执行循环的线程在开始做哪怕一行有用的 \texttt{foo(i)} 计算之前，会一口气把全部 \textbf{1000 个}（若循环一百万次就是一百万个！）子任务对象疯狂塞进双端队列，导致队列与堆内存发生灾难性的\textbf{无界空间膨胀}！反观\textbf{延续窃取}模式，工作线程在第一次迭代就立刻扎进去执行 \texttt{foo(0)}，只把“剩余循环的延续”作为区区 1 个指针挂在队列顶部供他人窃取，内存占用被死死压在有界范围内！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_child_steal_space.jpg}
+\caption{子任务窃取空间爆炸反例：千次迭代派生循环在启动任何计算前即塞满任务队列\vtag}
+\label{fig:child-steal-space}
+\end{figure}
+\srcnote{01:13:26--01:14:20}
+
+图~\ref{fig:cont-vs-child} 与表~\ref{tab:cont-vs-child} 从四个硬核维度给出了延续窃取对子任务窃取的全面碾压对比：
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_cont_vs_child.jpg}
+\caption{延续窃取与子任务窃取四维度全面对比：空间、工作效率、串行投影等价性与缓存缺失界\vtag}
+\label{fig:cont-vs-child}
+\end{figure}
+\srcnote{01:14:21--01:15:18}
+
+\begin{table}[H]
+\centering
+\caption{延续窃取（Continuation-Stealing）与子任务窃取（Child-Stealing）四维度系统对比}
+\label{tab:cont-vs-child}
+\small
+\begin{tabular}{@{}p{0.18\textwidth}p{0.35\textwidth}p{0.35\textwidth}@{}}
+\toprule
+\textbf{对比维度} & \textbf{延续窃取（Cilk / Cheetah 路线）} & \textbf{子任务窃取（Help-First 路线）} \\
+\midrule
+空间占用 & 显著更优；避免派生循环预创建海量队列项，具备严格空间上界 & 潜在空间爆炸；如千次派生循环在计算前即塞入 1000 项任务 \\
+工作效率 & 更高；快路径直接进入子函数执行，免去打包子任务闭包的开销 & 较低；每次派生必须先打包封装子任务闭包并入队 \\
+单核执行次序 & 单工作线程严格遵循串行投影（Serial Elision）的深度优先次序 & 单工作线程\textbf{不遵循}串行投影次序（先跑完父体再回头弹子任务） \\
+私有缓存缺失界 & 文献中对多核私有缓存存在可严格证明的并行缓存缺失上界 & 尚无任何可证的并行缓存缺失理论界 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在整场讲座的最后一张幻灯片（见图~\ref{fig:monsters-tshirt}），Lee 教授亮出了一张令全场会心大笑的个人珍藏照片——她身着一件印着鲜明标语的亮橙色 T 恤，上面赫然写着：\textbf{“唯有怪兽才会窃取子任务（Only Monsters Steal Children.）”}，以最幽默而坚定的态度为延续窃取画上了令人过目难忘的句号！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_monsters_tshirt.jpg}
+\caption{主讲人经典结语 T 恤纪念图：以幽默双关标语坚定倡导延续窃取设计理念\vtag}
+\label{fig:monsters-tshirt}
+\end{figure}
+\srcnote{01:15:19--01:15:40}
+
+\subsection{本章小结}
+
+本章从架构顶层复盘了两项定义 Cilk 运行时基因的核心设计抉择：其一，通过“随机选受害者 + 顶部窃取 + 非阻塞 \texttt{trylock} + 每线程独立随机种子”，同时实现 $O(T_\infty)$ 窃取成本均摊与多核锁争用规避；其二，通过 1000 次派生循环反例与四维度对比，证明延续窃取在空间利用、单核工作效率、串行投影等价性以及私有缓存缺失理论界上全面压倒子任务窃取。
+
+% ============================================================================
+\section{总结与延伸}
+\label{sec:summary}
+% ============================================================================
+
+本讲在 OpenCilk 运行时总架构师 I-Ting Angelina Lee 教授的亲自带领下，把此前停留在抽象 DAG 与数学定理里的“工作窃取”与“仙人掌栈”彻底拆解成了可执行、可推演的真实系统代码。表~\ref{tab:lec12-cheatsheet} 将 Cheetah/OpenCilk 运行时的全部核心构件、快慢路径分工及设计理由浓缩为一页全景速查表。
+
+\begin{table}[H]
+\centering
+\caption{MIT 6.172 第 12 讲 OpenCilk（Cheetah）运行时系统核心机制全景速查表}
+\label{tab:lec12-cheatsheet}
+\small
+\begin{tabular}{@{}p{0.20\textwidth}p{0.20\textwidth}p{0.23\textwidth}p{0.25\textwidth}@{}}
+\toprule
+\textbf{核心机制 / 构件} & \textbf{归属路径} & \textbf{底层实现手段} & \textbf{核心收益与工程要点} \\
+\midrule
+工作优先原则 & 全局设计纲领 & 压缩 $T_1$ 快路径，开销移入 $O(T_\infty)$ & 充沛并行度下逼近 $T_S/P$ 线性加速 \\
+工作双端队列 & 编译器 + 运行时 & 线程本地尾进尾出，窃贼头部窃取 & 仅存轻量帧引用；纯拉取无中心调度瓶颈 \\
+成组窃取顶部 2 帧 & 运行时慢路径 & 将顶部 \texttt{called} 与 \texttt{spawned} 帧打包 & 严守普通调用不可并发、仅派生后可并行语义 \\
+THE 同步协议 & 编译器快 + 运行时慢 & 乐观无锁 \texttt{tail--}，\texttt{head>tail} 加锁 & 常见弹出零加锁，近空临界严格防交叉 \\
+\texttt{setjmp}/\texttt{longjmp} & 编译器 + 运行时 & 栈内本地 \texttt{ctx} 快照与非局部跳转 & 窃贼得以在函数正中央无缝恢复父延续 \\
+全帧树（闭包树） & 运行时慢路径 & 仅被窃时延迟分裂，含 \texttt{join\_counter} & 支撑任意深度嵌套同步，未窃分支零堆分配 \\
+\texttt{cilk\_sync} 标志位 & 编译器快路径 & 检 \texttt{stolen} 位，未置位直通空操作 & 99.9\% 同步跳过运行时；挂起复用 \texttt{ctx} \\
+随机化与 \texttt{trylock} & 运行时慢路径 & 独立种子 PRNG + 非阻塞尝试加锁 & 均摊窃取至跨度项，避免集体撞锁争用 \\
+延续窃取路线 & 编译器 + 运行时 & 先算子任务，父延续挂队列顶部 & 空间有界、遵循串行投影且有缓存缺失界 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{practicebox}{从 Cilk 运行时提炼的通用高性能系统架构五条迁移法则}
+\begin{enumerate}
+  \item \textbf{快慢路径极端不对称优化}：面对 99\% 的常规高频路径（如本地弹栈、未窃取同步）不惜以增加罕见慢路径复杂度为代价，彻底消除堆分配与互斥锁——这是所有低延迟中间件与运行时共通的制胜法门。
+  \item \textbf{延迟按需分配重量级元数据}：绝不要在常规路径上预先为每个任务构造完整的堆上控制块（Closure / Full Frame）；先用栈上极轻量结构跑通，唯有真正发生跨核拆分时才延迟提升（Lazy Promotion）。
+  \item \textbf{并发随机算法务必核查每线程独立种子}：凡是依赖随机化打散热点争用的多核调度器或无锁数据结构，必须在单元测试中显式验证各工作线程的 PRNG 种子互不相同，杜绝“全员同序列撞锁”的隐蔽性能回退。
+  \item \textbf{优先考虑拉取式均衡与有界空间调度}：在设计自研并发执行引擎时，警惕子任务窃取/盲目入队在深度或广度循环下诱发的队列内存爆炸，优先采用延续窃取或反压有界策略保障内存局部性与缓存可预测性。
+  \item \textbf{小而精的系统更易进化}：OpenCilk/Cheetah 仅用约旧版 Intel 运行时 1/4 的代码量（数千行）就实现了完整高性能工作窃取与工具生态集成——在性能工程中，克制架构复杂度本身就是一项核心生产力。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{与全课程知识版图的闭环回响}
+
+回顾第 7 至第 12 讲，MIT 6.172 已经带我们完成了一场从多核硬件一致性协议（L07）、确定性竞争与工作量/跨度定律（L08）、分治并行循环与矩阵乘法（L09）、并行归并排序与工作优先原则（L10）、实验科学级测量与系统静默化（L11），直到今天亲眼拆解 OpenCilk 底层 Cheetah 工作窃取引擎（L12）的完整大纵深穿越。从此之后，当你再次在 C 代码里写下 \texttt{cilk\_spawn} 与 \texttt{cilk\_sync} 时，眼前浮现的将不再是神秘黑盒，而是清晰的本地队列 \texttt{tail} 指针、乐观无锁 THE 协议、栈上 \texttt{ctx} 快照、按需生长的全帧树与延续窃取的精妙交响。
+
+更深一层看，本讲也是整个系统软件工程的典范缩影：优秀的性能并非来自堆砌晦涩的黑科技，而是源于深刻洞悉理论界（$T_P = T_1/P + O(T_\infty)$）之后做出的克制取舍——把 99\% 的精力倾注在压缩常规路径的每一条指令，把复杂性精准隔离在极少触发的慢路径中，最终用区区数千行代码铸就了既优雅又强悍的现代并行运行时。
+
+\end{document}

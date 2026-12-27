@@ -28,6 +28,8 @@
 | 第 09 章 | 并行算法分析（上）（`cilk_for` 分治展开、跨度相加律、循环粒度 G 权衡、主方法与含/无临时矩阵分治矩阵乘法） | [09-parallel-algorithms-part-1](09-parallel-algorithms-part-1/)（[TeX](09-parallel-algorithms-part-1/notes.tex) / [PDF](09-parallel-algorithms-part-1/notes.pdf)） |
 | 第 10 章 | 并行算法分析（下）（并行归并排序、分治并行归并 `p_merge` 与 3n/4 上界、复杂度类 NC、工作优先原则与代入法证明） | [10-parallel-algorithms-part-2](10-parallel-algorithms-part-2/)（[TeX](10-parallel-algorithms-part-2/notes.tex) / [PDF](10-parallel-algorithms-part-2/notes.pdf)） |
 | 第 11 章 | 性能测量与计时（DVFS 噪声、汇总统计与几何平均、`time`/`clock_gettime`/插桩/采样、硬件计数器与 `RDTSC`、回归建模及系统静默化） | [11-measurement-and-timing](11-measurement-and-timing/)（[TeX](11-measurement-and-timing/notes.tex) / [PDF](11-measurement-and-timing/notes.pdf)） |
+| 第 12 章 | Cilk 运行时系统（Cheetah 工作窃取架构、工作优先原则、THE 无锁快路径协议、`setjmp` 上下文恢复、全帧树与延续窃取） | [12-cilk-runtime-system](12-cilk-runtime-system/)（[TeX](12-cilk-runtime-system/notes.tex) / [PDF](12-cilk-runtime-system/notes.pdf)） |
+
 
 ### 目录布局
 
