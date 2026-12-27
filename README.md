@@ -36,73 +36,12 @@ Notebook/                                      # 仓库根目录（整门课程�
 ├── .gitignore                                 # 全局忽略规则（屏蔽 Cookie、视频、抽帧与编译中间产物）
 ├── LICENSE                                    # CC BY-NC-SA 4.0 协议全文
 ├── README.md                                  # 课程总览、版权声明与仓库维护指南
-├── 01-intro-matrix-multiplication/            # 第 01 章独立目录
-│   ├── 01.Introduction_and_matrix_multiplication.tex
-│   ├── 01.Introduction_and_matrix_multiplication.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 02-bentley-rules-for-optimizing-work/      # 第 02 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 03-bit-hacks/                              # 第 03 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 04-assembly-language-and-computer-architecture/  # 第 04 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 05-c-to-assembly/                          # 第 05 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 06-what-compilers-can-and-cannot-do/       # 第 06 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 07-multicore-programming/                   # 第 07 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 08-races-and-parallelism/                  # 第 08 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 09-parallel-algorithms-part-1/             # 第 09 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 10-parallel-algorithms-part-2/             # 第 10 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-├── 11-measurement-and-timing/                 # 第 11 章独立目录
-│   ├── notes.tex
-│   ├── notes.pdf
-│   ├── cover.jpg
-│   └── figures/
-│       └── fig_*.jpg
-└── 12-<short-topic>/                          # 后续章节按相同结构扩展
+└── <NN-short-topic>/                          # 各章独立目录（如 01-intro-matrix-multiplication/）
+    ├── notes.tex                              # 讲义 LaTeX 源码（第 01 章为 01.Introduction_and_matrix_multiplication.tex）
+    ├── notes.pdf                              # 编译生成的讲义 PDF（第 01 章同名 .pdf）
+    ├── cover.jpg                              # 章节封面图
+    └── figures/
+        └── fig_*.jpg                          # 经版面裁剪与核验的课件插图
 ```
 
 > **章节命名约定**：每章目录统一采用 `NN-short-topic`（两位补零序号 + 全小写 `kebab-case` 短横线连接，无空格），例如 `01-intro-matrix-multiplication`、`02-bentley-rules-for-optimizing-work`，便于跨平台脚本、Git 与终端按章节顺序排列。
