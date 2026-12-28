@@ -34,6 +34,7 @@
 | 第 15 章 | 缓存与缓存高效算法（多核缓存层次与相联度、子矩阵冲突缺失、理想缓存与 LRU/段/高缓存引理、分块与缓存无关递归矩阵乘法及并行 Cilk 缓存定理） | [15-caching-and-cache-efficient-algorithms](15-caching-and-cache-efficient-algorithms/)（[TeX](15-caching-and-cache-efficient-algorithms/notes.tex) / [PDF](15-caching-and-cache-efficient-algorithms/notes.pdf)） |
 | 第 16 章 | 缓存无关算法实战（热扩散有限差分三点模板、时空梯形分解与 `O(NT/(BM))` 最优界、并行 V 型/楔形切割、四大加速障碍诊断与 Funnelsort） | [16-cache-oblivious-algorithms](16-cache-oblivious-algorithms/)（[TeX](16-cache-oblivious-algorithms/notes.tex) / [PDF](16-cache-oblivious-algorithms/notes.pdf)） |
 | 第 17 章 | 非确定性并行编程（黄金/白银法则、互斥锁 x86 自旋/让出/竞争式实现、确定性/数据/良性竞争、死锁/锁护航/锁争用与事务内存算法 L） | [17-nondeterministic-parallel-programming](17-nondeterministic-parallel-programming/)（[TeX](17-nondeterministic-parallel-programming/notes.tex) / [PDF](17-nondeterministic-parallel-programming/notes.pdf)） |
+| 第 18 章 | 无锁同步与内存一致性模型（顺序一致性与 Peterson 算法、写缓冲与 x86-64 TSO、内存屏障与 C11 原子模型、CAS 无锁栈及 ABA 问题） | [18-synchronization-without-locks](18-synchronization-without-locks/)（[TeX](18-synchronization-without-locks/notes.tex) / [PDF](18-synchronization-without-locks/notes.pdf)） |
 
 
 ### 目录布局

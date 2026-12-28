@@ -1,0 +1,908 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setmainfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：无锁同步与内存一致性模型}
+\newcommand{\notesubtitle}{Lecture 18: Synchronization without Locks（顺序一致性、x86-64 TSO、内存屏障、CAS 无锁栈与 ABA 问题）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Jonathan Ragan-Kelley）}
+\newcommand{\videopublishdate}{原课录于 2020-11-05（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:20:10（4810 秒）}
+\newcommand{\videourl}{https://youtu.be/8rFBqzqs4qM}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：承接第 17 讲非确定性并发与互斥锁，本讲深入现代多核底层最硬核的无锁同步专题。从双核 Store--Load 谜题切入，依次建立顺序一致性与 Happens-Before 形式化推理、Peterson 纯读写互斥算法证明、硬件写缓冲与 x86-64 全存储序（TSO）八条规则、内存屏障与 C11 原子模型、Burns--Lynch 与 Attiya 理论下界，并最终以比较并交换（CAS）亲手构建经缓存一致性优化的无锁栈，直面并化解经典的 ABA 指针复用暗礁。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{内存一致性模型与顺序一致性（Sequential Consistency）}
+\label{sec:memory-models-sc}
+% ============================================================================
+
+上一讲我们深入剖析了互斥锁（Mutex）的实现与死锁、锁护航、锁争用三大异常。本讲作为“非确定性并行编程”双讲的收官篇，Jonathan Ragan-Kelley 教授将带我们挑战一件听起来不可思议的事情：\textbf{完全抛开互斥锁，仅靠底层内存操作与硬件原子原语构建正确的并发数据结构！}然而，要想在不加锁的荒野里走稳第一步，我们必须先推倒脑海中一个根深蒂固却在现代 CPU 上早已破产的直觉假设——理解\textbf{内存一致性模型（Memory Consistency Models）}。
+
+\subsection{一道动摇直觉的双核 Store--Load 谜题}
+
+设想两颗共享主存的处理器 Processor 0 与 Processor 1，以及两个初始值均为 0 的内存地址 $a$ 与 $b$（见图~\ref{fig:memory-models-puzzle}）。两颗处理器同时执行对称的两条指令：
+\begin{itemize}
+    \item \textbf{Processor 0}：先向 $a$ 写入 1（\texttt{mov 1, a ; Store}），再读取 $b$ 到寄存器 \texttt{\%ebx}（\texttt{mov b, \%ebx ; Load}）；
+    \item \textbf{Processor 1}：先向 $b$ 写入 1（\texttt{mov 1, b ; Store}），再读取 $a$ 到寄存器 \texttt{\%eax}（\texttt{mov a, \%eax ; Load}）。
+\end{itemize}
+现在思考一个直击灵魂的问题：\textbf{当两颗处理器全部执行完毕后，有没有可能出现 \texttt{\%eax} 与 \texttt{\%ebx} 两个寄存器里同时都是 0？}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_memory_models_puzzle.jpg}
+\caption{双核 Store--Load 内存模型开场谜题：$a=b=0$ 初始状态下，执行完毕后能否同时读出 \texttt{\%eax = \%ebx = 0}？\vtag}
+\label{fig:memory-models-puzzle}
+\end{figure}
+\srcnote{00:05:45--00:06:00}
+
+课堂投票中，大部分人凭“这一定是陷阱题”选了“可能”，而另一部分人凭直觉选了“不可能”。主讲人给出的标准答案耐人寻味：\textbf{取决于并行计算机系统的内存模型（It depends on the memory model）！}内存模型正是硬件与语言规范向程序员许下的契约，精确定义了多核并发访存操作的可见性与排序语义。
+
+\subsection{Lamport 顺序一致性与 Happens-Before 线性全序}
+
+先看最符合人类直觉的理想契约——图灵奖得主 Leslie Lamport 于 \textbf{1979} 年提出的\textbf{顺序一致性（Sequential Consistency，SC）}（见图~\ref{fig:sequential-consistency-def}）：\textbf{如果任意一次并发执行的结果，都等同于所有处理器上的全部操作按某个全局顺序（Global Linear Order）逐条串行执行，且每个独立处理器内部的操作在全局序列中严格维持其自身程序顺序（Program Order），则称该系统是顺序一致的。}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_sequential_consistency_def.jpg}
+\caption{Leslie Lamport（1979）顺序一致性严格定义：全局线性交错序、尊重单核程序序与最近写可见性\vtag}
+\label{fig:sequential-consistency-def}
+\end{figure}
+\srcnote{00:07:45--00:08:00}
+
+把开场谜题的 4 条指令依次编号为 \textcircled{1}（P0 写 $a$）、\textcircled{2}（P0 读 $b$）、\textcircled{3}（P1 写 $b$）、\textcircled{4}（P1 读 $a$）。如果不加任何约束，4 条指令的任意排列共有 $4! = \text{\textbf{24}}$ 种；但顺序一致性强制要求 \textcircled{1} 必须先于 \textcircled{2}、\textcircled{3} 必须先于 \textcircled{4}，因此合法的全局交错序列恰好缩减为 $\binom{4}{2} = \text{\textbf{6}}$ 种（见图~\ref{fig:sc-interleavings-table} 与表~\ref{tab:sc-six-interleavings}）：
+\begin{equation}
+\label{eq:sc-interleavings}
+N_{\text{all}} = 4! = 24, \qquad
+N_{\text{SC}} = \binom{4}{2} = 6, \qquad
+(1 \to 2) \;\land\; (3 \to 4)
+\;\Longrightarrow\;
+\neg\bigl(\%\text{eax} = 0 \land \%\text{ebx} = 0\bigr).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $N_{\text{all}} = 24$ 为四条指令无约束全排列总数，$N_{\text{SC}} = 6$ 为尊重两核各自程序序的顺序一致性合法交错总数；
+    \item 箭头 $\to$ 表示\textbf{先行发生（Happens-Before）}关系，表~\ref{tab:sc-six-interleavings} 穷举了全部 6 种合法交错，可见至少有一个寄存器必为 1，\texttt{\%eax = \%ebx = 0} 在顺序一致性下绝对不可能发生！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_sc_interleavings_table.jpg}
+\caption{顺序一致性下的 6 种合法指令交错全枚举表：证明无任何合法执行能同时产出 \texttt{\%eax = \%ebx = 0}\vtag}
+\label{fig:sc-interleavings-table}
+\end{figure}
+\srcnote{00:10:00--00:10:15}
+
+\begin{table}[H]
+\centering
+\caption{双核 Store--Load 谜题在顺序一致性下的全部 6 种合法交错与寄存器终值}
+\label{tab:sc-six-interleavings}
+\small
+\begin{tabular}{@{}p{2.2cm}p{3.0cm}p{2.0cm}p{2.0cm}p{4.6cm}@{}}
+\toprule
+\textbf{交错编号} & \textbf{全局线性序} & \textbf{\texttt{\%eax}（读 $a$）} & \textbf{\texttt{\%ebx}（读 $b$）} & \textbf{执行因果说明} \\
+\midrule
+交错 1 & $\langle 1, 2, 3, 4 \rangle$ & 1 & 0 & P0 完整先跑完，P1 后读到已写入的 $a=1$ \\
+交错 2 & $\langle 1, 3, 2, 4 \rangle$ & 1 & 1 & 两写均先于两读，双方均读到新值 1 \\
+交错 3 & $\langle 1, 3, 4, 2 \rangle$ & 1 & 1 & 两写均先于两读，双方均读到新值 1 \\
+交错 4 & $\langle 3, 1, 2, 4 \rangle$ & 1 & 1 & 两写均先于两读，双方均读到新值 1 \\
+交错 5 & $\langle 3, 1, 4, 2 \rangle$ & 1 & 1 & 两写均先于两读，双方均读到新值 1 \\
+交错 6 & $\langle 3, 4, 1, 2 \rangle$ & 0 & 1 & P1 完整先跑完，P0 后读到已写入的 $b=1$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+为了不再靠笨办法穷举交错表，形式化推理顺序一致性时，我们用\textbf{先行发生关系（Happens-Before，记作 $\to$）}精准刻画其四条公理（见图~\ref{fig:happens-before-sc}）：（1）$\to$ 是\textbf{线性全序}（对任意两条不同指令 $x, y$，必有 $x \to y$ 或 $y \to x$）；（2）$\to$ 严格\textbf{尊重各核程序序}；（3）对某地址的每次 \texttt{LOAD} 都读出按 $\to$ 排在它之前的\textbf{最近一次}同地址 \texttt{STORE} 写入的值；（4）一次执行结果的内存状态符合顺序一致性，当且仅当存在至少一条这样的线性全序 $\to$ 能生成该状态。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_happens_before_sc.jpg}
+\caption{顺序一致性的形式化推理基石：基于线性全序先行发生关系（$\to$）的四条公理\vtag}
+\label{fig:happens-before-sc}
+\end{figure}
+\srcnote{00:11:45--00:12:00}
+
+\begin{knowledgebox}{顺序一致性的“表观自由”：硬件不必真按单步串行执行}
+请细品 Lamport 定义中的关键措辞——“结果\textbf{如同（as if）}在某个全局线性序中执行”。顺序一致性并不禁止硬件在底层做流水线、缓存或并发优化，但它立下了一条铁律：\textbf{无论微架构内部怎么折腾，最终呈现给程序的读写可见结果必须等价于某条遵守各核程序序的全局线性序。}正是这条貌似温和的约束，将在第 3 节与现代 CPU 的极致性能优化正面相撞。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+借助双核 Store--Load 谜题与 Happens-Before 线性全序公理，我们建立了顺序一致性的清晰直觉与证明工具。下一节，我们暂且留在顺序一致性的理想国中，看看能不能仅仅凭借最普通的 \texttt{LOAD} 与 \texttt{STORE}，徒手造出一套无锁互斥算法。
+
+% ============================================================================
+\section{仅凭读写实现互斥：Peterson 算法与形式化证明}
+\label{sec:peterson}
+% ============================================================================
+
+回顾第 17 讲：现实系统里的互斥锁几乎都依赖硬件提供的\textbf{原子读--改--写（Atomic Read-Modify-Write）}指令，例如 x86 的 \texttt{xchg}、Test-and-Set、Compare-and-Swap（CAS）或 Load-Linked/Store-Conditional（LL/SC）（见图~\ref{fig:mutex-rmw-recall}）。现在抛出一道经典的理论拷问：\textbf{如果不借助任何原子读--改--写指令，只允许使用最普通的 \texttt{LOAD} 和 \texttt{STORE}，究竟能不能实现两个线程的互斥？}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_mutex_rmw_recall.jpg}
+\caption{回顾临界区互斥问题：工业界常见互斥锁几乎都依托 \texttt{xchg}、CAS、LL/SC 等原子读--改--写指令\vtag}
+\label{fig:mutex-rmw-recall}
+\end{figure}
+\srcnote{00:13:30--00:13:45}
+
+课堂投票再次旗鼓相当，而答案一如既往地优雅——\textbf{可以！只要底层计算机系统满足顺序一致性！}（见图~\ref{fig:mutex-load-store-only}）。历史上，荷兰数学家 Theodorus Dekker 与图灵奖得主 Edsger Dijkstra 最早证明了这一惊人结论；今天我们学习一个构思更简洁对称的经典方案——\textbf{Peterson 算法（Peterson's Algorithm）}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_mutex_load_store_only.jpg}
+\caption{Dekker 与 Dijkstra 的历史性突破：在顺序一致性前提下，仅用普通 \texttt{LOAD} 与 \texttt{STORE} 即可实现互斥\vtag}
+\label{fig:mutex-load-store-only}
+\end{figure}
+\srcnote{00:16:30--00:16:45}
+
+\subsection{Alice 与 Bob 的礼让博弈：Peterson 算法设计}
+
+假设 Alice 和 Bob 两个线程争相访问共享对象 \texttt{widget x}（Alice 要调用 \texttt{frob(\&x)}，Bob 要调用 \texttt{borf(\&x)}，二者不可同时执行）。算法仅引入三个共享控制变量：两个初始为 \texttt{false} 的布尔意愿标志 \texttt{A\_wants}、\texttt{B\_wants}，以及一个标记轮到谁进临界区的枚举变量 \texttt{turn} $\in \{A, B\}$（见图~\ref{fig:petersons-algorithm} 与清单~\ref{lst:peterson-sc}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_petersons_algorithm.jpg}
+\caption{Peterson 算法完整代码与核心直觉：先声明意愿、再礼让 \texttt{turn} 给对方，最后写 \texttt{turn} 者自旋等待\vtag}
+\label{fig:petersons-algorithm}
+\end{figure}
+\srcnote{00:20:15--00:20:30}
+
+\begin{lstlisting}[language=C, caption={顺序一致性模型下的双线程 Peterson 互斥算法（仅用普通 \texttt{LOAD} 与 \texttt{STORE}）}, label={lst:peterson-sc}]
+widget x;                  // protected shared variable
+bool A_wants = false;      // Alice wants to enter critical section
+bool B_wants = false;      // Bob wants to enter critical section
+enum {A, B} turn;          // tie-breaker: polite yielding flag
+
+/* --- Alice --- */                  /* --- Bob --- */
+A_wants = true;                      B_wants = true;
+turn = B;                            turn = A;
+while (B_wants && turn == B);        while (A_wants && turn == A);
+frob(&x);  // critical section       borf(&x);  // critical section
+A_wants = false;                     B_wants = false;
+\end{lstlisting}
+
+\begin{importantbox}{反直觉的“礼让”智慧：为何把 \texttt{turn} 让给对方反而能打破对称？}
+Alice 举手喊完“我要进（\texttt{A\_wants = true}）”后，非但没抢占 \texttt{turn}，反而极有风度地把 \texttt{turn} 设为 \texttt{B}（“请 Bob 先走”）；随后只要看到 Bob 也想进且此刻确实轮到 Bob，Alice 就原地自旋礼让。直觉上一目了然：
+\begin{itemize}
+    \item 若只有 Alice 一人想进，\texttt{B\_wants} 为 \texttt{false}，Alice 毫不阻塞直接闯入临界区（Bob 单独想进时对称）；
+    \item 若两人同时想进，两个写操作对同一变量 \texttt{turn} 必然分出先后——\textbf{谁后写 \texttt{turn}，谁就把最终的 \texttt{turn} 值覆写成了对方，于是后写者乖乖自旋，先写者立刻获准进入临界区！}
+\end{itemize}
+\end{importantbox}
+
+\subsection{基于 Happens-Before 的互斥反证法与无饥饿定理}
+
+并发算法的直觉往往暗藏盲点，下面我们用第 1 节建立的 Happens-Before（$\to$）关系对 Peterson 算法的互斥性给出滴水不漏的数学证明（见图~\ref{fig:peterson-proof-setup} 与图~\ref{fig:peterson-proof-complete}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_peterson_proof_setup.jpg}
+\caption{Peterson 算法互斥定理及反证法设定：假设 Alice 与 Bob 同时身处临界区，追踪二人最近一次入口代码\vtag}
+\label{fig:peterson-proof-setup}
+\end{figure}
+\srcnote{00:21:15--00:21:30}
+
+\textbf{定理（互斥性）}：在顺序一致性模型下，Peterson 算法保证 Alice 与 Bob 绝不同时处于临界区。
+
+\textbf{证明（反证法）}：假设存在一次执行，Alice 与 Bob 同时进入临界区，考察两人进入前最近一次执行的三行入口守卫代码。由对称性，\textbf{不失一般性（WLOG）假设 Bob 是最后写入 \texttt{turn} 的人}，即 Alice 写 \texttt{turn = B} 先行发生于 Bob 写 \texttt{turn = A}。联立顺序一致性赋予两线程各自的程序序约束，我们立刻拼接出一条铁板钉钉的五步先行发生链：
+\begin{equation}
+\label{eq:peterson-hb-chain}
+\begin{aligned}
+\text{write}(A\_\text{wants} = \text{true})
+&\;\xrightarrow{\text{Alice}}\;
+\text{write}(\text{turn} = B)
+\;\xrightarrow{\text{WLOG}}\;
+\text{write}(\text{turn} = A) \\[4pt]
+&\;\xrightarrow{\text{Bob}}\;
+\text{read}(A\_\text{wants})
+\;\xrightarrow{\text{Bob}}\;
+\text{read}(\text{turn}).
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item 第一步箭头由 Alice 自身程序序保证；第二步箭头由“Bob 最后写 \texttt{turn}”的反证假设给出；后两步箭头由 Bob 自身程序序保证；
+    \item 依据顺序一致性的“最近写可见”公理：当 Bob 执行 \texttt{read(A\_wants)} 时，Alice 尚未退出临界区（因而尚未将 \texttt{A\_wants} 清零），Bob 必读到 \texttt{A\_wants == true}；当 Bob 执行 \texttt{read(turn)} 时，最近一次写 \texttt{turn} 就是他自己刚刚写入的 $A$，故 Bob 必读到 \texttt{turn == A}！
+    \item 既然两个条件同为真，Bob 必然困在 \texttt{while (A\_wants \&\& turn == A)} 中继续自旋，绝不可能进入临界区——与反证假设彻底矛盾！证毕。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_peterson_proof_complete.jpg}
+\caption{Peterson 互斥性完整反证推演：顺着五步 Happens-Before 链推出 Bob 必读到 \texttt{A\_wants=true} 且 \texttt{turn=A}，只能自旋\vtag}
+\label{fig:peterson-proof-complete}
+\end{figure}
+\srcnote{00:25:45--00:26:00}
+
+不仅如此，Peterson 算法还额外满足\textbf{无饥饿性（Starvation Freedom）}（见图~\ref{fig:peterson-starvation-freedom}）：只要 Alice 表达了进入临界区的意愿（\texttt{A\_wants = true}），Bob 绝不可能连续两次抢先进入临界区（反之亦然）——因为 Bob 退出后若试图马上再进，他必须把 \texttt{turn} 重新礼让给 $A$，立刻将机会让渡给正在等待的 Alice。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_peterson_starvation_freedom.jpg}
+\caption{Peterson 算法无饥饿性定理：只要 Alice 等待进入临界区，Bob 绝不可能连续执行两次临界区\vtag}
+\label{fig:peterson-starvation-freedom}
+\end{figure}
+\srcnote{00:26:15--00:26:30}
+
+\begin{knowledgebox}{无瑕理论背后的致命前提}
+细读上面那条五步 Happens-Before 链（式~\ref{eq:peterson-hb-chain}），你会发现整座证明大厦稳固地架在两根石柱之上：Alice 的“写 \texttt{A\_wants} $\to$ 写 \texttt{turn}”绝不被颠倒，Bob 的“写 \texttt{turn} $\to$ 读 \texttt{A\_wants}”也绝不被颠倒。可一旦我们走出顺序一致性的象牙塔、把清单~\ref{lst:peterson-sc} 原样编译运行在真实 x86-64 处理器上，这两根石柱瞬间就会断掉一根！
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+我们用 Peterson 算法证明了“在顺序一致性下，纯读写指令即可完美实现无死锁、无饥饿的互斥”。然而现实硬件并不买顺序一致性的账——下一节，我们将揭开现代处理器与编译器肆意重排指令的幕后真相。
+
+% ============================================================================
+\section{宽松内存一致性与 x86-64 全存储序（TSO）}
+\label{sec:relaxed-tso}
+% ============================================================================
+
+现实世界的残酷真相写在图~\ref{fig:memory-models-today} 的第一行：\textbf{当今没有任何一颗主流商用处理器实现严格的顺序一致性！}现代 CPU 清一色采用各种形式的\textbf{宽松内存一致性（Relaxed Consistency）}——不仅微架构硬件会主动重排访存指令，连 C/C++ 编译器优化器也会在生成机器码前大胆调换访存顺序。归根结底，推动软硬件合谋放弃顺序一致性的唯一原动力依然是\textbf{性能}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_memory_models_today.jpg}
+\caption{现代计算系统的内存模型现状：无一主流处理器实现顺序一致性，硬件与编译器均会主动重排指令\vtag}
+\label{fig:memory-models-today}
+\end{figure}
+\srcnote{00:27:15--00:27:30}
+
+\subsection{为什么软硬件执意要将 Load 提前到 Store 之前？}
+
+回到开场谜题的单核片段：程序序先执行 \texttt{mov 1, a ; Store}，再执行 \texttt{mov b, \%ebx ; Load}（见图~\ref{fig:instruction-reordering}）。为什么编译器和乱序 CPU 都迫不及待地想把后面的 \texttt{Load} 提前到前面的 \texttt{Store} 之前执行？
+\begin{itemize}
+    \item \textbf{写是“发射后不管”，读却卡在关键路径上}：\texttt{Store} 通常是计算结果的输出，发出写请求后流水线根本不必干等它写回主存就可以继续跑后续指令；相反，\texttt{Load} 往往是后续算术运算的输入源，一旦数据还没从内存回来，依赖它的所有后续指令全都得停顿干等！因此，尽早把 \texttt{Load} 提前发出去以掩盖访存延迟，是榨取\textbf{指令级并行（ILP）}的头号利器；
+    \item \textbf{何时重排才安全？}在单线程视角下，只要两条指令访问不同地址（$a \ne b$），先读 $b$ 还是先写 $a$ 对本核运行结果毫无影响；可一旦引入\textbf{多核并发}，这条看似人畜无害的局部重排就会对外暴露出违背顺序一致性的幽灵状态！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_instruction_reordering.jpg}
+\caption{指令重排的动机与安全边界：提前发射 Load 掩盖延迟提升 ILP，但仅在 $a \ne b$ 且无并发时等价于顺序一致性\vtag}
+\label{fig:instruction-reordering}
+\end{figure}
+\srcnote{00:31:15--00:31:30}
+
+微架构层面最直接制造这种重排的硬件部件，是几乎每颗现代高性能核都标配的\textbf{写缓冲（Store Buffer）与读旁路（Load Bypass）}（见图~\ref{fig:hardware-store-buffer}）。由于处理器发射 \texttt{STORE} 的突发速度远高于片上互连网络和缓存系统的消化速度，核心与内存系统之间塞进了一段 FIFO 写缓冲，让突发写操作先排队入队、核心不必停顿。但面对容易阻塞流水线的 \texttt{LOAD}，硬件给予其“插队特权”——\textbf{读旁路}允许 \texttt{LOAD} 直接绕过写缓冲抢先发往内存系统（前提是先查一遍写缓冲，若命中同地址则直接从写缓冲转发最新值以保单核自身语义不出错）。这就自然造成了一种客观物理现象：\textbf{对不同地址的 \texttt{LOAD} 会合法地越过滞留在写缓冲里的先序 \texttt{STORE}！}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_hardware_store_buffer.jpg}
+\caption{硬件写缓冲（Store Buffer）与读旁路（Load Bypass）：突发写排队缓冲，读操作优先绕过写缓冲以消除停顿\vtag}
+\label{fig:hardware-store-buffer}
+\end{figure}
+\srcnote{00:35:30--00:35:45}
+
+\subsection{x86-64 全存储序（TSO）八条规则与 Peterson 算法崩塌}
+
+课程所用 x86-64 架构采用的内存模型称为\textbf{全存储序（Total Store Order，TSO）}，它比 ARM/POWER 等弱内存架构严格得多，却是仅比顺序一致性“松开了一道口子”的典型宽松模型。图~\ref{fig:x86-tso-rules} 与表~\ref{tab:x86-tso-rules} 完整列出了 x86-64 TSO 的全部 \textbf{8} 条排序规则（5 条本地单核规则 + 3 条全局多核规则）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_x86_tso_rules.jpg}
+\caption{x86-64 全存储序（TSO）八条本地与全局内存排序规则：唯一允许的单核重排是第 4 条（Load 越过异址先序 Store）\vtag}
+\label{fig:x86-tso-rules}
+\end{figure}
+\srcnote{00:38:15--00:38:30}
+
+\begin{table}[H]
+\centering
+\caption{x86-64 全存储序（TSO）八条内存排序规则速查表（源自 Slide 27）}
+\label{tab:x86-tso-rules}
+\small
+\begin{tabular}{@{}p{1.4cm}p{1.6cm}p{6.6cm}p{4.2cm}@{}}
+\toprule
+\textbf{编号} & \textbf{作用域} & \textbf{x86-64 TSO 规则原文语义} & \textbf{工程解读} \\
+\midrule
+规则 1 & 本地 & \texttt{LOAD} 不与 \texttt{LOAD} 重排 & 读--读保序（Load--Load） \\
+规则 2 & 本地 & \texttt{STORE} 不与 \texttt{STORE} 重排 & 写--写保序（写缓冲 FIFO） \\
+规则 3 & 本地 & \texttt{STORE} 不越过先序 \texttt{LOAD} 重排 & 读--写保序（Load--Store） \\
+规则 4 & 本地 & \textbf{\texttt{LOAD} 可越过不同地址的先序 \texttt{STORE} 重排}（同地址除外） & \textbf{TSO 弱于 SC 的唯一缺口！} \\
+规则 5 & 本地 & \texttt{LOAD} 与 \texttt{STORE} 均不越过 \texttt{LOCK} 前缀指令重排 & 原子锁指令自带全序屏障 \\
+规则 6 & 全局 & 发往同一内存地址的 \texttt{STORE} 遵守单一全局全序 & 缓存一致性保障单地址写全序 \\
+规则 7 & 全局 & 所有 \texttt{LOCK} 指令遵守全局全序 & 全芯片原子同步点一致有序 \\
+规则 8 & 全局 & 内存排序保持传递可见性（Transitive Visibility / Causality） & 满足因果传递（A 见 B，B 见 C $\Rightarrow$ A 见 C） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+别小看规则 4 这一道小小的口子——它足以瞬间击穿开场谜题与 Peterson 算法！
+\begin{itemize}
+    \item \textbf{击穿开场双核谜题}（见图~\ref{fig:impact-of-reordering}）：在 TSO 下，P0 合法地将 \textcircled{2}（读 $b$）提前到 \textcircled{1}（写 $a$）之前，P1 同样合法地将 \textcircled{4}（读 $a$）提前到 \textcircled{3}（写 $b$）之前，于是诞生了顺序一致性下绝对禁止的执行序：
+    \begin{equation}
+    \label{eq:tso-reorder}
+    \langle 2,\; 4,\; 1,\; 3 \rangle
+    \;\Longrightarrow\;
+    \%\text{eax} = 0 \;\land\; \%\text{ebx} = 0.
+    \end{equation}
+    其中：
+    \begin{itemize}
+        \item \textcircled{1}、\textcircled{2} 分别为 Processor 0 对 $a$ 的写与对 $b$ 的读，\textcircled{3}、\textcircled{4} 分别为 Processor 1 对 $b$ 的写与对 $a$ 的读；
+        \item $\langle 2, 4, 1, 3 \rangle$ 是 TSO 规则 4 合法允许的写缓冲读旁路交错，直接导致两核同时读到初始值 0，彻底打破顺序一致性！
+    \end{itemize}
+    \item \textbf{击穿 Peterson 算法}（见图~\ref{fig:peterson-broken-tso}）：在 Alice 侧，\texttt{while} 循环里对 \texttt{B\_wants} 的 \texttt{LOAD} 访问的是与 \texttt{A\_wants} 不同的地址，TSO 合法将其重排到 \texttt{A\_wants = true} 之前；对称地，Bob 对 \texttt{A\_wants} 的 \texttt{LOAD} 也被提前到 \texttt{B\_wants = true} 之前！结果两人都提前读到对方意愿为 \texttt{false}，随后双双绕过自旋守卫、\textbf{同时冲进临界区踩碎共享数据 \texttt{widget x}！}
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_impact_of_reordering.jpg}
+\caption{TSO 重排对开场谜题的冲击：Load 越过 Store 形成序列 $\langle 2, 4, 1, 3 \rangle$，直接产出 \texttt{\%eax = \%ebx = 0}\vtag}
+\label{fig:impact-of-reordering}
+\end{figure}
+\srcnote{00:39:30--00:39:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_peterson_broken_tso.jpg}
+\caption{TSO 重排击穿 Peterson 算法：\texttt{B\_wants} 与 \texttt{A\_wants} 的读被提前到写之前，导致 Alice 与 Bob 同时进入临界区\vtag}
+\label{fig:peterson-broken-tso}
+\end{figure}
+\srcnote{00:42:30--00:42:45}
+
+\begin{warningbox}{从写缓冲视角秒懂 Peterson 算法为何崩溃}
+不必死背抽象规则，只需在脑中画一遍写缓冲：Alice 把 \texttt{A\_wants = true} 和 \texttt{turn = B} 丢进自己的私有写缓冲后还没刷出到共享缓存，她的读旁路就抢先去读共享缓存里的 \texttt{B\_wants}，读到的还是旧值 \texttt{false}！同一纳秒里，Bob 也在自己的写缓冲里藏着 \texttt{B\_wants = true} 并旁路读到了旧的 \texttt{A\_wants == false}！于是两颗核心各自心安理得地以为对方不在场，双双闯入临界区。
+\end{warningbox}
+
+\subsection{本章小结}
+
+写缓冲与读旁路赋予现代 x86-64 CPU 卓越的单核性能，却也用 TSO 规则 4 的“异址 Load 越过 Store”撕碎了顺序一致性与 Peterson 算法。既然现代硬件默认不提供全局顺序一致性，我们该如何按需在关键位置“把一致性锁回来”？下一节揭晓内存屏障、C11 原子模型以及两大振聋发聩的互斥锁理论下界。
+
+% ============================================================================
+\section{重建一致性：内存屏障、C11 原子模型与互斥锁理论下界}
+\label{sec:fences-lower-bounds}
+% ============================================================================
+
+既然平时大多数代码无需顺序一致性、只需在同步点附近严禁乱序，硬件架构师自然想到了折中方案：平时放手让写缓冲与读旁路全速狂奔，只在程序员明确标出的关键边界插入一道\textbf{内存屏障（Memory Fence / Memory Barrier）}（见图~\ref{fig:memory-fences}）。
+
+\subsection{硬件内存屏障、传统 C 的编译器防线与现代 C11 原子标准}
+
+所谓\textbf{内存屏障}，是一种硬件级排序强制动作：屏障两侧各自仍可按宽松模型自由重排，但\textbf{屏障之前的所有访存操作必须全部对全局可见（例如排空写缓冲），绝不允许任何屏障后的访存越过屏障提前执行}。在 x86-64 上，显式屏障指令名为 \texttt{mfence}（而带 \texttt{LOCK} 前缀的原子指令如 \texttt{xchg}、\texttt{cmpxchg} 则隐式自带完整屏障）；在课程使用的 OpenCilk/Tapir-LLVM 工具链中，C11 头文件 \texttt{<stdatomic.h>} 提供了跨平台可移植函数 \texttt{atomic\_thread\_fence()}。从性能代价看，一次内存屏障的典型延迟大致与一次 \textbf{L2 缓存访问}相当（约数十个时钟周期）——远贵于普通算术或 L1 命中，但在现代芯片上仍在持续优化。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_memory_fences.jpg}
+\caption{内存屏障（\texttt{mfence} / C11 \texttt{atomic\_thread\_fence}）定义与性能量级：典型开销约相当于一次 L2 缓存访问\vtag}
+\label{fig:memory-fences}
+\end{figure}
+\srcnote{00:44:15--00:44:30}
+
+那么，只需在 Peterson 算法的 \texttt{turn = B;} 与自旋 \texttt{while} 循环之间插入一道硬件屏障 \texttt{atomic\_thread\_fence()} 就万事大吉了吗？\textbf{远远不够！}你拦住了 CPU 硬件，可 C 编译器本身同样拥有宽松优化模型：
+\begin{enumerate}
+    \item 编译器看到 \texttt{while (B\_wants \&\& turn == B);} 循环体内并未修改 \texttt{B\_wants}，会“聪明地”把 \texttt{B\_wants} 只读一次缓存在寄存器里，把自旋直接优化成死循环；
+    \item 编译器还可能把临界区函数 \texttt{frob(\&x)} 的部分指令上移到循环之前或下移到 \texttt{A\_wants = false} 之后！
+\end{enumerate}
+
+因此，在 C11 标准诞生前的“远古时代”（见图~\ref{fig:restoring-consistency-c} 与清单~\ref{lst:peterson-c11} 上半部分），修复 Peterson 算法必须打一套丑陋而脆弱的组合拳：把共享标志全标上 \texttt{volatile} 阻止编译器寄存器缓存，插硬件屏障 \texttt{atomic\_thread\_fence()} 阻止 CPU 乱序，再在临界区 \texttt{frob(\&x)} 前后各贴一道内联汇编\textbf{编译器屏障} \texttt{asm volatile("":::"memory");} 堵死编译器代码移动！
+
+好在 \textbf{C11 语言标准}正式定义了清晰、可移植的弱内存模型（见图~\ref{fig:restoring-consistency-c11} 与清单~\ref{lst:peterson-c11} 下半部分）：只需将共享同步变量声明为 \texttt{\_Atomic}，并统一经由 \texttt{atomic\_load()}、\texttt{atomic\_store()} 访问，编译器就会自动为你同时生成正确的硬件屏障并约束自身优化重排——虽然书写稍显冗长，却是唯一安全、可跨 x86/ARM 移植的现代正道。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_restoring_consistency_c.jpg}
+\caption{传统 C 时代修复 Peterson 算法的艰难组合拳：\texttt{volatile} + 硬件内存屏障 + 临界区前后编译器屏障\vtag}
+\label{fig:restoring-consistency-c}
+\end{figure}
+\srcnote{00:46:45--00:47:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_restoring_consistency_c11.jpg}
+\caption{C11 标准原子模型优雅修复 Peterson 算法：声明 \texttt{\_Atomic} 变量并配合 \texttt{atomic\_load}/\texttt{atomic\_store}\vtag}
+\label{fig:restoring-consistency-c11}
+\end{figure}
+\srcnote{00:47:30--00:47:45}
+
+\begin{lstlisting}[language=C, caption={在宽松内存模型下修复 Peterson 算法的传统 C 方案与现代 C11 \texttt{\_Atomic} 方案对比（以 Alice 侧为例）}, label={lst:peterson-c11}]
+/* (A) Classical C hack: volatile + hardware fence + compiler fences */
+volatile bool A_wants = false, B_wants = false;
+volatile enum {A, B} turn;
+A_wants = true;
+turn = B;
+atomic_thread_fence(memory_order_seq_cst); // prevent hardware Store-Load reorder
+while (B_wants && turn == B);
+asm volatile("" ::: "memory");             // compiler barrier before CS
+frob(&x);                                  // critical section
+asm volatile("" ::: "memory");             // compiler barrier after CS
+A_wants = false;
+
+/* (B) Portable C11 <stdatomic.h>: controls BOTH compiler and hardware */
+_Atomic bool A_wants = false, B_wants = false;
+_Atomic enum {A, B} turn;
+atomic_store(&A_wants, true);
+atomic_store(&turn, B);
+while (atomic_load(&B_wants) && atomic_load(&turn) == B);
+frob(&x);                                  // critical section
+atomic_store(&A_wants, false);
+\end{lstlisting}
+
+\begin{warningbox}{为何 \texttt{volatile} 绝不等价于多线程原子同步？}
+许多老旧教程误导初学者“多线程共享变量加个 \texttt{volatile} 就行”。清单~\ref{lst:peterson-c11} 清晰拆穿了这一迷思：\texttt{volatile} 只禁止编译器把内存访问优化进寄存器，它既不保证原子性、也不发射硬件内存屏障、甚至不阻止编译器重排非 \texttt{volatile} 临界区变量 \texttt{x}！在现代 C11/C++11 及以后，并发同步请一律使用 \texttt{\_Atomic} / \texttt{std::atomic}，把 \texttt{volatile} 留给内存映射硬件 I/O 寄存器。
+\end{warningbox}
+
+\subsection{两大互斥锁理论下界定理：为何 CPU 必须自带原子指令？}
+
+绕了一大圈，我们用 \texttt{LOAD}/\texttt{STORE} 外加内存屏障总算在现代处理器上救活了 Peterson 算法——那现实操作系统为什么还是不用 Peterson 算法来实现通用互斥锁呢？分布式与并发理论界的两座里程碑定理（见图~\ref{fig:mutex-lower-bounds}）一锤定音：
+\begin{equation}
+\label{eq:mutex-lower-bounds}
+\begin{aligned}
+&\text{Burns--Lynch：}\quad S_{\text{LOAD/STORE}}(n) = \Omega(n), \\[4pt]
+&\text{Attiya 等人：}\quad \text{宽松内存机上无死锁 } n\text{-线程互斥} \;\Longrightarrow\; \text{必用屏障或原子 RMW（如 CAS）}.
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item \textbf{Burns--Lynch 定理}：$S_{\text{LOAD/STORE}}(n) = \Omega(n)$ 证明任何仅用普通 \texttt{LOAD} 和 \texttt{STORE} 实现的 $n$ 线程无死锁互斥算法，至少必须消耗与线程数成正比的 $\Omega(n)$ 共享存储空间（就像 Peterson 推广到 $n$ 线程需要为每个线程维护独立意愿槽位一样）；
+    \item \textbf{Attiya 等人定理}：在现代宽松内存模型处理器上，任何 $n$ 线程无死锁互斥算法在数学上都无法逃脱昂贵同步操作——要么插入内存屏障，要么调用原子比较并交换（CAS）等专用硬件原子指令！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_mutex_lower_bounds.jpg}
+\caption{互斥锁实现的两大理论下界：Burns--Lynch 证纯读写必耗 $\Omega(n)$ 空间，Attiya 等人证宽松内存下必用屏障或 CAS\vtag}
+\label{fig:mutex-lower-bounds}
+\end{figure}
+\srcnote{00:48:45--00:49:00}
+
+\begin{knowledgebox}{理论定理如何为体系结构设计“盖章正名”？}
+既然纯 \texttt{LOAD}/\texttt{STORE} 既省不下内存屏障的时间开销，又逃不掉 $\Omega(n)$ 的空间下界，硬件架构师在硅片中专门设计 \texttt{xchg}、\texttt{cmpxchg}（CAS）等原子指令就不仅是为了方便，更是突破理论下界的根本出路！下一节，我们将正式打开无锁工具箱里的头号王牌——\textbf{比较并交换（Compare-and-Swap，CAS）}。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+硬件内存屏障（\texttt{mfence}）配合 C11 \texttt{\_Atomic} 模型能按需修复宽松内存带来的乱序缺陷，但 Burns--Lynch 与 Attiya 两大定理揭示了纯读写互斥在空间与开销上的先天死穴。下一节，我们将见证只需一条硬件 CAS 指令，就能同时把互斥锁空间压缩到 $\Theta(1)$、甚至彻底摆脱锁本身！
+
+% ============================================================================
+\section{比较并交换（CAS）：突破空间下界与无阻塞并行归约}
+\label{sec:cas-nonblocking}
+% ============================================================================
+
+升级后的无锁编程工具箱里只有三件兵器：\texttt{LOAD}、\texttt{STORE}，以及极其强大的原子原语\textbf{比较并交换（Compare-and-Swap，简称 CAS）}。在 x86-64 架构上它由 \texttt{cmpxchg} 指令提供（配合 \texttt{LOCK} 前缀）；在 C11 标准头文件 \texttt{<stdatomic.h>} 中则对应可移植内置函数 \texttt{atomic\_compare\_exchange\_strong()}（见图~\ref{fig:compare-and-swap-spec}）。
+
+\subsection{CAS 原子语义规范与 \texorpdfstring{$\Theta(1)$}{Theta(1)} 空间互斥锁}
+
+CAS 接收三个参数：内存指针 \texttt{x}、预期旧值 \texttt{old} 与目标新值 \texttt{new}。它在单次不可分割的原子操作中检查 \texttt{*x == old}：若相等，就将 \texttt{*x} 改写为 \texttt{new} 并返回 \texttt{true}；若不等（说明中途被其他核心改过），则什么也不写并立即返回 \texttt{false}。更重要的是，\textbf{CAS 不仅整体原子执行，在 x86 等架构上还自带隐式内存屏障（Implicit Fence）}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_compare_and_swap_spec.jpg}
+\caption{比较并交换（CAS）指令规范：x86 \texttt{cmpxchg} 与 C11 \texttt{atomic\_compare\_exchange\_strong}，原子执行且自带隐式屏障\vtag}
+\label{fig:compare-and-swap-spec}
+\end{figure}
+\srcnote{00:52:00--00:52:15}
+
+凭借 CAS，我们立刻用 5 行代码构造出了一把支持任意 $n$ 线程的无死锁互斥锁（见图~\ref{fig:mutex-using-cas} 与清单~\ref{lst:cas-mutex-sum}），一举击破 Burns--Lynch 定理对纯读写算法的线性空间魔咒：
+\begin{equation}
+\label{eq:cas-space-bound}
+S_{\text{LOAD/STORE}}(n) = \Omega(n)
+\qquad\text{vs.}\qquad
+S_{\text{CAS}}(n) = \Theta(1).
+\end{equation}
+其中：
+\begin{itemize}
+    \item $n$ 为可能竞争进入临界区的线程总数；
+    \item $S_{\text{LOAD/STORE}}(n) = \Omega(n)$ 为纯读写互斥的最小空间需求，而 $S_{\text{CAS}}(n) = \Theta(1)$ 表明基于 CAS 的互斥锁无论面对多少线程，都只需锁变量本身那一个常数字节空间！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_mutex_using_cas.jpg}
+\caption{用 CAS 在 $\Theta(1)$ 常数空间内构造任意 $n$ 线程无死锁互斥锁，打破 Burns--Lynch 纯读写 $\Omega(n)$ 空间下界\vtag}
+\label{fig:mutex-using-cas}
+\end{figure}
+\srcnote{00:54:00--00:54:15}
+
+\subsection{操作系统 10 ms 换出灾难与无阻塞（Nonblocking）CAS 求和}
+
+不过，拿 CAS 去造一把互斥锁还只是牛刀小试——CAS 真正的杀手锏在于\textbf{彻底消灭锁，实现无阻塞（Nonblocking）并发！}重温第 17 讲的并行数组求和问题（长度 $n = \text{\textbf{1000000}}$）：即便我们聪明地把耗时函数 \texttt{compute(\&myArray[i])} 挪到临界区外算出局部变量 \texttt{temp}，仅在 \texttt{result += temp} 这一行加锁（见图~\ref{fig:summing-mutex-swapout}），依然潜伏着一颗极其致命的操作系统调度炸弹：
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_summing_mutex_swapout.jpg}
+\caption{互斥锁方案的操作系统换出隐患：一旦持锁线程在 \texttt{result += temp} 期间遭遇时钟中断被换出，全芯片线程被迫干等\vtag}
+\label{fig:summing-mutex-swapout}
+\end{figure}
+\srcnote{00:57:45--00:58:00}
+
+\begin{importantbox}{10 毫秒的等待鸿沟：锁阻塞 vs CAS 无阻塞}
+设想某个工作线程刚刚成功拿到 \texttt{result} 的互斥锁、还没来得及执行 \texttt{unlock()}，操作系统时钟中断突然到来把它换出了处理器！现代操作系统一次调度时间片或换出恢复动辄耗时约 \textbf{10 毫秒（10 ms）}——比一次整数读--改--写慢了整整六七个数量级！在这漫长的 10 ms 里，芯片上其他所有活跃核心全都卡死在 \texttt{L.lock()} 门外动弹不得。
+
+可静下心一想，我们在这里加锁的唯一目的，不过是想原子地完成一次“读 \texttt{result} $\to$ 加上 \texttt{temp} $\to$ 写回 \texttt{result}”！改用图~\ref{fig:summing-cas-nonblocking} 与清单~\ref{lst:cas-mutex-sum} 的 \textbf{CAS 乐观重试循环}后，情况彻底逆转：线程先把 \texttt{result} 读入局部 \texttt{old}，算出 \texttt{new = old + temp}，再调用 \texttt{CAS(\&result, old, new)} 尝试原子提交——若期间没人动过 \texttt{result} 则一击成功；若有人改过则重读重试。最精彩的是，\textbf{哪怕某线程在循环正中央被操作系统换出 10 ms，由于它并未占有任何排他锁，芯片上其余全部核心照样全速向前推进、毫无停顿！}这正是\textbf{无阻塞算法（Nonblocking Algorithm）}的威力所在。
+\end{importantbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_summing_cas_nonblocking.jpg}
+\caption{基于 CAS 循环的无阻塞并行求和方案：即便任意线程在中途被操作系统换出，其余迭代也绝无需等待\vtag}
+\label{fig:summing-cas-nonblocking}
+\end{figure}
+\srcnote{01:00:15--01:00:30}
+
+\begin{lstlisting}[language=C, caption={CAS 语义规范、$\Theta(1)$ 空间 CAS 互斥锁与无阻塞并行求和归约循环}, label={lst:cas-mutex-sum}]
+/* (1) Atomic specification of CAS (with implicit memory fence) */
+bool CAS(T *x, T old_val, T new_val) {
+    if (*x == old_val) { *x = new_val; return true; }
+    return false;
+}
+
+/* (2) O(1)-space deadlock-free n-thread mutex using CAS */
+void lock(int *lock_var)   { while (!CAS(lock_var, false, true)); }
+void unlock(int *lock_var) { *lock_var = false; }
+
+/* (3) Nonblocking parallel summing using optimistic CAS loop */
+const size_t n = 1000000;
+cilk_for (size_t i = 0; i < n; ++i) {
+    int temp = compute(&myArray[i]);
+    int old_val, new_val;
+    do {
+        old_val = result;
+        new_val = old_val + temp;
+    } while (!CAS(&result, old_val, new_val));
+}
+\end{lstlisting}
+
+\begin{knowledgebox}{从多核 CPU 到万级线程 GPU 的通用并发基石}
+主讲人特别指出，CAS 绝非多核 CPU 的专利：在现代 GPU 上，成千上万个轻量级线程同时并发执行细粒度更新时，由于锁开销和分支发散灾难极重，硬件原子 CAS（及原子加）几乎是构建并发直方图、稀疏图累加与无锁队列的标准手段。掌握“局部计算 + CAS 乐观提交重试”的思维范式，能让你横跨 CPU 与 GPU 两大并行生态。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+借助自带隐式屏障的 CAS 指令，我们一方面用 $\Theta(1)$ 空间突破了 Burns--Lynch 下界，另一方面将并行归约从害怕 OS 10 ms 换出的锁阻塞代码升级为无阻塞 CAS 循环。接下来，我们将这套无锁范式从单个标量推广到真正的指针链表数据结构——亲手构建一座\textbf{无锁栈（Lock-Free Stack）}，并挖掘其中隐蔽的缓存一致性优化！
+
+% ============================================================================
+\section{无锁数据结构实战：CAS 无锁栈与缓存一致性争用优化}
+\label{sec:lock-free-stack}
+% ============================================================================
+
+相比单个整数累加，并发链表数据结构需要安全地维护节点之间的指针拓扑。我们以最简练的单向链表栈（见图~\ref{fig:lock-free-stack-struct}）作为实验田：每个 \texttt{Node} 含指向后继的指针 \texttt{next} 与整型数据 \texttt{data}，整个 \texttt{Stack} 仅维护一个指向栈顶元素的 \texttt{head} 指针。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_lock_free_stack_struct.jpg}
+\caption{无锁单向链表栈结构定义（\texttt{Node} 与 \texttt{Stack}）：仅通过原子 CAS 更新单一 \texttt{head} 指针完成并发入栈与出栈\vtag}
+\label{fig:lock-free-stack-struct}
+\end{figure}
+\srcnote{01:02:00--01:02:15}
+
+\subsection{无锁入栈（Push）争用重试与无锁出栈（Pop）}
+
+不加任何互斥锁，如何用 CAS 实现线程安全的 \texttt{push(Node* node)} 与 \texttt{pop()}？
+\begin{itemize}
+    \item \textbf{无锁入栈 \texttt{push}}（见图~\ref{fig:lock-free-push-contention}）：先乐观地令 \texttt{node->next = head}，再试图执行 \texttt{CAS(\&head, node->next, node)} 将 \texttt{head} 原子指向新节点。设想两线程同时向以 77 为顶的栈并发压入键值 \textbf{33} 与 \textbf{81}：二者最初都把各自 \texttt{next} 指向了 77；若 81 抢先一步 CAS 成功把 \texttt{head} 改成 81，紧接着 33 执行 CAS 时就会立刻发现此刻 \texttt{head}（81）已不等于自己预期旧值 \texttt{node->next}（77）——\textbf{CAS 安全失败！}循环自动退回把 33 的 \texttt{next} 重设为新栈顶 81，第二轮 CAS 随即成功，两个节点严丝合缝地先后入栈、绝不丢节点！
+    \item \textbf{无锁出栈 \texttt{pop}}（见图~\ref{fig:lock-free-pop}）：先读取 \texttt{current = head}，以 \texttt{while (current)} 守卫空栈边界（防止空栈解引用越界）；循环内调用 \texttt{CAS(\&head, current, current->next)} 尝试把栈顶推进到下一节点，一旦成功即 \texttt{break} 返回弹出的 \texttt{current}，若失败说明中途栈顶已被别人改动，刷新 \texttt{current = head} 重试即可。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_lock_free_push_contention.jpg}
+\caption{并发无锁入栈争用演示：节点 33 与 81 同时压栈，81 先 CAS 成功，33 的 CAS 检测到 \texttt{head} 变更后失败并自动重连重试\vtag}
+\label{fig:lock-free-push-contention}
+\end{figure}
+\srcnote{01:05:30--01:05:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_lock_free_pop.jpg}
+\caption{无锁出栈 \texttt{pop()} 代码与指针演进：空栈守卫 \texttt{while (current)} 配合 \texttt{CAS(\&head, current, current->next)}\vtag}
+\label{fig:lock-free-pop}
+\end{figure}
+\srcnote{01:07:15--01:07:30}
+
+\subsection{缓存一致性优化：为何“先读后 CAS”能大幅削减总线争用？}
+
+上面两段无锁栈代码功能上似乎已臻完美，但请调动第 7 讲的 MSI 缓存一致性协议知识审视一条隐藏的性能暗伤（见图~\ref{fig:cas-cache-contention}）：\textbf{每一次执行 CAS 指令，无论最终成功还是失败，硬件都必须先以独占修改态（Exclusive / Modified）夺取 \texttt{head} 所在的缓存行，从而向芯片上所有其他核心广播失效信号（Invalidate）！}在高并发压栈/弹栈下，如果大量核心在重试循环里盲目狂轰 CAS，即使 \texttt{head} 明明早就变了、注定失败，它们依然会把同一条缓存行在多核之间来回踢飞，制造剧烈的缓存行乒乓风暴！
+
+优化手段与第 17 讲自旋锁里的 Test-and-Test-and-Set 异曲同工（见图~\ref{fig:lock-free-push-pop-opt} 与清单~\ref{lst:lock-free-stack}）：\textbf{在发起昂贵的 CAS 之前，先用一条普通只读 \texttt{LOAD} 检查 \texttt{head} 是否仍然等于我们刚才看到的旧值；只有未变时才发射 CAS！}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_cas_cache_contention.jpg}
+\caption{CAS 的独占缓存行争用代价：盲目重复 CAS 会导致跨核缓存行剧烈失效，宜先普通只读检测再决定是否发射 CAS\vtag}
+\label{fig:cas-cache-contention}
+\end{figure}
+\srcnote{01:08:00--01:08:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_lock_free_push_pop_opt.jpg}
+\caption{经“先读后 CAS”优化的无锁栈 \texttt{push()} 与 \texttt{pop()} 完整代码（红字为逻辑冗余但性能关键的只读预检）\vtag}
+\label{fig:lock-free-push-pop-opt}
+\end{figure}
+\srcnote{01:08:45--01:09:00}
+
+\begin{lstlisting}[language=C, caption={经过“先读后 CAS（Test-Before-CAS）”缓存一致性优化的无锁单向链表栈完整实现}, label={lst:lock-free-stack}]
+struct Node { Node* next; int data; };
+struct Stack { Node* head; };
+
+void push(Node* node) {
+    do {
+        node->next = head;
+    } while (head != node->next ||            // shared-mode read pre-check
+             !CAS(&head, node->next, node));
+}
+
+Node* pop() {
+    Node* current = head;
+    while (current) {
+        if (head == current &&                // shared-mode read pre-check
+            CAS(&head, current, current->next)) break;
+        current = head;
+    }
+    return current;
+}
+\end{lstlisting}
+
+\begin{importantbox}{为何两条看似“逻辑冗余”的短路判断能拯救多核吞吐？}
+单看语义，\texttt{head != node->next || !CAS(\&head, node->next, node)} 里前半句似乎多此一举——因为只要 \texttt{head != node->next}，后半句 CAS 自己也会返回 \texttt{false}。可放进硬件缓存一致性协议里看，二者天壤之别：前半句只发射普通读指令，允许全芯片多个核心安稳地以\textbf{共享态（Shared）}同时持有 \texttt{head} 缓存行副本；一旦发现栈顶已被他人抢先改写，C 语言短路求值直接跳过昂贵的独占态 CAS 并重新读取新栈顶，彻底省掉了大量注定失败的跨核缓存行失效广播！
+\end{importantbox}
+
+\subsection{无锁数据结构全景与三大现实暗礁}
+
+将同样的无锁思想推广开来，学术界与工业界已经为链表、队列、跳表（Skip List）、哈希表乃至 B 树等众多经典数据结构设计出了高效的无锁版本（见图~\ref{fig:lock-free-ds-overview}）。然而，主讲人随即泼下三盆无比清醒的冷水，点破无锁编程落地到 C/C++ 真实生产系统时的严酷现实：
+\begin{enumerate}
+    \item \textbf{理论上的饥饿风险}：虽然系统整体总有线程能成功提交（无阻塞），但单个倒霉线程理论上可能因为持续争用而反复 CAS 失败、陷入饥饿（实践中很少长期发生）；
+    \item \textbf{极难设计与调试——切忌盲目自造轮子}：常规调试与竞态工具很难覆盖复杂无锁算法，绝大多数工程团队应当优先复用经过千锤百炼的开源或标准并发库，而非轻易下场手写；
+    \item \textbf{三大落地顽疾}：除缓存行\textbf{争用（Contention）}外，无锁数据结构还面临极其棘手的\textbf{并发内存管理（Memory Management）}以及由此直接诱发的头号幽灵杀手——\textbf{ABA 问题（The ABA Problem）}！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_lock_free_ds_overview.jpg}
+\caption{无锁数据结构生态总览：经典数据结构适用面、饥饿与事务内存对比，以及内存管理/争用/ABA 三大实战顽疾\vtag}
+\label{fig:lock-free-ds-overview}
+\end{figure}
+\srcnote{01:12:15--01:12:30}
+
+\begin{warningbox}{无锁编程 vs 事务内存：为什么大家仍对 TM 抱有期待？}
+CAS 每次只能原子修改单个机器字（Single Word），因此像图高斯消元那样需要同时原子改写多条边与多个节点的复杂算法几乎无法仅靠简单 CAS 优雅表达。这正是第 17 讲事务内存（Transactional Memory）试图彻底革新无锁编程的愿景——把任意代码块声明为原子事务；然而如前所述，软件 TM 开销偏高，商用硬件 TM 又尚未真正成熟，当下生产级并发容器的主战场依然落在精细打磨的 CAS 无锁算法与细粒度锁上。
+\end{warningbox}
+
+\subsection{本章小结}
+
+我们用寥寥二十行代码构造了支持并发入栈/出栈的无锁链表栈，并用“先读后 CAS”的共享态预检有效压制了跨核缓存行乒乓争用。可别急着庆祝——清单~\ref{lst:lock-free-stack} 里的 \texttt{pop()} 其实埋着一颗足以在 C 语言真实内存分配器下彻底毁坏整条链表的隐形定时炸弹！下一节，我们来亲手引爆并拆除这颗名为 \textbf{ABA} 的恶名炸弹。
+
+% ============================================================================
+\section{无锁内存回收的暗礁：ABA 问题与三大化解方案}
+\label{sec:aba-problem}
+% ============================================================================
+
+主讲人用 1970 年代瑞典传奇乐队 ABBA 的谐音梗活跃了一下气氛，随即严肃地揭开了无锁指针数据结构中最著名、最隐蔽的致命缺陷——\textbf{ABA 问题（The ABA Problem）}。
+
+\subsection{五步走完 ABA 腐化：垃圾节点如何神不知鬼不觉混回无锁栈？}
+
+回到清单~\ref{lst:lock-free-stack} 的无锁 \texttt{pop()} 代码。假设初始链表栈状态为 \texttt{head -> 15 -> 94 -> 26}，现在追踪线程 1 与线程 2 的如下五步致命交错（见图~\ref{fig:aba-example-complete}）：
+\begin{enumerate}
+    \item \textbf{线程 1 停顿}：线程 1 准备弹出栈顶节点 \textbf{15}（地址记作 $A$），已读完 \texttt{current = A} 与 \texttt{current->next = addr(94)}，但就在即将执行 \texttt{CAS(\&head, A, addr(94))} 的前一刹那被调度器挂起停顿；
+    \item \textbf{线程 2 弹出 15}：线程 2 成功弹出并释放（\texttt{free}）节点 \textbf{15}（地址 $A$ 归还内存分配器），此时 \texttt{head -> 94 -> 26}；
+    \item \textbf{线程 2 弹出 94}：线程 2 紧接着再弹出并释放节点 \textbf{94}，此时 \texttt{head -> 26}；
+    \item \textbf{线程 2 压入新节点 7（复用旧地址 $A$！）}：线程 2 调用 \texttt{malloc} 分配一个新节点存入数值 \textbf{7} 并压入栈顶——而内存分配器为了缓存局部性，\textbf{恰巧把刚才释放的节点 15 的原内存地址 $A$ 重新分配给了新节点 7！}此时真实栈结构为 \texttt{head -> 7(addr=A) -> 26}；
+    \item \textbf{线程 1 苏醒并 CAS 误判成功！}线程 1 醒来执行 \texttt{CAS(\&head, A, addr(94))}。在 CAS 眼里，当前 \texttt{head} 的指针值恰好等于 $A$，与线程 1 睡前看到的旧值分毫不差！于是 CAS 欢天喜地地宣告成功，把正在栈顶的有效节点 \textbf{7} 凭空扯掉，\textbf{并把早已被释放的悬空垃圾内存节点 \texttt{94} 重新挂回了链表头！}
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_31_aba_example_complete.jpg}
+\caption{ABA 指针复用腐化完整五步演进：节点 15 地址被新节点 7 复用，导致苏醒的线程 1 的 CAS 误判成功并把已释放垃圾节点 94 挂回栈顶\vtag}
+\label{fig:aba-example-complete}
+\end{figure}
+\srcnote{01:17:00--01:17:15}
+
+整场灾难的本质原因一针见血：\textbf{CAS 只检查“指针数值现在是否仍等于 $A$”，却无从分辨“这到底是从未变过的同一个 $A$，还是历经 $A \to B \to A$ 沧海桑田、偷梁换柱后的全新对象”！}
+
+\subsection{化解 ABA 问题的三大经典武器}
+
+面对狡猾的 ABA 陷阱，计算机体系结构与系统算法界发展出了三条经典应对路线（见图~\ref{fig:aba-solutions} 与表~\ref{tab:aba-solutions}）：
+\begin{enumerate}
+    \item \textbf{硬件更强原语：链接加载 / 条件存储（Load-Linked / Store-Conditional，LL/SC）}：部分 RISC 架构（如 ARM、MIPS、PowerPC）不提供值比对型 CAS，而是提供成对指令 \texttt{LL}/\texttt{SC}。\texttt{LL} 读取地址并在硬件层对该地址/缓存行打上监控标记；后续执行 \texttt{SC} 时，\textbf{只要期间该内存位置发生过任何写入修改，哪怕写回的值与原值一模一样，\texttt{SC} 都会铁面无私地失败！}因此 LL/SC 在语义上严格强于“读 + CAS”，天然免疫 ABA 问题。
+    \item \textbf{指针版本号打包（Versioning / Tagged Pointers）}：若硬件只有 CAS，则给每个指针额外绑定一个单调递增的\textbf{版本号（Version Number）}，将二元组 $\langle \text{ptr}, \text{ver} \rangle$ 塞进同一个可被硬件原子 CAS 操作的机器字内，每次修改指针都令版本号加 1：
+    \begin{equation}
+    \label{eq:aba-transition}
+    \begin{aligned}
+    \langle A,\, \text{ver}_0 \rangle
+    &\;\longrightarrow\;
+    \langle B,\, \text{ver}_0 + 1 \rangle
+    \;\longrightarrow\;
+    \langle A,\, \text{ver}_0 + 2 \rangle, \\[4pt]
+    \text{ptr 相同但 } &\text{ver}_0 \ne \text{ver}_0 + 2 \;\Longrightarrow\; \text{CAS 必然失败}.
+    \end{aligned}
+    \end{equation}
+    其中：
+    \begin{itemize}
+        \item $A$ 为被复用节点地址，$B$ 为中间状态栈顶地址（如节点 94 或 26）；
+        \item $\text{ver}_0$ 为线程 1 睡前读到的版本号；即便地址 $A$ 被节点 7 复用，新栈顶版本号已递增为 $\text{ver}_0 + 2$，线程 1 苏醒后的 CAS 必因版本号不匹配而安全失败并重试！
+    \end{itemize}
+    \item \textbf{安全内存回收（Safe Memory Reclamation）}：从根源斩断地址复用——与内存分配器协作，\textbf{只要还有任何挂起的并发操作（如线程 1）仍可能持有节点 15 的引用，就禁止将节点 15 的内存回收复用作新节点 7}（工程上发展出诸如险象指针 Hazard Pointers、基于纪元的回收 Epoch-Based Reclamation 等复杂同步协议）。
+\end{enumerate}
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_32_aba_solutions.jpg}
+\caption{ABA 问题的两大软件/系统解法：指针与版本号单字原子打包（Versioning）及禁止在途节点复用的安全内存回收（Reclamation）\vtag}
+\label{fig:aba-solutions}
+\end{figure}
+\srcnote{01:19:30--01:19:45}
+
+\begin{warningbox}{64 位时代指针版本号打包的“位宽窘境”与回收复杂度}
+版本号打包在纸面上简洁动人，可落到现代 \textbf{64 位}处理器上却立刻遭遇位宽瓶颈：指针本身就占满了 64 位！虽然聪明的系统程序员知道当今主流 x86-64/ARM64 虚拟地址空间实际只用到 \textbf{48} 位或 52 位，能借用闲置的最高 12--16 位来塞版本号——但 12--16 位计数器在高吞吐系统里微秒级就会溢出回绕（Wrap-around），若想确保绝不回绕往往需要双字宽 CAS（如 x86 的 128 位 \texttt{cmpxchg16b}）或极长的版本号位宽。而另一条路“安全内存回收”则迫使无锁数据结构与底层内存分配器深度耦合，代码复杂度瞬间呈指数级攀升。这也是为什么在缺乏垃圾回收（GC）的 C/C++ 中编写生产级无锁数据结构被公认为系统编程的皇冠难题之一。
+\end{warningbox}
+
+\begin{table}[H]
+\centering
+\caption{ABA 问题三大经典化解方案机理、约束与工程权衡对照表}
+\label{tab:aba-solutions}
+\small
+\begin{tabular}{@{}p{2.6cm}p{4.0cm}p{3.4cm}p{3.8cm}@{}}
+\toprule
+\textbf{化解方案} & \textbf{核心机理} & \textbf{主要优势} & \textbf{硬件/工程代价与局限} \\
+\midrule
+硬件 LL/SC 指令对 & 监控缓存行修改事件而非仅比对值，任何中途写入均致 \texttt{SC} 失败 & 语义严格强于 CAS，原生彻底免疫 ABA & 仅 ARM/MIPS 等部分架构提供；x86 无原生 LL/SC，且易受伪失败干扰 \\
+版本号打包（Versioning） & 将 $\langle \text{ptr}, \text{ver} \rangle$ 塞入单原子字，每次更新递增版本号 & 逻辑直观，纯 CAS 即可实现，不依赖特殊分配器 & 64 位指针仅余 48/52 位外高位，版本号易回绕，常需双字宽 CAS \\
+安全内存回收（Reclamation） & 推迟释放/复用仍存在在途读者的节点（如禁把 15 复用作 7） & 不占用指针位宽，无版本号溢出隐患 & 需与内存分配器复杂同步（如 Hazard Pointers / EBR），实现极易出错 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+ABA 问题以极具戏剧性的五步指针复用揭示了“在手动内存管理语言里写无锁算法远比纸面伪代码凶险”的深刻现实：单靠值比对的 CAS 无法穿透地址重用迷雾，必须借助 LL/SC、版本号打包或延迟安全内存回收才能封堵漏洞。最后一节，我们将整讲乃至第 17--18 讲整个非确定性并发模块融会贯通，凝练出系统性能工程师的全景速查与实战铁律。
+
+% ============================================================================
+\section{总结与延伸：从内存模型到无锁并发的全景知识图谱}
+\label{sec:summary}
+% ============================================================================
+
+随着第 18 讲落幕，MIT 6.172 为期一周、全课程最具深度的“非确定性并行编程（第 17--18 讲）”专题画上圆满句号。如果说第 17 讲教会我们“如何在锁的世界里识别死锁、护航与争用并恪守黄金/白银法则”，那么第 18 讲则直接掀开了硬件与编译器的底盖，让我们看清\textbf{顺序一致性为何在现代芯片上缺席、宽松内存重排如何悄然瓦解并发逻辑，以及无锁 CAS 算法为何强大却又处处暗藏缓存争用与 ABA 暗礁}。
+
+\subsection{第 18 讲内存一致性与无锁同步全景速查}
+
+表~\ref{tab:lec18-cheatsheet} 将本讲核心模型、经典算法、理论下界与工程陷阱压缩为一页速查清单，供系统架构设计与并发代码评审时随时翻阅。
+
+\begin{table}[H]
+\centering
+\caption{第 18 讲无锁同步与内存一致性核心概念、理论界与工程对策全景速查表}
+\label{tab:lec18-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.7cm}p{3.6cm}p{3.3cm}p{4.2cm}@{}}
+\toprule
+\textbf{主题 / 机制} & \textbf{核心原理 / 定理} & \textbf{典型故障与风险} & \textbf{核心化解与工程建议} \\
+\midrule
+顺序一致性（SC） & Lamport（1979）；线性 $\to$ 尊重程序序，4 指令仅 6/24 合法交错 & 误以为现代 CPU 默认满足 SC，导致并发逻辑失效 & 用 Happens-Before 推理；牢记现实硬件默认宽松模型 \\
+Peterson 纯读写互斥 & 意愿标志 + 礼让 \texttt{turn}；SC 下互斥且无饥饿 & 在 x86 TSO 下因读旁路重排导致双双闯入临界区 & 仅作教学理解；现代代码切忌手写纯读写互斥 \\
+x86-64 TSO 模型 & 写缓冲 + 读旁路；8 条规则中仅允许异址 Load 越过 Store & 产出 $\langle 2,4,1,3\rangle$ 致 \texttt{\%eax=\%ebx=0} 破环 SC & 在关键同步点使用硬件屏障或 C11 \texttt{\_Atomic} \\
+屏障与理论下界 & \texttt{mfence} 约 L2 代价；Burns--Lynch $\Omega(n)$ 空间；Attiya 必用屏障/CAS & 误用 \texttt{volatile} 当同步；漏防编译器重排 & 现代 C 一律用 \texttt{<stdatomic.h>}，淘汰脆弱 \texttt{volatile} 技巧 \\
+CAS 与无阻塞算法 & \texttt{cmpxchg} 原子 + 隐式屏障；$\Theta(1)$ 空间锁；抵御 OS 10 ms 换出 & 高并发盲目 CAS 引发独占态缓存行乒乓失效风暴 & 采用“先读后 CAS”共享态预检降低缓存一致性争用 \\
+ABA 问题 & 节点 15 释放后地址被 7 复用，致 CAS 误判把垃圾 94 挂回栈 & 静默链表腐化、悬挂指针崩溃、极难复现 & 依平台选用 LL/SC、版本号打包或安全内存回收 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{贯穿第 17--18 讲的五条现代并发工程铁律}
+
+合上这两讲关于显式锁、事务内存、宽松内存模型与无锁 CAS 的深度笔记，以下五条跨层次工程铁律将长期护航你的系统性能之路：
+
+\begin{practicebox}{现代多核底层并发与无锁同步的五条工程铁律}
+\begin{enumerate}
+    \item \textbf{永远先问“能不能确定性解决”，其次再谈锁，最后才碰无锁}：确定性分治与 Cilk 归约器能拿下绝大部分并行加速比；必须显式并发时优先用成熟互斥锁，只有在遭遇 OS 换出阻塞、极致热点争用或编写运行时/存储引擎内核时才审慎引入无锁 CAS。
+    \item \textbf{任何跨线程共享同步变量，一律交由 C11/C++11 原子模型管辖}：绝不凭感觉在 x86 上侥幸依赖“看起来没出事”的普通读写，也绝不用 \texttt{volatile} 冒充同步原语；显式声明 \texttt{\_Atomic} 让编译器同时为你守住硬件写缓冲与编译优化两条防线。
+    \item \textbf{无锁不等于无争用，写 CAS 循环必须敬畏缓存一致性协议}：每一条失败的 CAS 都在抢占独占缓存行并广播跨核失效；在发起 CAS 之前加一句共享态只读预检（Test-Before-CAS），是花一行代码换来多核吞吐跃升的经典微架构优化。
+    \item \textbf{在手动内存管理语言中写无锁指针结构，务必先设计 ABA 防线}：只要存在指针回收与重用，裸 CAS 栈/队列就必然隐藏 ABA 腐化漏洞；在动笔前先敲定是用双字版本号、安全内存回收，还是直接选用工业界久经考验的并发容器库。
+    \item \textbf{用理论下界指导架构权衡}：从 Burns--Lynch 的 $\Omega(n)$ 空间下界与 Attiya 的屏障必要性，到第 17 讲的束缚时间 $B$ 调度界，深刻理解哪些开销是算法技巧能省掉的、哪些是物理与信息论底线，方能成为真正通透的系统性能工程师。
+\end{enumerate}
+\end{practicebox}
+
+\end{document}
