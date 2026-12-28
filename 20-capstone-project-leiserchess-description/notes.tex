@@ -1,0 +1,1095 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setsansfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：Leiserchess 综合项目剖析与博弈引擎性能优化}
+\newcommand{\notesubtitle}{Lecture 20: Capstone Project (Leiserchess) Description（棋局表示、静态评估热点、Alpha-Beta/Scout 搜索与串行优先性能工程）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Timothy Kaler；开场与点评：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-11-12（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:27:58（5278 秒）}
+\newcommand{\videourl}{https://youtu.be/XU2jIGH6h0M}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{原始链接}：\href{\videourl}{\videourl}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{Leiserchess 2020 规则、激光导电机制与 FEN 表示}
+\label{sec:rules-fen}
+% ============================================================================
+
+本讲是 MIT 6.172《软件系统性能工程》的终极综合项目（Project 4，Capstone Project）代码导读课。课程由 Charles E. Leiserson 教授开场介绍，随后由博士后兼讲师 Timothy Kaler 主讲全套 Leiserchess 2020 博弈引擎的规则、工程架构、核心数据结构与搜索算法。Leiserson 在开场特别指出，Project 4 以四人小组形式展开，新发布的正式代码仓库在调优开局局面与文档后，与周二预发的讲义代码保持了 99\% 的一致性，但在可读性与工程体验上进一步打磨完善。在动手优化任何一行 C 代码之前，工程师必须先彻底理解被优化对象所遵循的游戏规则、胜负边界与棋局序列化格式，因为底层表示与剪枝启发式的每一个比特和条件分支都直接映射自规则本身。
+
+\subsection{棋盘格局与每回合双阶段动作}
+
+Leiserchess 是一款融合了传统国际象棋思维与光学反射机制的双人零和完全信息博弈，棋盘为标准 $8\times 8$ 网格，列坐标记为 \texttt{a} 至 \texttt{h}，行坐标记为 \texttt{0} 至 \texttt{7}。对弈双方分别为橘色方（Tangerine，在代码中记为白方 \texttt{W}，执先手）与薰衣草色方（Lavender，记为黑方 \texttt{B}，执后手）。开局时，双方各执 8 枚棋子：7 枚直角三角形造型的兵（Pawn）与 1 枚装有激光发射器的王（King）。兵的斜边（长边）镀有平面反射镜，能够将垂直入射或 45 度入射的激光束偏转 90 度；而兵的另外两条直角边（背面）则是脆弱面，一旦被激光击中便会被摧毁。王没有反射镜面，无论从哪个方向被激光击中，该方立即判负。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_01_leiserchess_board.jpg}
+\caption{Leiserchess 2020 棋盘与棋子设定：8$\times$8 棋盘、橘方与薰衣草方各 7 兵 1 王、8 邻格平移与 4 朝向旋转\vtag}
+\label{fig:leiserchess-board}
+\end{figure}
+\srcnote{00:03:00--00:03:15}
+
+双方交替行棋，且王与兵的移动能力完全一致。每个回合严格包含两个先后执行的阶段：首先，当前行棋方选择一枚己方棋子，将其平移至周围 8 个相邻空闲格之一（横向、纵向或斜向一格，不可越过或占据已有棋子的格子），或者在原地旋转至 4 个离散朝向之一（兵的镜面法向对应东北 \texttt{NE}、东南 \texttt{SE}、西南 \texttt{SW}、西北 \texttt{NW}；王的炮口朝向对应东、南、西、北）。其次，移动或旋转完成后，当前行棋方的王\textbf{必须}发射一束激光。激光沿直线传播，遇兵的镜面斜边反射，遇棋盘边缘出界终止，遇棋子脆弱面或任意一方的王则将其击毁。值得一提的是，规则允许执行“空着”（null move，即原地不动也不旋转），但前提条件十分严格：仅当不移动时己方激光就能直接击毁棋盘上至少一枚棋子时，空着才是合法着法。
+
+\subsection{2020 新规则：兵的激光导电机制（Laser-icity）}
+
+相比往年版本的 Leiserchess，2020 年课程引入了一项极具战术张力的新机制——“兵能够传导激光电流”（Pawns Conduct Laser-icity）。当激光束击中某枚兵的非镜面背面时，被击中的不仅只是这一枚兵；激光能量会顺着棋盘上的连通接触关系传导至所有与该兵相邻的兵，只要两枚兵共享公共边或公共角点（即 8 邻域连通，且不区分敌我颜色），它们就同属一个连通分量，整个连通分量内的所有兵都会在同一回合瞬间被摧毁。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_02_laser_icity.jpg}
+\caption{2020 年新增规则“Pawns Conduct Laser-icity”：激光击中兵背时将摧毁整个 8 邻域连通分量内的所有兵\vtag}
+\label{fig:laser-icity}
+\end{figure}
+\srcnote{00:07:00--00:07:15}
+
+图~\ref{fig:laser-icity} 展示了讲师在课堂上演示的经典兑子战术：轮到薰衣草方行棋时，若它旋转己方王的炮口，故意向己方一枚孤立的兵背面开火，虽然这会导致这枚薰衣草兵自毁，但由于该兵与橘方的两枚兵通过角点或边相互接触，激光电流瞬间沿着连通分量传导，一次性将橘方两枚兵一并摧毁。薰衣草方由此完成了一次漂亮的“弃一换二”战术打击。这一机制不仅深刻改变了棋盘上的子力安全直觉，也直接催生了后文静态评估函数中的相邻惩罚项 \texttt{PTOUCH}：让己方多个兵紧密贴靠在一起，相当于把鸡蛋放进同一个导电篮子里，极易招致灾难性的连锁清盘。
+
+\begin{knowledgebox}{激光导电机制对引擎设计的三重连锁影响}
+这项看似简洁的规则改动，自顶向下贯穿了整个 Leiserchess 引擎的设计：
+\begin{itemize}
+\item \textbf{走子模拟（\texttt{make\_move}）}：击毁目标不再至多 1 枚，激光命中兵背后必须执行图遍历（如 BFS/DFS）找出整个 8 邻域连通分量，并在 \texttt{position\_t.victims} 中记录所有被毁棋子以便回溯撤销。
+\item \textbf{静态评估（\texttt{eval.c}）}：必须显式惩罚相互接触的兵群（\texttt{PTOUCH}），避免引擎在浅层搜索中盲目抱团。
+\item \textbf{无用剪枝（Futility Pruning）}：单步吃子的最大子力收益不再只是“1 枚兵”，多兵连锁引爆会抬高局面剧烈波动的风险，因此调优剪枝边界时必须保持谨慎。
+\end{itemize}
+\end{knowledgebox}
+
+\subsection{经典攻防战术：开火与暴露王位的权衡}
+
+在 Leiserchess 中，己方王既是进攻火力点，也是最脆弱的绝杀目标。每次试图通过移动或旋转己方兵来打通攻击敌方棋子的光路时，往往同时拆除了保护己方王的激光屏障。讲师给出了一个极具启发性的局部战术谜题（图~\ref{fig:tactics-attack} 与图~\ref{fig:tactics-counter}）：当前轮到橘方走棋，橘方若贪图吃子，将位于 \texttt{c2} 的兵斜移至 \texttt{b1}，激光束经多次反射后确实精准击毁了位于 \texttt{f5} 的薰衣草兵。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_03_tactics_attack.jpg}
+\caption{橘方激进走子 \texttt{c2->b1} 击毁 \texttt{f5} 敌兵}
+\label{fig:tactics-attack}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_04_tactics_counter.jpg}
+\caption{薰衣草方反击 \texttt{d6->c7} 直击橘方国王绝杀}
+\label{fig:tactics-counter}
+\end{subfigure}
+\caption{Leiserchess 攻防战术示例：局部吃子若忽视光路防御，下一回合即遭致命反杀\vtag}
+\label{fig:tactics-pair}
+\end{figure}
+\srcnote{00:08:15--00:09:15}
+
+然而，这步看似得子的进攻恰恰打开了通向橘方国王的致命走廊。下一回合轮到薰衣草方，它只需将 \texttt{d6} 处的兵移至 \texttt{c7}，薰衣草方王发射的激光便顺着新构成的多重镜面光路长驱直入，直接击中橘方国王并瞬间终结比赛。这一双回合反杀案例直观揭示了为何浅层固定深度搜索在博弈中极其危险：如果搜索引擎恰好在橘方吃掉 \texttt{f5} 兵后到达搜索深度上限并直接调用静态评估，它会误判自己净赚一兵而欢欣鼓舞，却对紧随其后的“一步绝杀”浑然不觉。这正是第五章引入静态搜索（Quiescence Search）与提升搜索深度的核心动因。
+
+\subsection{费舍尔计时、和棋规则与 FEN 棋局表示}
+
+为了量化引擎的计算速度对棋力的直接贡献，Leiserchess 竞赛采用国际象棋界通行的\textbf{费舍尔计时制}（Fischer Time Control，图~\ref{fig:fischer-time}）。计时钟参数写作两个数字，例如 \texttt{60 0.5}：前者表示对局开始时每位棋手获得的初始时间预算（60 秒），后者表示每次合法落子后系统向该棋手剩余时间中追加的固定时间增量（0.5 秒）。当轮到己方思考时，己方时钟倒计时；一旦落子并完成激光发射，己方时钟暂停并加上增量，转由对手时钟倒计时。这种机制既要求引擎在开局与中盘合理分配 60 秒的基础预算，又保证引擎在残局阶段只要每步决策快于 0.5 秒就不会因超时判负。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_05_fischer_time_control.jpg}
+\caption{费舍尔计时制（Fischer Time Control）：初始时间预算 60 秒加每步落子 0.5 秒时间增量\vtag}
+\label{fig:fischer-time}
+\end{figure}
+\srcnote{00:10:00--00:10:15}
+
+除了击毁敌方国王或对方超时判胜之外，对局还可能在三种法定情形下以和棋（Draw）收场，详见表~\ref{tab:rules-draws}。其中“连续 100 回合无兵被击毁”规则（即双方各走 100 步、共 200 半回合无任何吃子发生）与“三次重复局面”规则（同一盘面且同一行棋方累计出现三次，无论是否连续）都必须被引擎精确追踪——前者需要记录距离上次击毁事件经过的半回合数，后者则直接依赖历史局面栈与 Zobrist 哈希值比对。
+
+\begin{table}[H]
+\centering
+\caption{Leiserchess 2020 胜负判定、和棋边界与计时规范一览}
+\label{tab:rules-draws}
+\begin{tabular}{@{}p{0.24\textwidth}p{0.34\textwidth}p{0.34\textwidth}@{}}
+\toprule
+\textbf{规则维度} & \textbf{触发条件} & \textbf{引擎实现对应要素} \\
+\midrule
+击杀获胜 & 己方激光击中敌方国王（先击杀者胜） & 激光射线追踪与 \texttt{victims} 结算 \\
+超时判负 & 己方费舍尔剩余时钟归零 & 迭代加深时间管理与提前中止 \\
+无吃子和棋 & 双方连续各走 100 步均无兵被击毁 & \texttt{position\_t} 中维护无击毁半回合计数 \\
+三次重复和棋 & 同一盘面且同一行棋方累计出现 3 次 & 回溯 \texttt{history} 链并比对 Zobrist \texttt{key} \\
+协议和棋 & 对弈双方一致同意和棋 & 仅人工对局或外部裁判协议支持 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在调试器、开局库、WebGUI 与自动化评测器之间传递任意棋局快照时，项目采用改编自国际象棋标准的 \textbf{FEN（Forsyth--Edwards Notation）} 字符串格式，解析逻辑位于 \texttt{player/fen.c}。如图~\ref{fig:fen-notation} 所示，一条完整的 Leiserchess FEN 字符串由斜杠 \texttt{/} 分隔的 8 个行片段（自顶行第 7 行向下至底行第 0 行）加上末尾的行棋方标识组成。编码遵循四条紧凑规则：大写双字母代表橘方（\texttt{W}）棋子，小写双字母代表薰衣草方（\texttt{B}）棋子；两个相同字母（如 \texttt{EE}、\texttt{ss}）表示国王及其激光发射方向（东、南、西、北）；两个正交方向字母（如 \texttt{NE}、\texttt{sw}）表示兵的镜面法向；数字 \texttt{1}--\texttt{8} 表示连续空格数目，每行棋子数与空格数之和恒等于 8。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_06_fen_notation.jpg}
+\caption{Forsyth--Edwards Notation（FEN）棋局字符串编码：以斜杠分隔 8 行，大小写区分阵营，末尾标注行棋方\vtag}
+\label{fig:fen-notation}
+\end{figure}
+\srcnote{00:13:15--00:13:30}
+
+以图~\ref{fig:fen-notation} 底部给出的开局 FEN 字符串为例：
+\begin{quote}
+\texttt{1sw3sw1ss/NE2se4/6sw1/1SE2sw3/3NE3ne/NE7/2NE4nw/EE3SW1NW1 W}
+\end{quote}
+第一段 \texttt{1sw3sw1ss} 精准描述第 7 行：左侧 1 个空格、1 枚朝向西南的薰衣草兵、3 个空格、1 枚朝向西南的薰衣草兵、1 个空格，以及位于最右上角 \texttt{h7} 朝南发射激光的薰衣草国王（\texttt{ss}），总宽度 $1+1+3+1+1+1=8$；最后一段 \texttt{EE3SW1NW1} 描述第 0 行，最左下角 \texttt{a0} 是朝东发射激光的橘方国王（\texttt{EE}）；末尾的空格加 \texttt{W} 表明当前轮到橘方先走。熟练读懂 FEN 不仅方便在 WebGUI 中复盘残局，也是编写单元测试与构造定点回归用例的基本功。
+
+\begin{importantbox}{用本地 WebGUI 建立战术直觉与排错视角}
+讲师特别建议每个小组在写优化代码前，先通过 \texttt{webgui/} 启动本地图形界面，既可以人机对弈，也可以让两个版本的机器人互相对战并逐帧回放。许多逻辑缺陷（例如自杀式开火、误判导电连通分量或旋转方向编码错位）在冰冷的数值日志中极难察觉，但在 WebGUI 的激光光路可视化画面中往往一眼就能定位。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章明确了 Leiserchess 2020 的核心规则契约：$8\times 8$ 棋盘上 7 兵 1 王的平移/旋转加强制开火双阶段动作、2020 年新增的兵间 8 邻域“激光导电”连通摧毁机制、攻防中暴露王位的战术风险、费舍尔计时（如 \texttt{60 0.5}）与 100 回合无吃子/三次重复和棋边界，以及用于跨模块序列化棋局的 FEN 字符串规范。理解游戏规则之后，下一个关键工程问题是：如何驱动、度量并客观评估我们所修改的博弈程序？第二章将系统拆解项目的目录组织、UCI 交互协议与本地/云端自动化评测体系。
+
+% ============================================================================
+\section{工程架构、UCI 协议与多层级自动化评测体系}
+\label{sec:infra-eval}
+% ============================================================================
+
+性能工程的一条铁律是“没有可信的度量，就没有真正的优化”。在博弈引擎项目中，性能提升最终必须同时在两个正交维度上得到验证：一是\textbf{计算速度}（单位时间搜索的节点数与达到的平均搜索深度），二是\textbf{实战棋力}（在严格计时约束下相对基准机器人的胜率与 Elo 等级分）。本章完整梳理 \texttt{project4} 的代码组织、通用国际象棋接口（UCI）调试流，以及本地 Java Autotester、Scrimmage 切磋服与百机云端评测集群的工作机制。
+
+\subsection{仓库目录布局与核心代码规模}
+
+如图~\ref{fig:repo-readme} 所示，\texttt{project4} 根目录划分为四大功能区，职责边界清晰：
+\begin{itemize}
+\item \texttt{player/}：博弈引擎本体目录，包含约 4,500 行结构简洁的 C 语言源代码。整个综合项目的绝大部分开发与性能调优工作都将聚焦于此目录。
+\item \texttt{tester/}：自动化对局与统计分析工具箱，下设四个子模块——本地多线程对局调度器 \texttt{autotester/}（Java 实现）、云端百机并发提交客户端 \texttt{cloud/}、从对局记录中提取平均深度与胜负统计的 \texttt{pgnstats/}，以及依据 PGN 战绩计算贝叶斯 Elo 等级分与置信区间的 \texttt{bayeselo/}。
+\item \texttt{tests/}：存放本地 Autotester 使用的配置文件，用于指定参赛引擎路径、并发 CPU 核数、开局库、对局轮数以及固定深度或费舍尔时钟参数。
+\item \texttt{webgui/}：本地浏览器可视化对弈与复盘界面，支持实时观察激光路径与局面演变。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_07_repo_readme.jpg}
+\caption{Project 4 仓库目录结构（README）：涵盖 \texttt{tester/}、\texttt{tests/}、\texttt{player/}（约 4,500 行 C 代码）与 \texttt{webgui/}\vtag}
+\label{fig:repo-readme}
+\end{figure}
+\srcnote{00:13:45--00:14:00}
+
+\subsection{通用国际象棋接口（UCI）与终端交互调试}
+
+Leiserchess 引擎与外部评测器、裁判程序以及人类开发者之间，统一通过标准输入/输出的文本协议——\textbf{UCI（Universal Chess Interface）}通信。UCI 的设计哲学是将搜索引擎封装为无状态或显式状态指令驱动的独立进程，任何前端或测试脚本只需通过管道向 \texttt{./leiserchess} 发送文本行并解析其标准输出即可完成全自动驱动。清单~\ref{lst:uci-session} 总结了讲师在终端现场演示的核心 UCI 调试命令流。
+
+\begin{lstlisting}[caption={Leiserchess 终端 UCI 交互调试会话核心指令示例},label={lst:uci-session}]
+$ ./leiserchess
+display                  # 以 ASCII 字符矩阵打印当前 8x8 棋盘与朝向
+uci                      # 返回引擎名称、作者与可调参数选项列表
+go depth 5               # 执行固定深度 5 层搜索，输出各层耗时、节点数与最佳着法
+move e0r                 # 在当前盘面上执行一步着法（例如将 e0 处棋子右旋）
+perft 4                  # 统计自当前局面起深度为 4 的所有合法叶子节点精确总数
+quit                     # 退出引擎进程
+\end{lstlisting}
+
+在日常开发中，\texttt{go depth N} 与 \texttt{perft D} 是最具威力的两条命令行回归探针：通过将一系列 UCI 指令写入文本文件（例如 \texttt{input.txt}）并重定向输入 \texttt{./leiserchess < input.txt}，开发者可以在数秒内复现固定深度的搜索轨迹、核对精确节点计数，从而在不依赖随机时钟抖动的前提下验证底层改动是否正确。
+
+\subsection{Java Autotester 配置与两组定量课堂实测}
+
+单一测试局面的搜索速度虽能反映吞吐量，却无法替代成百上千盘完整对局的统计检验。项目内置的本地 \textbf{Java Autotester}（位于 \texttt{tester/autotester/}）能够利用多核机器并行调度两个或多个引擎版本循环对抗，并引入官方 \texttt{referee}（裁判引擎）监控每步着法的合法性、走子超时与和棋判定，最终将所有对局完整记录为标准 \texttt{.pgn} 文件。图~\ref{fig:autotester-config} 展示了典型的测试配置文件结构，核心字段包括并发线程数 \texttt{cpus}、开局局面库 \texttt{book}（确保每轮从多样化的初始盘面起步，避免重复单调对局）、对局轮数 \texttt{game\_rounds}（每轮双方交换先后手各下一盘，消除先手偏差）、参赛引擎定义（\texttt{player = reference} 与 \texttt{player = with\_change}）以及控制搜索预算的 \texttt{depth} 或费舍尔时钟参数 \texttt{fis}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_08_java_autotester_config.jpg}
+\caption{Java Autotester 配置文件示例：设置 \texttt{cpus}、开局库 \texttt{book}、\texttt{game\_rounds}、参赛引擎与费舍尔时钟 \texttt{fis}\vtag}
+\label{fig:autotester-config}
+\end{figure}
+\srcnote{00:18:15--00:18:30}
+
+为了向学生直观证明“更快的引擎如何直接转化为更高的胜率”，Kaler 在课堂右侧终端现场运行了两组极具说服力的对照实验，实测数据汇总于表~\ref{tab:autotester-demos}。第一组实验采用固定深度对抗，让深度 5 的基准引擎与深度 3 的同一份引擎对弈 8 局，结果深度 5 以压倒性的 94\% 胜率碾压对手。第二组实验则更具现实意义：它完全使用\textbf{同一份二进制程序}，在 8 核 CPU 上进行 100 局费舍尔时间控制对抗，唯一区别是给其中一方 10 秒预算、另一方 5 秒预算——这在数学上严格等价于“将引擎代码加速 2 倍”！实验结束后，通过 \texttt{pgnstats} 与 \texttt{bayeselo} 汇总统计发现：拥有 2 倍时间（等价于 2 倍性能加速）的一方平均搜索深度从 4.05 层提升至 4.6 层（仅多搜 0.55 层），却在百局大战中拿下了高达 72\% 的胜率。
+
+\begin{table}[H]
+\centering
+\caption{课堂 Java Autotester 两组现场对照实验定量实测结果}
+\label{tab:autotester-demos}
+\begin{tabular}{@{}p{0.22\textwidth}p{0.24\textwidth}p{0.24\textwidth}p{0.22\textwidth}@{}}
+\toprule
+\textbf{实验场景} & \textbf{对抗双方配置} & \textbf{搜索深度对比} & \textbf{胜率与核心结论} \\
+\midrule
+实验一：固定深度对抗（8 局） & 同一参考引擎：固定深度 5 vs 固定深度 3 & 5 层 vs 3 层（多 2 层） & 深度 5 方胜率达 \textbf{94\%}，印证深度主导战术视野 \\
+实验二：等价 2 倍加速（100 局，8 核） & 同一参考引擎：费舍尔 10 秒 vs 5 秒 & 平均 \textbf{4.6} 层 vs \textbf{4.05} 层 & 10 秒方胜率达 \textbf{72\%}，2 倍加速即带来显著 Elo 跃升 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Elo 等级分体系、Scrimmage 切磋服与百机云端评测}
+
+在多引擎循环对抗中，单纯比较两两胜率难以刻画全局实力梯度。项目采用由物理学家 Arpad Elo 创立的 \textbf{Elo 等级分体系}（图~\ref{fig:elo-ratings}），并通过 \texttt{bayeselo} 工具基于对局 PGN 结果估计各引擎的相对实力分及统计误差棒。需要特别注意，Elo 永远是一个\textbf{相对指标}，其数值高度依赖于对手池（opponent pool）的整体分布：同一份引擎若放入全是弱手的新池子里，其表面 Elo 会虚高，但这并不代表绝对棋力提升。因此，唯有将待测版本与一组固定不变的参照引擎同场竞技，Elo 差值才具备跨版本的可比性。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_09_elo_ratings.jpg}
+\caption{Elo 等级分体系与自动化评测输出示例：以固定课程基准机器人作为参照池衡量相对棋力提升\vtag}
+\label{fig:elo-ratings}
+\end{figure}
+\srcnote{00:28:00--00:28:15}
+
+在本地开发之外，课程还提供了两套关键云端基础设施。其一是 \textbf{Scrimmage Server（在线切磋服务器）}：各小组可以将当前引擎推送上去与其他同学的机器人实时对战，并借助网页直播界面围观棋局；讲师强调，尽管切磋榜带有积分排名，但它最大的工程价值在于\textbf{及早暴露极端边界 Bug}——不同小组构思的奇特开局与刁钻战术往往能触发本地自测从未遇到过的非法着法、崩溃或超时问题。其二是 \textbf{Cloud Autotester（云端百机自动化评测集群）}：通过命令行 \texttt{autotest run}，系统会调度 100 至 150 台云端计算节点，在超快棋（\texttt{blitz}）、常规（\texttt{regular}）与慢棋（\texttt{long}）三种时间控制下并发执行数百盘高质量对局，几分钟内即可返回统计显著的 \texttt{bayeselo} 分数与 \texttt{pgnstats} 报告。
+
+\begin{warningbox}{Leiserson 教授三次强调的评分契约：绝非同学间零和竞争}
+在介绍 Elo 与 Scrimmage 服务器时，Leiserson 教授连续三次打断补充并郑重强调：Project 4 的课程评分\textbf{完全依据你的引擎对抗教研组预先标定的多档基准机器人（staff reference bots）所达到的 Elo 门槛}，绝不与同班其他小组进行零和竞争。换言之，哪怕全班所有小组都写出了超强引擎，只要超过既定基准线，所有人都可以拿到满分；而 Scrimmage 服务器仅作为互相交流、切磋捉虫和激发灵感的社区游乐场。
+\end{warningbox}
+
+\begin{practicebox}{日常性能迭代的“快慢双环”验证节奏}
+在 4,500 行代码的持续重构中，建议遵循“快环查正确性、慢环验真实棋力”的双层节奏：每次微小代码修改后，先用秒级完成的 \texttt{perft} 与定深 \texttt{go depth 6} 节点数校验确认零逻辑回归；积累一组有效加速改动后，用本地多核 Java Autotester 跑 50--100 局快速摸底；在提交里程碑或评估启发式参数调整时，再调用百机 Cloud Autotester 获取低方差的统计显著 Elo 结论。
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章打通了 Leiserchess 项目的工程与评测基础设施：从 4,500 行 C 源码所在的 \texttt{player/} 目录，到标准 UCI 交互命令流，再到本地 Java Autotester 与云端 100--150 节点评测集群。课堂两组实测给出了硬核的性能工程动机——仅仅将搜索速度提升 2 倍（5 秒对 10 秒），就能让平均搜索深度从 4.05 层增至 4.6 层并换来 72\% 的百局胜率。有了可靠的度量和基准，下一步必须深入 \texttt{player/} 目录内部，首先拆解决定内存带宽与指令效率的底层棋盘、局面与着法数据结构。
+
+% ============================================================================
+\section{底层棋盘与着法表示、着法生成与 Perft 回归测试}
+\label{sec:board-movegen}
+% ============================================================================
+
+在每秒需要生成并探索数百万乃至上千万个博弈树节点的搜索引擎中，棋盘布局、局面快照与单步着法的内存表示（\texttt{move\_gen.h} 与 \texttt{move\_gen.c}）处于整个程序调用栈的最底层。它们不仅决定了 L1/L2 缓存的命中率，还直接影响走子模拟、激光射线追踪以及后续评估函数的执行开销。本章从内存排布、位域压缩、着法遍历与 \texttt{perft} 回归校验四个层面剖析参考实现的设计考量与优化伏笔。
+
+\subsection{\texorpdfstring{16$\times$16}{16x16} 哨兵棋盘布局}
+
+虽然 Leiserchess 的有效对弈区域只有 $8\times 8 = 64$ 个格子，但参考实现并未直接采用 $8\times 8$ 数组，而是如图~\ref{fig:board-rep} 所示，将 $8\times 8$ 有效棋盘居中嵌入一个更大的 \textbf{$16\times 16$ 一维扁平数组}（\texttt{ARR\_SIZE = 256}）之中，并在四周填充特殊枚举值 \texttt{INVALID} 作为\textbf{哨兵（sentinel）边框}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_10_board_representation.jpg}
+\caption{棋盘底层表示：将 8$\times$8 有效棋盘嵌入带哨兵边框的 16$\times$16 数组（\texttt{ARR\_SIZE=256}），加速越界检测与激光终止\vtag}
+\label{fig:board-rep}
+\end{figure}
+\srcnote{00:37:15--00:37:30}
+
+这种经典的“带护城河的邮箱棋盘（mailbox with sentinels）”设计蕴含着两项精妙的性能工程考量：
+\begin{enumerate}
+\item \textbf{消除循环内的坐标越界分支}：无论是在生成棋子的 8 邻域平移着法，还是沿直线步进追踪激光光路时，代码只需将当前格索引加上固定的方向步长偏移（例如 $\pm 1$、$\pm 16$、$\pm 15$、$\pm 17$），然后直接读取目标格子的棋子类型。一旦读到 \texttt{INVALID} 哨兵，即刻知道已经走出 $8\times 8$ 边界，完全省去了反复判断 \texttt{file >= 0 \&\& file < 8 \&\& rank >= 0 \&\& rank < 8} 的四重条件分支。
+\item \textbf{2 的幂次行宽支持位移寻址}：行跨度（stride）取 16 而非 10 或 12，使得二维坐标 $(\text{file}, \text{rank})$ 与一维数组下标之间的双向转换仅需移位与按位与操作（\texttt{sq >> 4} 与 \texttt{sq \& 0xF}），避免了任何除法或取模指令。
+\end{enumerate}
+
+当然，256 字节（或按 \texttt{piece\_t} 字节宽度计）的棋盘数组也埋下了一个高昂的性能隐患：每次模拟落子若采用整块 \texttt{memcpy} 复制棋盘，将搬运大量无用的哨兵区域；后文第八章的调用图剖析将证明，\texttt{\_\_memcpy\_ssse3} 恰恰吞噬了超过四分之一的 CPU 时间。
+
+\subsection{局面结构体 \texttt{position\_t} 的状态组织}
+
+在搜索树中，每一个节点对应的完整局面状态由定义在 \texttt{move\_gen.h:137} 的 \texttt{position\_t} 结构体承载（图~\ref{fig:position-struct} 与清单~\ref{lst:position-struct}）。它不仅记录了静态棋盘网格，还将整条博弈历史链路、增量哈希键以及关键元数据打包在一起。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_11_position_struct.jpg}
+\caption{局面结构体 \texttt{position\_t}（\texttt{move\_gen.h:137}）：包含棋盘数组、历史链表指针、64 位 Zobrist 哈希键与双王坐标\vtag}
+\label{fig:position-struct}
+\end{figure}
+\srcnote{00:38:15--00:38:30}
+
+\begin{lstlisting}[language=C,caption={\texttt{move\_gen.h:137} 中的 \texttt{position\_t} 结构体定义},label={lst:position-struct}]
+typedef struct position {
+  piece_t          board[ARR_SIZE]; // 16x16 哨兵棋盘表示
+  struct position* history;         // 指向上一局面的单向历史链表指针
+  uint64_t         key;             // 当前局面的 64 位 Zobrist 哈希值
+  int              ply;             // 半回合数：偶数为橘方(W)，奇数为薰衣草方(B)
+  move_t           last_move;       // 导致当前局面的上一步着法
+  victims_t        victims;         // 上一步激光击毁的所有棋子集合
+  square_t         kloc[2];         // 双方国王坐标缓存，免去全盘扫描找王
+} position_t;
+\end{lstlisting}
+
+结构体中几个看似不起眼的字段，实际上支撑了整个引擎的高效运转：\texttt{kloc[2]} 实时缓存了双方国王所在的格坐标，使激光发射与王部评估无需遍历全部 64 格即可在 $O(1)$ 时间内定位国王；\texttt{ply} 的奇偶性直接编码当前行棋方；\texttt{history} 指针串联起从开局到当前节点的完整历史链，用于回溯检测三次重复局面和棋；而 64 位 \texttt{key} 则是置换表（Transposition Table）索引与去重的基石。此外，引擎还会追踪自上次击毁兵以来经过的半回合数，以精确触发 100 回合无吃子和棋规则。
+
+\subsection{28-bit 紧凑着法编码 \texttt{move\_t}}
+
+在博弈树搜索的每一层，引擎都需要分配着法列表、对几十个候选着法排序，并将最佳着法存入置换表或杀手着法表。如果把一步着法表示为多字段大结构体，不仅缓存占用翻倍，而且排序比较与按值传递的开销都会急剧攀升。为此，参考实现将一步完整着法巧妙地压缩进一个 32 位整型中的 \textbf{28 个有效比特}（图~\ref{fig:move-t} 与表~\ref{tab:move-bitfields}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_12_move_t_encoding.jpg}
+\caption{紧凑着法表示 \texttt{move\_t}：在 32 位整数内使用 28 bits 打包棋子类型、朝向变化、起始格与目标格\vtag}
+\label{fig:move-t}
+\end{figure}
+\srcnote{00:40:30--00:40:45}
+
+\begin{table}[H]
+\centering
+\caption{\texttt{move\_t} 28-bit 位域布局与动作编码语义}
+\label{tab:move-bitfields}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.12\textwidth}p{0.60\textwidth}@{}}
+\toprule
+\textbf{位域名称} & \textbf{位宽} & \textbf{编码含义与边界约定} \\
+\midrule
+Piece Type（棋子类型） & 2 bits & 编码 4 种状态：空格（Empty）、兵（Pawn）、王（King）、非法（Invalid） \\
+Orientation（朝向/旋转） & 2 bits & 编码 4 种离散朝向或旋转增量；与 \texttt{from\_sq == to\_sq} 组合表示原地旋转 \\
+From square（起始格） & 8 bits & 恰好覆盖 $16\times 16 = 256$ 个数组索引（0--255） \\
+Unused（保留位） & 8 bits & 历史保留的未用位段，可供学生扩展存储附加标志位 \\
+To square（目标格） & 8 bits & 恰好覆盖 $16\times 16 = 256$ 个数组索引；平移时 \texttt{from\_sq != to\_sq} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+这套 28-bit 编码的精妙之处在于将平移、旋转与空着全部统一为同一个无分支整数格式：由于 $16\times 16$ 棋盘恰好有 256 个位置，起始格与目标格各占 8 bits 刚刚好；当 \texttt{from\_sq != to\_sq} 时表示将棋子平移至相邻空位，当 \texttt{from\_sq == to\_sq} 且朝向位非零时表示原地旋转，而当两者相等且无旋转时则对应合法空着。更重要的是，整个 \texttt{move\_t} 能稳稳放进单个 32 位寄存器中，在第六章实现着法排序时，引擎可以直接把 32 位 \texttt{move\_t} 放在 64 位无符号整数 \texttt{sortable\_move\_t} 的低 32 位，高 32 位塞入启发式优先级得分，从而把“对着法按得分排序”转化为纯 64 位整型数组的比较排序！
+
+\begin{knowledgebox}{为何棋盘表示是高回报的底层重构方向？}
+参考实现的 \texttt{16x16} 棋盘虽然简洁易懂，却留下了巨大的数据表示优化空间：每盘棋至多只有 16 枚棋子（每方 8 枚），而 \texttt{generate\_all()} 每次都按行列双重循环扫描全部 64 个有效格子去寻找己方棋子，且 \texttt{low\_level\_make\_move()} 往往通过拷贝整份 \texttt{position\_t} 来生成子节点。学生可以考虑维护活跃棋子列表、改为原地 \texttt{make\_move}/\texttt{unmake\_move}（零 \texttt{memcpy} 撤销），甚至引入 64-bit 位棋盘（Bitboard）将整张棋盘压缩至数个 64 位寄存器中，用单条位运算指令批量并行计算相邻格与激光阻挡。
+\end{knowledgebox}
+
+\subsection{着法生成函数 \texttt{generate\_all()} 与 \texttt{perft} 正确性门禁}
+
+在 \texttt{move\_gen.c} 中，核心函数 \texttt{generate\_all()} 负责枚举当前局面下所有合法着法。参考实现采用朴素的双重循环，按列（file）与行（rank）扫描全部 $8\times 8$ 有效格：每遇到一枚属于当前行棋方颜色的棋子，便依次检测其周围 8 个相邻格是否为空以生成平移着法，并为其生成另外 3 个朝向的原地旋转着法；最后，单独检测若当前局面不移动任何棋子、直接由己方国王发射激光是否能击毁至少一枚棋子，若是则追加一条合法空着。
+
+一旦开发者决定重构棋盘数据结构（例如换用位棋盘、增量更新棋子列表或重写激光导电搜索），最可怕的风险不是程序立刻崩溃，而是悄悄漏生成或误生成了一两个罕见边界着法——这种微小 Bug 在普通对局中极难察觉，却会在关键时刻导致非法判负。为此，项目在 UCI 协议中内建了国际象棋引擎界公认的黄金验证工具——\textbf{\texttt{perft}（Performance Test）}，如图~\ref{fig:perft} 所示。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_13_perft_validation.jpg}
+\caption{\texttt{perft} 调试与验证工具：不进行剪枝与评估，纯粹统计深度 $d$ 下的精确合法叶子节点总数\vtag}
+\label{fig:perft}
+\end{figure}
+\srcnote{00:45:00--00:45:15}
+
+\texttt{perft(d)} 从给定盘面出发，完全禁用静态评估与一切剪枝，纯粹递归调用着法生成器和走子模拟器，精确统计深度 $d$ 处所有合法终局与叶子节点的总数。由于每一步合法着法的变化都会在后续层级中被分支因子指数级放大，哪怕深度 4 中漏掉了一个极其隐蔽的旋转着法或少算了一次激光导电吃子，\texttt{perft} 的精确计数也会立刻出现偏差。
+
+\begin{warningbox}{修改 \texttt{move\_gen.c} 必须死守的 \texttt{perft} 铁律}
+\texttt{perft} 的输出是确定性的纯组合数学不变量，与搜索算法、时钟快慢、评估权重毫无关系。每当你重构棋盘表示、优化着法生成循环或改写激光射线追踪逻辑后，\textbf{第一件事就是在多个复杂开局/中局/残局 FEN 上运行 \texttt{perft 1..4}}，并确保输出的节点总数与原始参考引擎逐位完全一致。只要 \texttt{perft} 数字差了 1，就绝对不要往下推进任何搜索或 Elo 测试。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章剖析了 Leiserchess 最底层的四个工程模块：用 16$\times$16 哨兵数组消除越界分支、用 \texttt{position\_t} 串联历史链与双王坐标缓存、用 28-bit 整型 \texttt{move\_t} 统一编码平移/旋转/空着并方便 64 位排序打包，以及用 \texttt{perft} 精确叶子计数牢牢锁住着法生成的正确性边界。具备合法的着法生成能力之后，搜索引擎必须回答下一个核心问题：“站在搜索树的叶子节点上，如何定量判断谁占优势？”第四章将深入静态评估函数 \texttt{eval.c}，并揭开参考实现中头号性能瓶颈的面纱。
+
+% ============================================================================
+\section{静态评估函数（eval.c）与 LCOVERAGE 核心热点}
+\label{sec:static-eval}
+% ============================================================================
+
+由于博弈树的节点数随深度呈指数爆炸，绝大多数中局局面都不可能一直搜索到国王被击杀的终局，引擎必须在有限深度处截断搜索，并调用位于 \texttt{eval.c} 的静态评估函数 \texttt{eval(position\_t *p)}，为当前盘面打出一个标量分值（分值越高代表当前视角越占优势）。在 Leiserchess 参考实现中，静态评估不仅决定棋手的局面审美，更隐藏着整个程序最惊人的性能真相——它独自吞噬了约 85\% 的总运行时间。本章逐一拆解王、兵、激光三大类共六项启发式特征，并重点剖析头号热点 \texttt{LCOVERAGE} 的计算开销与优化契机。
+
+\subsection{王部启发式：\texttt{KFACE} 与 \texttt{KCEDE}}
+
+王是胜负的唯一终极目标，因此评估函数首先围绕双方国王的相对朝向与空间压迫感设计了两项可变权重启发式特征，如图~\ref{fig:king-heuristics} 所示：
+\begin{itemize}
+\item \textbf{\texttt{KFACE}（国王对向加分）}：根据己方国王的激光炮口是否正对着敌方国王所在的方向区域给予可变奖励。朝向敌王越精准，己方通过寥寥几步镜面调整将激光引向敌王的潜在威胁就越大。
+\item \textbf{\texttt{KCEDE}（国王空间让渡惩罚）}：根据己方给敌方国王留出的安全活动空间大小施加可变惩罚。若己方子力或激光封锁线未能压缩敌王的活动范围，敌王便能轻松腾挪躲避杀招，因此让出空间越多、扣分越重。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_14_king_heuristics.jpg}
+\caption{王部静态评估启发式：\texttt{KFACE} 奖励己王朝向敌王，\texttt{KCEDE} 惩罚给敌王留出过多活动空间\vtag}
+\label{fig:king-heuristics}
+\end{figure}
+\srcnote{00:46:15--00:46:30}
+
+\subsection{兵部启发式：\texttt{MATERIAL}、\texttt{PTOUCH} 与 \texttt{PPROX}}
+
+围绕棋盘上双方剩余的兵力，\texttt{eval.c} 引入了三项互补特征（图~\ref{fig:pawn-heuristics}），分别度量绝对子力优势、2020 年导电规则下的结构脆弱性，以及子力对王区的集结密度：
+\begin{itemize}
+\item \textbf{\texttt{MATERIAL}（子力价值）}：每存活一枚己方兵即获得固定正加分，这是所有棋类评估中最基础、最稳健的根基项。
+\item \textbf{\texttt{PTOUCH}（兵间接触惩罚）}：针对 2020 年新增的“激光导电”规则量身定制。每发现一枚兵与另一枚兵在 8 邻域内直接接触，即施加固定扣分，以警示引擎避免将多个兵聚合成极易被一锅端的导电团块。
+\item \textbf{\texttt{PPROX}（兵王调和距离加分）}：计算每枚兵到双方国王的“类调和距离”（harmonic-ish distance，即距离越近、倒数权重越高）之和并给予可变加分。直觉上，靠近敌王的兵更容易搭建折射杀网，靠近己王的兵则更便于构筑护盾。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_15_pawn_heuristics.jpg}
+\caption{兵部静态评估启发式：存活子力 \texttt{MATERIAL}、导电接触惩罚 \texttt{PTOUCH} 与兵王调和距离 \texttt{PPROX}\vtag}
+\label{fig:pawn-heuristics}
+\end{figure}
+\srcnote{00:46:45--00:47:00}
+
+\subsection{激光覆盖启发式 \texttt{LCOVERAGE}：吞噬 80\%--85\% 算力的头号热点}
+
+除王、兵位置特征外，Leiserchess 最具领域特色的评估项是激光覆盖启发式 \textbf{\texttt{LCOVERAGE}}（图~\ref{fig:laser-heuristic}）。它的设计初衷非常合理：仅看当前盘面上激光照射到的格子还不够，一个高明的棋手应当评估“如果我在当前盘面上走一步可能的着法，我的激光能够覆盖敌方国王周围多少关键格子”。覆盖面越广，意味着对敌王施加的火力压制越强、后续形成绝杀的概率越高。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_16_laser_heuristic.jpg}
+\caption{激光启发式 \texttt{LCOVERAGE}：评估所有可能着法后激光对敌王周边格子的覆盖率，计算极为昂贵\vtag}
+\label{fig:laser-heuristic}
+\end{figure}
+\srcnote{00:47:30--00:47:45}
+
+然而，正是这一项在幻灯片中被特意标红加注 \texttt{(Expensive!)} 的启发式，构成了整个参考引擎最触目惊心的性能黑洞。为了精确计算“走一步所有可能着法后的激光覆盖”，参考实现中的 \texttt{laser\_coverage()} 竟然在静态评估内部再次调用着法生成与 \texttt{low\_level\_make\_move()}，枚举并模拟每一步候选着法，再逐一追踪整条激光路径并累加落点分值！讲师在课堂上直接揭示了实测剖析数字：\textbf{整个静态评估函数 \texttt{eval} 消耗了约 85\% 的总运行时间，其中仅 \texttt{LCOVERAGE}（\texttt{laser\_coverage}）一项就独占约 80\%}（第八章调用图实测为 \texttt{eval} 85.4\%、\texttt{laser\_coverage} 79.1\%）。表~\ref{tab:eval-heuristics} 对全部六项评估特征进行了横向归类对比。
+
+\begin{table}[H]
+\centering
+\caption{Leiserchess 静态评估函数（\texttt{eval.c}）六大启发式特征与计算开销对比}
+\label{tab:eval-heuristics}
+\begin{tabular}{@{}p{0.16\textwidth}p{0.14\textwidth}p{0.44\textwidth}p{0.18\textwidth}@{}}
+\toprule
+\textbf{启发式宏名} & \textbf{类别与极性} & \textbf{棋理含义与计算逻辑} & \textbf{相对计算开销} \\
+\midrule
+\texttt{KFACE} & 王部 / 可变加分 & 评估己方国王炮口面向敌方国王的方向吻合度 & 极低（$O(1)$） \\
+\texttt{KCEDE} & 王部 / 可变扣分 & 评估留给敌方国王的未封锁活动空间大小 & 低 \\
+\texttt{MATERIAL} & 兵部 / 固定加分 & 统计己方与敌方存活兵力差值 & 极低 \\
+\texttt{PTOUCH} & 兵部 / 固定扣分 & 检测兵的 8 邻域接触情况，防范激光导电连杀 & 低（调用图约 2.0\%） \\
+\texttt{PPROX} & 兵部 / 可变加分 & 累加每枚兵到双方国王的类调和距离倒数权重 & 低 \\
+\texttt{LCOVERAGE} & 激光 / 可变加分 & 枚举全部候选着法并追踪激光对敌王周边覆盖度 & \textbf{极高（约 80\%）} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{importantbox}{优化第一定律：先将现有 \texttt{LCOVERAGE} 提速 10--20 倍，切忌过早魔改评估权重}
+面对占时 80\% 的 \texttt{LCOVERAGE}，初学者常陷入两个误区：要么直接粗暴删掉 \texttt{LCOVERAGE}（导致引擎失去激光攻势意识，棋力大跌），要么一上来就发明十几项全新的复杂启发式（既拖慢速度又引入难以归因的 Elo 震荡）。讲师给出了极其清醒的工程忠告：\textbf{第一步应当在严格保持评估输出分值完全不变的前提下，优化 \texttt{LCOVERAGE} 与底层结构本身}。例如，绝大多数棋子的移动根本不在原始激光路径上，也不与激光射线相交，因此无需复制整张 16$\times$16 棋盘再从头追踪激光；通过增量光路更新、原地临时修改棋盘或仅追踪受影响棋子，完全有机会将 \texttt{LCOVERAGE} 单独加速 10 到 20 倍，从而让整体引擎立竿见影地获得数倍提速！
+\end{importantbox}
+
+\begin{practicebox}{何时才适合调整评估启发式与权重？}
+只有当你已经通过数据结构重构、消除冗余 \texttt{memcpy}、加速 \texttt{LCOVERAGE} 与优化搜索热路径把参考引擎的“纯速度红利”榨干之后，再进入第二阶段的棋力调优：此时你可以借助云端 Autotester 在统一基准下逐项检验新特征（例如更精细的王盾保护、连通分量大小非线性惩罚）或利用机器学习/回归方法微调各项权重，确保每一分 Elo 增长都有严格的消融实验背书。
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章全面拆解了 \texttt{eval.c} 中的六大静态评估启发式：\texttt{KFACE}、\texttt{KCEDE}、\texttt{MATERIAL}、\texttt{PTOUCH}、\texttt{PPROX} 与 \texttt{LCOVERAGE}，并揭示了整个代码库中最具含金量的性能事实——参考引擎约 85\% 的 CPU 时间花在 \texttt{eval} 上，其中 \texttt{LCOVERAGE} 独占约 80\%。看清了叶子节点打分器之后，我们便可以向上进入博弈引擎的大脑核心：第五章将系统推导 Minimax、静态搜索（Quiescence）、Alpha-Beta 剪枝与 Principal Variation（Scout）零窗搜索算法。
+
+% ============================================================================
+\section{博弈树搜索核心算法：Minimax、Alpha-Beta 与 Scout 零窗搜索}
+\label{sec:game-tree-search}
+% ============================================================================
+
+有了着法生成器（\texttt{move\_gen.c}）和静态评估器（\texttt{eval.c}），引擎还需要一个决策调度器（\texttt{search.c} 与 \texttt{search\_scout.c}）在前瞻若干步后选出最优着法。由于博弈树规模随搜索深度呈指数级膨胀，搜索算法的剪枝效率往往比底层指令微调更能带来数量级的深度跃升。本章沿着从朴素到精巧的演进脉络，系统阐释 Minimax、静态搜索、Alpha-Beta 剪枝及其 Knuth--Moore 平方根复杂度定理，并重点剖析参考引擎实际运行的主力搜索框架——Scout 零窗搜索。
+
+\subsection{Minimax 博弈树与引擎模块数据流}
+
+双人零和博弈最基本的决策模型是 \textbf{Min-Max（极小极大）搜索}（图~\ref{fig:minimax}）。我们将当前行棋方抽象为力图最大化局面得分的 \texttt{MAX} 节点（图中橙色方块），将对手抽象为力图最小化我方得分的 \texttt{MIN} 节点（图中紫色圆圈）。从当前盘面（根节点）出发，递归展开所有合法着法，直至达到预定搜索深度 $d$（即 $d$ 个半回合 / ply），在叶子节点调用 \texttt{eval.c} 得到静态估值，再逐层向上回传：每个 \texttt{MIN} 节点取所有子节点的最小值，每个 \texttt{MAX} 节点取所有子节点的最大值。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_17_minimax_search.jpg}
+\caption{Min-Max 交替极值博弈树搜索}
+\label{fig:minimax}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_18_game_search_trees.jpg}
+\caption{\texttt{move\_gen.c}、\texttt{search.c} 与 \texttt{eval.c} 协同架构}
+\label{fig:search-arch}
+\end{subfigure}
+\caption{博弈树搜索的基本模型与 Leiserchess 三大核心模块之间的调用闭环\vtag}
+\label{fig:minimax-arch}
+\end{figure}
+\srcnote{00:49:00--00:50:00}
+
+图~\ref{fig:search-arch} 清晰勾勒出了 Leiserchess 引擎中三大核心文件的协同闭环：处于中枢的 \texttt{search.c} 在每个内部节点调用 \texttt{move\_gen.c} 展开合法着法分支，并在到达搜索边界时调用 \texttt{eval.c} 对叶局面打分。这种清晰的职责分离也解释了为何第二章和第四章的优化互为乘数：减少单个节点在 \texttt{move\_gen.c} 和 \texttt{eval.c} 中的耗时可以线性拉高每秒探索节点数（NPS），而改进 \texttt{search.c} 中的剪枝算法则能以指数幅度削减必须访问的节点总数。
+
+\subsection{地平线效应、静态搜索（Quiescence）与深度-Elo 曲线}
+
+朴素固定深度 Minimax 存在一个臭名昭著的致命缺陷——\textbf{地平线效应（Horizon Effect）}。正如第一章图~\ref{fig:tactics-pair} 的战术示例所示，如果在连续吃子或致命反杀的半途中恰好触及固定深度 $d$ 并强行静态评估，评估函数会得出与真实局势截然相反的幻觉结论。为此，现代博弈引擎普遍在到达主搜索深度上限的叶节点后，衔接一层\textbf{静态搜索（Quiescence Search，简称 Q-Search）}，如图~\ref{fig:quiescence} 所示。静态搜索不再枚举全部着法，而是仅继续展开\textbf{吃子着法（captures，即激光击毁棋子的着法）}，直到盘面进入不再发生吃子的“平静（quiet）”状态才调用静态评估；同时，为了防止被迫走出自损的坏吃子着法，双方在静态搜索中都拥有“按兵不动（standing pat）”的选项，即直接以当前静态评估值作为保底下界。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_19_quiescence_search.jpg}
+\caption{静态搜索（Quiescence Search）消除地平线效应}
+\label{fig:quiescence}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_20_depth_vs_elo.jpg}
+\caption{搜索深度与引擎 Elo 棋力呈显著单调正相关}
+\label{fig:depth-vs-elo}
+\end{subfigure}
+\caption{地平线效应的静态搜索化解机制，以及搜索深度提升带来的 Elo 持续跃升规律\vtag}
+\label{fig:quiescence-elo}
+\end{figure}
+\srcnote{00:50:30--00:51:30}
+
+图~\ref{fig:depth-vs-elo} 给出了整个 Project 4 最具指引意义的经验曲线：随着平均搜索深度单调递增，引擎的 Elo 等级分几乎呈稳健的线性上升趋势。在固定费舍尔时间预算下，每多向前看穿 1 层半回合，都需要抵御分支因子带来的数倍节点增长；而这正是 Alpha-Beta 剪枝与 Scout 搜索大显身手的舞台。
+
+\subsection{Alpha-Beta 剪枝与 Knuth--Moore 平方根加速定理}
+
+\textbf{Alpha-Beta 剪枝}的核心洞见异常优雅：如果 \texttt{MAX} 在某个分支下已经找到了一步好到令上层 \texttt{MIN} 绝不会允许局面进入此处的着法，那么 \texttt{MAX} 节点剩下的所有兄弟分支都无需再看——这称为一次 \textbf{Beta 截断（beta cutoff）}。算法在递归过程中为每个节点维护一个动态收缩的得分窗口 $[\alpha, \beta]$：$\alpha$ 表示当前路径上 \texttt{MAX} 已经确保能拿到的最高保底分（下界），$\beta$ 表示 \texttt{MIN} 已经确保能压制到的最低天花板（上界）。搜索子节点返回值 $v$ 后存在三种情形：
+\begin{itemize}
+\item 若 $v \le \alpha$（fail-low）：该着法不如已有保底方案，直接忽略；
+\item 若 $\alpha < v < \beta$：发现更优的精确主变着法，收紧窗口下界 $\alpha \leftarrow v$ 并继续搜索；
+\item 若 $v \ge \beta$（fail-high）：触发 Beta 截断，立即剪除当前节点其余未探索分支并返回。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_21_alphabeta_pruning.jpg}
+\caption{Alpha-Beta 剪枝在三层博弈树上的完整推演：在严格保持与 Minimax 等价的前提下剪去 11 个叶子节点\vtag}
+\label{fig:alphabeta-pruning}
+\end{figure}
+\srcnote{00:54:00--00:54:15}
+
+关键之处在于，Alpha-Beta 剪枝是\textbf{完全精确（exact）}的：它返回的根部最佳着法与估值与朴素 Minimax 严丝合缝地一致，绝不损失一丝一毫的准确度。如图~\ref{fig:alphabeta-pruning} 的课堂树形演示所示，仅在一棵分支因子 $b=3$、深度 $d=3$（共 27 个叶子）的小树上，Alpha-Beta 就直接剪掉了 11 个毫无意义的叶子节点。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_22_alphabeta_analysis.jpg}
+\caption{Alpha-Beta 复杂度分析（定理 \texttt{[KM75]}）：最佳着法排序下仅需检查 $b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1$ 个叶节点\vtag}
+\label{fig:alphabeta-analysis}
+\end{figure}
+\srcnote{00:54:30--00:54:45}
+
+Alpha-Beta 剪枝究竟能带来多大尺度的理论收益？Knuth 与 Moore 在 1975 年的经典论文（幻灯片标注为定理 \texttt{[KM75]}，图~\ref{fig:alphabeta-analysis}）给出了精确的闭式刻画。对于一棵均匀分支因子为 $b$、搜索深度为 $d$ 的博弈树，若在每个节点总能按\textbf{最佳着法优先（best-first order）}的理想顺序展开子节点，则 Alpha-Beta 与朴素 Minimax 在深度 $d$ 处检查的叶子节点数满足如下对比关系：
+\begin{equation}
+N_{\mathrm{AB}}^{*}(b, d) = b^{\lceil d/2 \rceil} + b^{\lfloor d/2 \rfloor} - 1 = \Theta\!\left(b^{d/2}\right) \ll N_{\mathrm{MM}}(b, d) = b^{d}.
+\label{eq:km75-alphabeta}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $b$：博弈树每个内部节点的平均合法着法分支因子；
+\item $d$：当前搜索的目标深度（以半回合 / ply 计）；
+\item $N_{\mathrm{AB}}^{*}(b, d)$：理想着法排序下，Alpha-Beta 剪枝在深度 $d$ 处精确访问的叶子节点数；
+\item $N_{\mathrm{MM}}(b, d)$：不带剪枝的朴素 Minimax 算法在深度 $d$ 处必须访问的全部叶子节点数 $b^d$。
+\end{itemize}
+
+式~\eqref{eq:km75-alphabeta} 的工程含义极其震撼，讲师用两句凝练的格言加以总结：\textbf{在相同搜索深度下，所需计算量被开了平方根；而在相同计算时间预算下，引擎能看穿的搜索深度直接翻倍！}例如当 $b=30$、$d=8$ 时，$b^d = 6.56\times 10^{11}$，而最优 Alpha-Beta 仅需约 $2\times 30^4 = 1.62\times 10^6$ 个叶子——差距高达五个数量级。但必须牢记定理的前提条件是“最佳着法优先”，如果着法顺序很糟糕，Alpha-Beta 会退化回接近 $O(b^d)$。这直接引出了第六章全部着法排序技术的存在价值。
+
+\subsection{主变搜索（PVS / Scout Search）与零窗推测性剪枝}
+
+如果我们的着法排序已经相当出色，几乎每次都能把真正最好的那步棋排在第一个，我们还能比标准 Alpha-Beta 剪得更狠吗？答案正是 Leiserchess 参考引擎实际主力运行的 \textbf{Principal Variation Search（主变搜索，简称 PVS，亦称 Scout Search 侦察搜索）}，核心逻辑实现在 \texttt{search\_scout.c} 中。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_23_pvs_scout_search.jpg}
+\caption{PVS/Scout 搜索：首着全窗、余着零窗，共剪去 13 个叶子}
+\label{fig:scout-search}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_24_zero_window_heuristics.jpg}
+\caption{零窗搜索的布尔判定特性解锁推测性剪枝启发式}
+\label{fig:zero-window}
+\end{subfigure}
+\caption{主变搜索（Scout Search）的零窗验证机制及其对推测性剪枝的赋能原理\vtag}
+\label{fig:scout-pair}
+\end{figure}
+\srcnote{00:58:15--00:59:15}
+
+Scout 搜索的策略非常果断（图~\ref{fig:scout-search}）：首先，用完整的 $[\alpha, \beta]$ 窗口对排序第一的候选着法（假定的主变着法）执行标准搜索，获得基准分值（例如图中的 $S=3$）。接着，对于剩下的所有候选着法，Scout 并不急于浪费算力去求它们的精确分值，而是假设“它们大概率都不如第一步好”，于是只给它们开一个宽度为零（整型离散化后宽度为 1）的\textbf{零窗口（Zero Window）}——在 \texttt{MIN} 视角下即 $[3, 3]$（代码中常写作 $[\alpha, \alpha+1]$）——去快速\textbf{证伪}。由于窗口宽度坍缩为零，子树中绝大多数分支会瞬间触发截断：
+\begin{itemize}
+\item \textbf{Fail-Bad（验证失败 / 确实更差）}：零窗搜索返回的分值证明该着法不如首着，我们立刻放心地剪掉它的整棵子树，收获远超标准 Alpha-Beta 的剪枝率（图中同一棵树上 Scout 剪去了 13 个叶子，多于 Alpha-Beta 的 11 个）。
+\item \textbf{Fail-Good（意外更优）}：如果零窗侦察意外发现某一步后续着法竟然比首着还要好，说明最初“首着最优”的假设落空，此时引擎必须对该着法重新发起一次完整的全窗口搜索，以确定其真实精确分值。
+\end{itemize}
+
+因此，当着法排序优良时，绝大多数节点都在 \texttt{search\_scout.c} 的零窗快车道上飞速通过，重搜（re-search）极少发生；而正如 Kaler 在代码导读中指出的，\textbf{参考引擎绝大部分运行时间都花费在 \texttt{search\_scout.c} 内部}。
+
+更深远的一层理论价值揭示于图~\ref{fig:zero-window}：\textbf{零窗搜索本质上只回答一个布尔问题（Fail-Bad 还是 Fail-Good），并不需要精确的局面估值}。这一数学性质打开了通往第七章“推测性前向剪枝”的大门——在零窗子树内部，我们可以大胆启用那些会轻微扰动精确估值、甚至偶尔近似估算的激进剪枝启发式（如空着剪枝、无用剪枝、晚着缩减），只要这些近似手段不会翻转最终的布尔真假结论，就能以极低的错误率换取巨大的搜索深度红利。表~\ref{tab:search-algos} 总结了本章四大核心搜索算法的内在演进逻辑。
+
+\begin{table}[H]
+\centering
+\caption{Leiserchess 博弈树核心搜索算法演进与特性对比}
+\label{tab:search-algos}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.18\textwidth}p{0.16\textwidth}p{0.38\textwidth}@{}}
+\toprule
+\textbf{算法名称} & \textbf{窗口与策略} & \textbf{结果等价性} & \textbf{核心机制与工程角色} \\
+\midrule
+Minimax & 无窗口，穷举全树 & 理论基准 & 交替取最大/最小，复杂度 $O(b^d)$，无法实战 \\
+Quiescence & 叶节点仅搜吃子 & 缓解地平线效应 & 含 standing pat 选项，避免吃子半途误判 \\
+Alpha-Beta & 全窗口 $[\alpha, \beta]$ & 与 Minimax 严格等价 & 依界截断，最优排序下仅搜 $\Theta(b^{d/2})$ 叶节点 \\
+PVS / Scout & 首着全窗 + 其余零窗 & 排序佳时最快 & 布尔证伪为主，重搜兜底；解锁推测性剪枝 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{为什么说“好排序是 Alpha-Beta 与 Scout 的生命线”？}
+观察 Alpha-Beta 与 Scout 的最坏情形便知：如果每层都把最差着法排在前面、把最佳着法留到最后，Alpha-Beta 几乎无法触发截断，而 Scout 更会因为频繁触发 Fail-Good 而对同一子树反复重搜，反而比普通 Alpha-Beta 更慢。因此，在博弈树引擎中，\textbf{“把好着法尽量排到列表最前端”与“加速单个节点评估”同等重要}。
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章构建了博弈树搜索的完整理论框架：从 Minimax 与模块间数据流出发，用 Quiescence 静态搜索化解地平线战术盲区，借 Knuth--Moore 定理 \texttt{[KM75]} 揭示了 Alpha-Beta 在理想着法排序下将计算量开平方根（$b^d \to \Theta(b^{d/2})$）的惊人威力，并进一步解析了参考引擎在 \texttt{search\_scout.c} 中使用的 Scout 零窗搜索及其赋能推测性剪枝的布尔判定机理。既然一切搜索威力都高度依赖“最佳着法优先”的排序质量，第六章将全面揭秘引擎如何借助迭代加深、Zobrist 置换表与三层启发式评分，在不调用昂贵静态评估的前提下精准排列着法。
+
+% ============================================================================
+\section{迭代加深、Zobrist 置换表与三层着法排序流水线}
+\label{sec:ordering-tt}
+% ============================================================================
+
+如何在尚未深入探索一棵子树之前，就能提前猜中哪个候选着法最有可能成为最佳着法或触发 Beta 截断？这是一个看似“先有鸡还是先有蛋”的经典难题。现代博弈引擎通过一套精巧的记忆与反馈闭环优雅地打破了这一循环：利用\textbf{迭代加深}把浅层搜索的智慧喂给深层搜索，用\textbf{Zobrist 置换表}跨分支记忆曾探索过的相同局面，再配合\textbf{杀手着法表}与\textbf{最佳着法历史表}，在 \texttt{get\_sortable\_move\_list()} 中汇总成高效的三层着法排序流水线。
+
+\subsection{迭代加深（Iterative Deepening）：一举两得的渐进探索}
+
+直觉上，如果我们的目标是搜索到深度 $d$，似乎应该直接调用 \texttt{search(depth = d)}；先搜深度 1、再搜深度 2、一直递增搜到深度 $d$ 岂不是在做大量重复无用功？事实恰恰相反，Leiserchess 在顶层驱动文件 \texttt{leiserchess.c} 中坚定采用\textbf{迭代加深}策略（图~\ref{fig:iterative-deepening}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_25_iterative_deepening.jpg}
+\caption{迭代加深（Iterative Deepening）：依次从深度 $1, 2, 3, \dots$ 递增搜索，以常数倍额外代价换取实时时间控制与卓越着法排序\vtag}
+\label{fig:iterative-deepening}
+\end{figure}
+\srcnote{01:01:15--01:01:30}
+
+从渐近复杂度看，由于博弈树每一层的节点数都按分支因子 $b$ 呈指数级暴涨，前 $d-1$ 轮浅层搜索的总工作量只是最后一层工作量的一个微小常数分式：
+\begin{equation}
+W_{\mathrm{ID}}(b, d) = \sum_{k=1}^{d} b^{k} = \frac{b^{d+1} - b}{b - 1} < \frac{b}{b - 1}\, b^{d} = O\!\left(b^{d}\right).
+\label{eq:id-work}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $W_{\mathrm{ID}}(b, d)$：从深度 1 依次迭代加深至深度 $d$ 的累计搜索工作量；
+\item $k$：当前所处的迭代深度轮次（$k = 1, 2, \dots, d$）；
+\item $b$：有效分支因子（即使在 Alpha-Beta 剪枝后有效分支因子仍远大于 1，例如 $b_{\mathrm{eff}} \ge 4$）；
+\item $d$：最终完成的最大搜索深度。
+\end{itemize}
+
+式~\eqref{eq:id-work} 表明，当有效分支因子 $b_{\mathrm{eff}} \approx 5$ 时，前 $d-1$ 轮的全部开销合计还不到第 $d$ 轮本身的 25\%。更妙的是，这笔微小的额外投入换来了两项无可替代的工程回报：第一是\textbf{随时可中断的时间控制（anytime algorithm）}——在费舍尔时钟滴答作响时，引擎随时可以在时间将尽之际中止第 $d$ 轮未完成的搜索，并安全交出第 $d-1$ 轮已经验证完毕的合法最佳着法，绝不因盲目估错深度而超时判负；第二是\textbf{大幅加速后续剪枝}——第 $d-1$ 轮搜索沉淀在置换表与历史表中的最佳着法信息，让第 $d$ 轮几乎从第一步就能直奔主变，使 Alpha-Beta 剪枝率倍增，往往让“迭代加深至 $d$ 层”的总耗时反而远远低于“直接盲搜 $d$ 层”。
+
+\subsection{Zobrist 增量异或哈希与置换表（Transposition Table）}
+
+在棋类博弈中，不同顺序的走子路径经常汇聚到完全相同的盘面状态（例如甲走 A、乙走 B、甲走 C 与甲走 C、乙走 B、甲走 A 殊途同归），这种现象称为\textbf{局面置换（Transposition）}。如果对同一盘面反复展开搜索，算力将被严重浪费。为此，引擎在 \texttt{tt.c} 与 \texttt{tt.h} 中维护了一张全局记忆化缓存——\textbf{置换表（Transposition Table，简称 TT）}。要实现 $O(1)$ 查表，首先必须为任意盘面极快地计算出一个 64 位指纹，这正是 \textbf{Zobrist 哈希}（图~\ref{fig:zobrist}）的绝技。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_26_zobrist_hashing.jpg}
+\caption{Zobrist 棋局散列：凭异或可逆性 $O(1)$ 增量维护盘面键}
+\label{fig:zobrist}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_27_tt_records.jpg}
+\caption{置换表条目结构：含 Zobrist 键、得分、着法、深度、界类型与年龄}
+\label{fig:tt-records}
+\end{subfigure}
+\caption{Zobrist 增量异或哈希原理与置换表（\texttt{tt.c}/\texttt{tt.h}）记录字段设计\vtag}
+\label{fig:tt-pair}
+\end{figure}
+\srcnote{01:03:00--01:04:00}
+
+Zobrist 哈希在程序初始化阶段，为棋盘上每一种“（格坐标，棋子颜色、类型与朝向状态）”二元组预生成一张高质量 64 位伪随机数表 $Z(s, p)$，并为行棋方切换预生成随机常数 $Z_{\mathrm{turn}}$。整个盘面的哈希值等于盘面上所有棋子对应随机数的按位异或（XOR）总和。由于异或运算满足交换律、结合律以及\textbf{自反性}（$x \oplus x = 0$），当一步着法仅改变了少数格子的棋子状态（起始格清空、目标格落子、以及可能被激光击毁的少数兵被移除）时，新局面 $P'$ 的哈希值完全无需重扫全盘，只需在原哈希值 $H(P)$ 上做常数次异或即可 $O(1)$ 增量更新：
+\begin{equation}
+H(P') = H(P) \oplus Z(s_{\mathrm{from}}, p_{\mathrm{old}}) \oplus Z(s_{\mathrm{to}}, p_{\mathrm{new}}) \oplus \left(\bigoplus_{v \in \mathcal{V}} Z(s_v, p_v)\right) \oplus Z_{\mathrm{turn}}.
+\label{eq:zobrist-xor}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $H(P), H(P')$：走子前局面 $P$ 与走子后局面 $P'$ 的 64 位 Zobrist 哈希键；
+\item $Z(s_{\mathrm{from}}, p_{\mathrm{old}})$：移出起始格 $s_{\mathrm{from}}$ 处原棋子状态 $p_{\mathrm{old}}$ 对应的随机键（再异或一次即抵消）；
+\item $Z(s_{\mathrm{to}}, p_{\mathrm{new}})$：写入目标格 $s_{\mathrm{to}}$ 处新棋子状态 $p_{\mathrm{new}}$ 对应的随机键；
+\item $\mathcal{V}$：本回合激光击毁（含导电连锁摧毁）的所有棋子集合，每个被毁棋子 $v$ 从其所在格 $s_v$ 异或剔除；
+\item $Z_{\mathrm{turn}}$：切换行棋方（橘方与薰衣草方交替）对应的 64 位随机键。
+\end{itemize}
+
+查表命中的每条置换表记录包含六个关键字段（图~\ref{fig:tt-records}）：用于校验避免哈希碰撞的 \textbf{Zobrist key}、已算出的局面 \textbf{Score}、曾在该局面下表现最佳或触发截断的 \textbf{Move}、当时搜索到达的剩余深度 \textbf{Quality}、得分的\textbf{边界类型（Bound type：上界 upper、下界 lower 或精确值 exact）}，以及标记记录新鲜程度的 \textbf{Age}。这里存在一个微妙的截断安全性约束：只有当缓存条目的搜索深度不浅于当前所需深度，且其边界类型与当前 $[\alpha, \beta]$ 窗口相容时，引擎才能直接复用其 \texttt{Score} 剪枝返回；但即便深度不够或窗口不匹配，记录中保存的 \texttt{Move} 依然是极其珍贵的着法排序头号线索！
+
+\begin{knowledgebox}{置换表的工程权衡：直接映射 vs 组相联与淘汰策略}
+由于物理内存有限而博弈状态近乎无穷，置换表本质上是一块固定大小的硬件式缓存（cache），必须在“单条记录字节数”与“表项总容量”之间权衡。参考实现中的 \texttt{tt.c} 采用了最简单的\textbf{直接映射（direct-mapped）}结构：哈希低位直接定位唯一槽位，并配有一套“够用但远非最优”的替换/淘汰协议（结合深度 \texttt{Quality} 与年龄 \texttt{Age}）。讲师明确提示，将置换表升级为 2 路或 4 路\textbf{组相联（set-associative）}结构（例如将 2--4 个槽位打包在同一个 64 字节缓存行内，零额外缓存未命中开销），并精心设计“深度优先 + 同龄替换”的淘汰协议，是提升中后期搜索效率的绝佳改进方向。
+\end{knowledgebox}
+
+\subsection{杀手着法表与最佳着法历史表（\texttt{BMH}）}
+
+除了置换表记住“具体某一个盘面”的最佳着法之外，博弈树中还存在大量跨盘面的局部统计规律。参考实现在 \texttt{search\_globals.c} 与 \texttt{search\_common.c} 中配套了两种互补的启发式记忆表（图~\ref{fig:killer-bmh}）。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_28_killer_move_table.jpg}
+\caption{杀手着法表：按深度 \texttt{ply} 索引，记忆触发 Beta 截断的强力着法}
+\label{fig:killer-table}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_29_best_move_history.jpg}
+\caption{最佳着法历史表 \texttt{BMH}：加法奖赏与 0.9 几何衰减机制}
+\label{fig:bmh-table}
+\end{subfigure}
+\caption{两类跨盘面着法排序辅助表：杀手着法表与最佳着法历史表\vtag}
+\label{fig:killer-bmh}
+\end{figure}
+\srcnote{01:04:45--01:06:00}
+
+\textbf{杀手着法表（Killer-Move Table，图~\ref{fig:killer-table}）}基于一个朴素而有效的经验观察：如果某一步着法在当前搜索深度 \texttt{ply} 的一个分支中制造了致命威胁并触发了 Beta 截断，那么在处于同一深度 \texttt{ply} 的相邻兄弟节点中，这一步着法往往同样是克敌制胜的“杀手”。因此，杀手着法表直接以当前搜索层数 \texttt{ply} 为索引，为每一层维护 2 个槽位（2 killer slots），用来缓存最近在该层引发截断的着法。
+
+\textbf{最佳着法历史表（Best-Move History Table，简称 \texttt{BMH}，图~\ref{fig:bmh-table}）}则在更宏观的整棵树尺度上统计每步着法的长期战绩。该表定义于 \texttt{search\_globals.c} 并在 \texttt{search\_common.c} 中更新，采用四元组 \texttt{BMH(color, piece, to\_square, ori)} 作为索引（即某方颜色、某类棋子移动到某目标格并呈现某朝向）。其得分更新规则巧妙融合了加法激励与几何衰减：当某着法在盘面 $P$ 中胜出成为最佳着法时，给其历史分加上一个正常数 $\Delta$；若某着法被搜索过却并非最佳着法，则按比例因子 $\gamma = 0.9$ 对其历史分进行几何衰减：
+\begin{equation}
+S_{t+1} =
+\begin{cases}
+S_t + \Delta, & \text{该着法成为当前局面的最佳着法}, \\
+\gamma\, S_t, & \text{该着法被搜索但非最佳着法（}\gamma = 0.9\text{）},
+\end{cases}
+\qquad
+\text{稳定上界约束：}\; S_{\max} \le \frac{\Delta}{1 - \gamma}.
+\label{eq:bmh-decay}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $S_t, S_{t+1}$：某四元组着法在更新前后的最佳着法历史启发得分；
+\item $\Delta$：着法成为当前节点最佳着法时获得的加法奖励常数；
+\item $\gamma$：着法落选时的几何衰减系数，讲师在代码走查中指出参考实现取 $\gamma = 0.9$；
+\item $S_{\max}$：在合理衰减或饱和截断下得分的有界上限，用于避免长时间对局中无限制累加引发整型溢出。
+\end{itemize}
+
+\begin{warningbox}{历史表溢出的静默陷阱与高 32 位打包安全}
+讲师在走查 \texttt{search\_common.c} 时特别提醒：如果对最佳着法只做无上限的加法累加而缺乏有效的几何衰减或上界钳位，长时间深度搜索后历史分可能发生 32 位有符号整型溢出（瞬间翻转为极大负数），或者越界侵入下方低 32 位的 \texttt{move\_t} 编码区，导致排序彻底错乱甚至走子损坏！因此，保持 $\gamma = 0.9$ 衰减机制并确保历史得分严格受限于预留位宽，是保证排序器长期稳健的关键细节。
+\end{warningbox}
+
+\subsection{五层经典着法排序层级与 64 位 \texttt{sortable\_move\_t} 实现}
+
+图~\ref{fig:typical-ordering} 展示了国际象棋与 Leiserchess 引擎中公认的五级着法排序优先级金字塔，同时明确标注了哪些已在参考代码中实现、哪些留待学生自由拓展（汇总见表~\ref{tab:move-ordering-tiers}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_30_typical_move_ordering.jpg}
+\caption{经典五级着法排序优先级：参考实现已包含置换表着法、杀手着法与历史启发，其余两项为可选进阶扩展\vtag}
+\label{fig:typical-ordering}
+\end{figure}
+\srcnote{01:07:45--01:08:00}
+
+\begin{table}[H]
+\centering
+\caption{五级着法排序金字塔、参考代码实现状态与工程说明}
+\label{tab:move-ordering-tiers}
+\begin{tabular}{@{}p{0.08\textwidth}p{0.26\textwidth}p{0.16\textwidth}p{0.42\textwidth}@{}}
+\toprule
+\textbf{优先级} & \textbf{着法排序来源} & \textbf{参考实现状态} & \textbf{排序逻辑与扩展潜力} \\
+\midrule
+1 & 置换表着法（TT Move） & \textbf{已实现} & 赋予最高优先权，优先复现浅层已验证主变 \\
+2 & 内部迭代加深（IID） & 未实现（可扩展） & 当 TT 缺失且剩余深度较大时，先跑浅搜找主变 \\
+3 & 非亏吃子（MVV-LVA） & 未实现（可扩展） & 按“高价值受害者 / 低价值攻击者”优先排列吃子 \\
+4 & 杀手着法（2 个槽位） & \textbf{已实现} & 紧随 TT 着法之后，优先尝试同层高频截断着法 \\
+5 & 最佳着法历史（BMH） & \textbf{已实现} & 其余普通着法按四元组历史启发得分降序排列 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在代码落地层面，\texttt{search.c} 与 \texttt{search\_scout.c} 均通过调用定义于 \texttt{search\_common.c} 的 \texttt{get\_sortable\_move\_list()} 来构建有序着法列表。它的实现堪称位打包技巧的典范：先生成所有合法着法，再为每步 32 位 \texttt{move\_t} 构造一个 64 位整数 \texttt{sortable\_move\_t}——低 32 位原样存放 \texttt{move\_t}，高 32 位填入由上述三级体系（TT 最高、杀手着法次之、BMH 得分垫底）合成的排序键。随后的排序过程无需任何结构体间接寻址或回调函数，直接对 64 位整型数组做简单比较即可瞬间排好全列表。更进一步，工程上还可以采用“惰性选择排序（incremental selection）”——每次循环只把剩余列表中得分最高的 1 步挑出来搜索，因为一旦前 1--2 步就触发了 Beta 截断，对后面几十步着法做完整排序所花的 CPU 周期便可以 100\% 省去！
+
+\subsection{本章小结}
+
+本章完整揭示了博弈引擎“越搜越快”的正反馈循环：迭代加深以不超过 $O(b^d)$ 常数倍的微薄开销，既保障了费舍尔时钟的随时中断能力，又源源不断地为深层搜索注入主变情报；Zobrist 哈希利用异或自反性在 $O(1)$ 时间内增量追踪盘面指纹，驱动置换表实现跨路径记忆；杀手着法表与带 0.9 几何衰减的 \texttt{BMH} 历史表补齐了跨盘面统计信号，最终在 \texttt{get\_sortable\_move\_list()} 中通过 64 位位打包统一排序。在精确剪枝与排序做到极致之后，如何再榨出额外的 1--2 层深度？第七章将进入推测性剪枝、开局库与残局数据库的进阶世界。
+
+% ============================================================================
+\section{推测性剪枝、双色开局库与残局数据库}
+\label{sec:pruning-books}
+% ============================================================================
+
+第五章介绍的 Alpha-Beta 剪枝与 Scout 搜索在数学上都是\textbf{严格保真}的——它们永远不会丢弃任何可能改变根部最优决策的分支。然而，在实战时间控制下，博弈树中充斥着大量显而易见的平庸着法。如果在零窗侦察（Scout）的保护伞下，允许搜索引擎承担极微小的误剪风险，就能跳过大片无望子树，把宝贵的 CPU 周期集中投向关键战术变例，换取更高的净 Elo 收益。本章剖析参考代码（\texttt{search\_common.c}）中已经集成的三项经典\textbf{推测性剪枝}技术，并进一步探讨开局库（与 \texttt{[KM75]} 定理的奇妙联结）及残局数据库（\texttt{player/end\_game.c}）的设计与取舍。
+
+\subsection{三大推测性前向剪枝技术}
+
+参考引擎在 \texttt{search\_common.c} 中实现了三种极具代表性的前向剪枝（Forward Pruning）技术，且均主要工作在 Scout 零窗搜索分支中，以借助其布尔判定容错特性压低误判代价。
+
+\textbf{1. 空着剪枝（Null-Move Pruning，\texttt{search\_common.c:189}，图~\ref{fig:null-move}）}。它的直觉源于棋类中的“先手优势假设”：在绝大多数非僵局（非 Zugzwang）局面中，走一步棋总比白白放弃一步棋更好。因此，当搜索进入某个节点时，引擎可以先大胆地“什么也不走”（跳过己方回合，把走棋权直接让给对手），再以一个\textbf{显著缩减的较浅深度}（如 $d - 1 - R$）跑一次零窗搜索。如果在白送对手一手棋的极大劣势下，当前局面依然好得足以触发 Beta 截断，那就说明这个局面“好得离谱”，理性的对手根本不可能放任我们走到这里，于是引擎直接剪除整棵子树，彻底省去对所有正常着法的展开！需要注意的是，在残局中偶尔会出现“谁走谁吃亏”的迫移（Zugzwang）局面，此时空着剪枝的假设可能失效，因此在子力极少时通常应谨慎或禁用。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_31_null_move_pruning.jpg}
+\caption{空着剪枝（\texttt{search\_common.c:189}）：故意跳过己方回合做浅层搜索，若仍触发 Beta 截断则直接剪枝\vtag}
+\label{fig:null-move}
+\end{figure}
+\srcnote{01:11:15--01:11:30}
+
+\textbf{2. 无用剪枝（Futility Pruning，\texttt{search\_common.c:207}，图~\ref{fig:futility}）}。在距离搜索树叶子只剩最后 1--2 层（前沿节点 / frontier nodes）时，如果当前盘面的静态评估值远远落后于保底下界 $\alpha$，哪怕我们在最后这 1--2 步内捞到最大可能的战术收益，也绝对不可能把分值拉回到 $\alpha$ 以上。算法预先定义一张随剩余深度 $d$ 递增的“无用边际表” \texttt{fmargin[d]}（例如在剩余深度 1 层时，讲师在代码走查中提到边际量级约为半个兵的价值），并检验如下截断不等式：
+\begin{equation}
+\mathrm{eval}(P) + \mathrm{fmargin}[d] \le \alpha.
+\label{eq:futility-bound}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $\mathrm{eval}(P)$：当前前沿盘面 $P$ 的静态评估得分；
+\item $\mathrm{fmargin}[d]$：剩余搜索深度为 $d$ 时预设的最大可能得分增幅边际（futility margin）；
+\item $\alpha$：当前搜索窗口的下界（\texttt{MAX} 方已经确保拿到的最低保底得分）。
+\end{itemize}
+
+一旦式~\eqref{eq:futility-bound} 成立，引擎即认定继续展开当前节点的静默着法纯属徒劳，直接跳过该着法的子树搜索。显然，\texttt{fmargin[d]} 的标定是一项精妙的走钢丝艺术：设得太小容易在激光导电一换多的剧烈战术局面中误剪绝地翻盘的好棋；设得太大又失去剪枝威力。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_32_futility_pruning.jpg}
+\caption{无用剪枝（\texttt{search\_common.c:207}）：借助 \texttt{fmargin} 跳过无望超越 $\alpha$ 的前沿分支}
+\label{fig:futility}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_33_late_move_reductions.jpg}
+\caption{晚着缩减（LMR）：前 3--4 步全深搜索，靠后着法缩减深度}
+\label{fig:lmr}
+\end{subfigure}
+\caption{前沿无用剪枝（Futility Pruning）与基于排序置信度的晚着缩减（LMR）机制\vtag}
+\label{fig:futility-lmr}
+\end{figure}
+\srcnote{01:12:45--01:14:45}
+
+\textbf{3. 晚着缩减（Late-Move Reductions，简称 LMR，图~\ref{fig:lmr}）}。LMR 与第六章的高质量着法排序相得益彰：经过置换表、杀手着法与历史表精排后，排在着法列表最前端的 3 到 4 步棋绝大多数时候已经包含了真正的最佳着法或截断着法，而排在列表后半段（late moves）的几十步普通着法几乎都是陪跑者。因此，LMR 在 \texttt{search\_common.c} 的 Scout 搜索中采取区别对待策略：仅对前 3--4 步高置信度着法执行全深度 $d-1$ 搜索，对其余靠后的着法先以缩减后的较浅深度（如 $d - 2$）做快速零窗试探；唯有当某步靠后着法意外在浅搜中表现出超越 $\alpha$ 的惊人潜力时，才为其补做一次全深度重搜，从而兼顾速度与安全网。表~\ref{tab:speculative-pruning} 对比了三种推测性剪枝的核心机制与风险边界。
+
+\begin{table}[H]
+\centering
+\caption{参考引擎（\texttt{search\_common.c}）中三种推测性剪枝技术对比}
+\label{tab:speculative-pruning}
+\begin{tabular}{@{}p{0.16\textwidth}p{0.24\textwidth}p{0.32\textwidth}p{0.20\textwidth}@{}}
+\toprule
+\textbf{剪枝技术} & \textbf{代码位置} & \textbf{核心裁减条件} & \textbf{主要风险与防护} \\
+\midrule
+空着剪枝（NMP） & \texttt{\small search\_common.c:189} & 放弃一手棋后浅搜仍触发 Beta 截断 & 残局迫移（Zugzwang）失效风险 \\
+无用剪枝（FP） & \texttt{\small search\_common.c:207} & 前沿节点满足 $\mathrm{eval}(P)+\mathrm{fmargin}[d]\le\alpha$ & 边际过小易漏掉导电多杀翻盘 \\
+晚着缩减（LMR） & \texttt{\small search\_common.c} & 前 3--4 步全深搜，靠后着法减深试探 & 依赖排序质量，意外高分须全深重搜 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{双色分离式开局库与 \texttt{[KM75]} 定理的优雅推论}
+
+在游戏最初的若干回合中，棋盘从固定不变的初始 FEN 出发，与其让引擎在实战时钟压力下反复从零重算相同的开局变例，不如离线用强大算力预先搜索到极深层数，将最优应对着法存入\textbf{开局库（Opening Book，图~\ref{fig:opening-book}）}，实战命中直接 $O(1)$ 查表落子，既省下宝贵的费舍尔初始预算，又获得了远超在线深度的开局质量。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_34_opening_book.jpg}
+\caption{开局库：由 \texttt{[KM75]} 定理推知，双色分离建库远比单库合并省空间}
+\label{fig:opening-book}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_35_endgame_database.jpg}
+\caption{残局数据库（\texttt{player/end\_game.c}）：预计算精确胜负与步数}
+\label{fig:endgame-db}
+\end{subfigure}
+\caption{离线预计算提速的两大支柱：双色分离式开局库与完美残局数据库\vtag}
+\label{fig:books-pair}
+\end{figure}
+\srcnote{01:15:45--01:16:45}
+
+幻灯片~\ref{fig:opening-book} 抛出了一个令算法爱好者拍案叫绝的理论洞察：\textbf{Knuth--Moore 定理 \texttt{[KM75]} 意味着，为橘方和薰衣草方分别构建两张独立的开局库，其所需存储空间远远小于构建一张同时服务双方的统一开局库！}其背后的组合数学逻辑一目了然：若我们只为己方（例如仅执橘方）建库，在每一个轮到己方行棋的层级，我们完全掌控走子权，因此\textbf{只需存储唯一的一步最佳推荐着法}（分支因子坍缩为 1）；仅在轮到对手行棋的层级，由于对手可能走出任意合法应对，我们才需要覆盖对手的全部 $b$ 个分支。因此，构建深度为 $d$ 的单方专用开局库、双方分离式开局库与覆盖双方任意变例的统一开局库，三者所需的局面条目数量级对比如下：
+\begin{equation}
+N_{\mathrm{two\text{-}books}}(b, d) = 2 \cdot O\!\left(b^{\lfloor d/2 \rfloor}\right) \ll N_{\mathrm{combined}}(b, d) = O\!\left(b^{d}\right).
+\label{eq:opening-book-size}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $N_{\mathrm{two\text{-}books}}(b, d)$：分别为橘方和薰衣草方各建一本深度为 $d$ 的专用开局库所需的总局面条目数；
+\item $N_{\mathrm{combined}}(b, d)$：试图在深度 $d$ 内对双方所有可能变例都给出最优应着的统一开局库条目数；
+\item $b$：开局阶段的平均分支因子；
+\item $d$：开局库所覆盖的最大半回合深度。
+\end{itemize}
+
+\begin{importantbox}{用 \texttt{[KM75]} 思维指导开局库离线挖掘}
+式~\eqref{eq:opening-book-size} 再次印证了算法分析的威力：把一份“双人全变例书”拆成“橘方先手书 + 薰衣草方后手书”，相当于把存储与预计算复杂度直接开了平方根！同样的空间预算，分离建库能把开局精确覆盖深度直接翻倍。工程上还可以进一步对对手的明显昏招做剪枝，只为对手排名前几的合理应着展开建库，从而在极小的体积内构建出深不可测的开局武器库。
+\end{importantbox}
+
+\subsection{残局数据库（\texttt{player/end\_game.c}）与项目排期边界}
+
+与开局库在游戏起点发力相对应，\textbf{残局数据库（Endgame Database，图~\ref{fig:endgame-db}）}则守护着对局的终点。当棋盘上残存的棋子数量锐减（例如仅剩双王，或双王加一兵）时，尽管总状态空间变得足够小，但双方可能需要在十几甚至几十步之内通过精妙的腾挪逼杀才能最终击毁敌王——这远远超出了在线搜索的深度视界。通过在 \texttt{player/end\_game.c} 中引入离线逆向推导（retrograde analysis）生成的残局表，引擎一旦踏入覆盖状态，就能立刻查出该盘面在双方完美博弈下“究竟谁能必胜、以及距离绝杀精确还剩几步”，从而在残局阶段化身绝对完美的棋神。
+
+\begin{warningbox}{残局数据库的容量红线与项目后半程排期忠告}
+讲师针对残局数据库给出了两条务实的工程提醒：第一，\textbf{云端评测环境对提交仓库及二进制文件体积存在严格上限}，绝不能把动辄数百兆的未压缩巨型残局表塞进仓库，即便只预计算“双王”或“双王加一兵”等小型子集，也需做好对称性折叠与位压缩；第二，\textbf{切忌在项目前半程过早沉迷开局库与残局库}——绝大多数实战对局在中局便已分出胜负，开局库和残局库属于锦上添花的“后半程收官优化”，唯有先打造出一台高速、强劲的中局搜索引擎，它们才能真正放大胜势。
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章深入了博弈引擎的高级提速与知识预计算层：依托 Scout 零窗搜索的容错特性，参考代码在 \texttt{search\_common.c} 中集成了空着剪枝、带 \texttt{fmargin} 阈值的无用剪枝与对前 3--4 步全深搜索的晚着缩减；而在在线搜索之外，借助 \texttt{[KM75]} 定理设计的双色分离式开局库将预计算规模从 $O(b^d)$ 压缩至 $2\cdot O(b^{\lfloor d/2 \rfloor})$，\texttt{player/end\_game.c} 中的残局数据库则补齐了超长步数残局的完美终结能力。至此，Leiserchess 2020 引擎的全部代码模块均已透彻解析完毕。最后一章，我们将汇总整堂课的性能工程方法论，直击真实调用图的性能数据，绘制出一份可落地的串行优先 10 倍提速实战路线图。
+
+% ============================================================================
+\section{综合工程方法论、调用图实证与串行优先优化路线图}
+\label{sec:engineering-roadmap}
+% ============================================================================
+
+看懂 4,500 行代码只是起点，如何在几周的 Capstone 项目周期内，让四人团队有条不紊地把引擎棋力推向极致，而不陷入改出隐蔽 Bug、盲目并行化或无效内耗的泥潭？本讲最后十五分钟，Timothy Kaler 结合亲身指导 MIT 6.172 历届优胜队伍的实战经验，给出了系统化的测试纪律、令人警醒的真实调用图（Call-Graph）性能剖析，以及一条清晰的“串行优先 10 倍优化”工程路线图。
+
+\subsection{五层测试方法论与定深节点数不变性铁律}
+
+在性能工程中，速度越快、代码越精巧，引入静默逻辑错误的概率就越高。讲师在“General Guidelines”环节发出明确警示：许多由优化引发的细微错误，在随手运行一两次简单定深搜索时根本不会暴露，必须依靠表~\ref{tab:testing-methodology} 所列的\textbf{五层立体测试防线}高频、持续地交叉检验。
+
+\begin{table}[H]
+\centering
+\caption{Leiserchess 综合项目五层立体测试与回归验证方法论}
+\label{tab:testing-methodology}
+\begin{tabular}{@{}p{0.22\textwidth}p{0.26\textwidth}p{0.44\textwidth}@{}}
+\toprule
+\textbf{测试层级} & \textbf{典型运行方式} & \textbf{核心捕获的缺陷类型} \\
+\midrule
+1. 定深节点数校验 & \texttt{./leiserchess < input.txt}（如 \texttt{go depth 6}） & 捕获破坏搜索等价性的任何静默逻辑偏差（秒级反馈） \\
+2. 函数对比测试 & 新旧实现同输入逐次断言输出一致 & 精准隔离 \texttt{eval}、\texttt{laser\_coverage}、\texttt{move\_gen} 单点重写 Bug \\
+3. WebGUI 可视化 & 浏览器实时观战与逐帧回放 & 直观暴露激光路径错乱、导电自杀、非法旋转等直观逻辑错误 \\
+4. 本地 Java Autotester & 多核本地 50--100 局费舍尔对抗 & 快速验证版本提速是否转化为真实胜率与平均深度提升 \\
+5. 云端 Cloud Autotester & \texttt{autotest run}（100--150 云端节点） & 获取低方差、统计显著的 \texttt{bayeselo} 棋力结论与多时控健壮性 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+在这五层防线中，讲师现场重点演示并大力推崇\textbf{定深节点数不变性校验}（结合函数对比测试）。具体做法极为简洁：准备一份包含初始盘面、若干复杂中局 FEN 与 \texttt{go depth 6} 的脚本 \texttt{input.txt}，记录原始参考引擎输出的精确节点总数与主变着法序列。此后，只要你做的是\textbf{不改变搜索逻辑与评估数学定义的纯性能优化}（例如重构棋盘数组、优化 \texttt{generate\_all()}、加速 \texttt{laser\_coverage()} 或消除 \texttt{memcpy}），优化后的引擎在相同输入下\textbf{必须输出一字不差、逐位相等的搜索节点总数与走子序列}！
+
+\begin{warningbox}{定深节点数变了，99\% 意味着你引入了 Bug}
+许多初学者在加速 \texttt{move\_gen.c} 或 \texttt{eval.c} 后，看到定深 6 层的节点数比原版少了几千个，便沾沾自喜以为“顺带多剪了点枝”。讲师严厉驳斥了这种侥幸心理：对于纯速度优化而言，评估分值与合法着法顺序如果真与原版数学等价，节点数必然\textbf{严格不变}；节点数只要差了哪怕 1 个，几乎肯定意味着你在位运算、边界判断或激光导电逻辑里写出了隐蔽 Bug！此时应立刻启用“函数对比测试”（在每个节点同时调用旧函数与新函数并 \texttt{assert} 返回值相等），在毫秒内抓住罪魁祸首。
+\end{warningbox}
+
+\subsection{真实调用图剖析（959 采样）：把瓶颈精确到函数级}
+
+在课程压轴环节，Kaler 展示了对参考引擎执行标准搜索采样后生成的完整调用图（Call-Graph Profile，总计 959 个采样点，图~\ref{fig:callgraph}）。这张剖析图以铁一般的实测数据，把整个 4,500 行代码的真实热点暴露得一览无余，各项核心函数的独占（self）与含子调用（cumulative）耗时占比整理于表~\ref{tab:callgraph-hotspots}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.92\textwidth]{figures/fig_37_callgraph_profile.jpg}
+\caption{参考引擎完整调用图性能剖析（959 采样）：\texttt{eval} 占 85.4\%，\texttt{laser\_coverage} 占 79.1\%，\texttt{add\_laser\_path} 占 30.2\%，\texttt{low\_level\_make\_move} 占 28.6\%（其中 \texttt{\_\_memcpy\_ssse3} 独占 26.5\%）\vtag}
+\label{fig:callgraph}
+\end{figure}
+\srcnote{01:24:00--01:24:15}
+
+\begin{table}[H]
+\centering
+\caption{Leiserchess 参考引擎调用图剖析（959 采样点）核心函数耗时拆解}
+\label{tab:callgraph-hotspots}
+\begin{tabular}{@{}p{0.28\textwidth}p{0.18\textwidth}p{0.18\textwidth}p{0.28\textwidth}@{}}
+\toprule
+\textbf{函数名} & \textbf{自身耗时（Self）} & \textbf{含子调用（Total）} & \textbf{性能瓶颈诊断与突破口} \\
+\midrule
+\texttt{eval} & 32（3.3\%） & \textbf{819（85.4\%）} & 绝对主战场，绝大多数时间下沉至激光覆盖计算 \\
+\texttt{laser\_coverage} & 108（11.3\%） & \textbf{759（79.1\%）} & 头号热点，内部重复枚举着法并拷贝棋盘追踪光路 \\
+\texttt{add\_laser\_path} & \textbf{245（25.5\%）} & \textbf{290（30.2\%）} & 激光逐格步进追踪热点，可用预计算或位棋盘提速 \\
+\texttt{low\_level\_make\_move} & 33（3.4\%） & \textbf{274（28.6\%）} & 每次试探走子都触发整份 \texttt{position\_t} 内存拷贝 \\
+\texttt{\_\_memcpy\_ssse3} & \textbf{254（26.5\%）} & \textbf{254（26.5\%）} & 几乎全部来自 \texttt{low\_level\_make\_move} 的冗余拷贝 \\
+\texttt{get\_sortable\_move\_list} & 17（1.8\%） & 30（3.1\%） & 排序打包前期占比不高，加速评估后将逐步浮现 \\
+\texttt{generate\_all} & 16（1.7\%） & 30（3.1\%） & 初期仅占 3.1\%，但随评估提速 10 倍后成次级热点 \\
+\texttt{p\_touch} & 18（1.9\%） & 19（2.0\%） & 兵间导电接触检测，可用位运算一次性消除循环 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+审视表~\ref{tab:callgraph-hotspots}，性能工程的阿姆达尔定律（Amdahl's Law）跃然纸上：
+\begin{enumerate}
+\item \textbf{第一刀直指 \texttt{\_\_memcpy\_ssse3}（26.5\%）与 \texttt{laser\_coverage}（79.1\%）}：令人震惊的是，仅仅是 \texttt{low\_level\_make\_move} 内部复制整个 16$\times$16 棋盘结构体所触发的 \texttt{\_\_memcpy\_ssse3}，就白白吃掉了全程序 \textbf{26.5\%} 的 CPU 周期！如果在 \texttt{laser\_coverage} 中改用原地轻量修改/撤销（make/unmake）甚至不走子直接判断某格改动是否与当前激光射线相交，瞬间就能砍掉海量冗余拷贝与无效射线追踪。
+\item \textbf{第二刀重构 \texttt{add\_laser\_path}（30.2\%）}：光路追踪消耗了近三分之一的算力，通过查表加速反射方向映射、紧凑数据结构提高缓存命中率，或利用位棋盘快速跳过连续空格，可将射线追踪耗时压缩数倍。
+\item \textbf{动态热点转移意识}：目前 \texttt{generate\_all}（3.1\%）与 \texttt{get\_sortable\_move\_list}（3.1\%）看似微不足道，但一旦你成功把占比 85.4\% 的 \texttt{eval} 加速了 10 倍，剩余 14.6\% 的搜索与着法生成代码就会立刻跃升为占比超 60\% 的新瓶颈。因此，每完成一轮重大优化，都必须重新采样绘制新的调用图，按新热点继续迭代。
+\end{enumerate}
+
+\subsection{串行优先 10 倍优化法则与实战路线图}
+
+在全课收尾的“Optimization Tips”环节（图~\ref{fig:opt-tips}），Kaler 总结了三条字字千金的顶层战术原则，并与课程推荐的权威技术百科 \href{https://www.chessprogramming.org}{chessprogramming.org} 一起，构成了四人小组开展 Project 4 的黄金行动纲领：
+\begin{enumerate}
+\item \textbf{先做不改变搜索行为的纯速度优化}：例如改写棋盘表示、消除 \texttt{memcpy}、加速 \texttt{laser\_coverage} 与 \texttt{add\_laser\_path}。这类优化可以依靠“定深节点数不变性”100\% 锁定正确性，零统计学噪声干扰，回报最确定。
+\item \textbf{先优化已有启发式的执行效率，再尝试发明新启发式}：参考代码中的六大评估特征与三类推测性剪枝已经过多年教学验证；先让它们跑快 10 倍，再去调优权重或扩展新剪枝策略。
+\item \textbf{在动念并行化之前，先榨干至少 10 倍的串行优化空间}：并行化博弈树搜索（例如借助 Cilk 并行化 Alpha-Beta / Young Brothers Wait Concept）极具挑战性——既要引入共享置换表并发访问、又要面对投机搜索导致的额外工作量膨胀，即便在 8 核机器上也很难拿到超过 4--6 倍的净加速，而且极易引入难以复现的数据竞争与非确定性 Bug。相比之下，参考引擎的纯串行代码中就躺着\textbf{至少 10 倍}的确定性加速红利，且串行优化的收益在后续并行化时完全可以继续叠加。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_36_optimization_tips.jpg}
+\caption{Optimization Tips：优先实施保持搜索行为不变的优化、先改进现有启发式、在考虑并行化前先榨干串行优化空间\vtag}
+\label{fig:opt-tips}
+\end{figure}
+\srcnote{01:21:00--01:21:15}
+
+\begin{practicebox}{Capstone 综合项目四阶段演进路线图与资料指引}
+结合本讲全部代码走查与剖析实证，建议四人小组按以下四阶段推进并合理分工：
+\begin{enumerate}
+\item \textbf{第一阶段（筑牢基线与串行十倍提速）}：跑通 \texttt{perft}、定深节点数脚本与本地/云端 Autotester；集中火力重构 \texttt{laser\_coverage}、\texttt{add\_laser\_path} 与 \texttt{low\_level\_make\_move}，消除 \texttt{\_\_memcpy\_ssse3} 26.5\% 开销，确保定深节点数逐位不变。
+\item \textbf{第二阶段（数据结构升级与排序/置换表增强）}：探索原地 \texttt{make}/\texttt{unmake}、活跃棋子表或位棋盘；将直接映射置换表升级为组相联并优化淘汰策略；补齐 MVV-LVA、惰性排序与内部迭代加深（IID），拉高 Alpha-Beta / Scout 剪枝率。
+\item \textbf{第三阶段（多核并行搜索与科学调参）}：在串行 NPS 达标后，结合 MIT 6.172 并行编程与无锁同步知识（如前面章节所学的 Cilk 任务调度与原子操作）谨慎并行化主搜索树；同时借助云端百机 Autotester 消融微调 \texttt{eval.c} 权重与 \texttt{fmargin}/LMR 参数。
+\item \textbf{第四阶段（收官锦上添花）}：在文件体积限制内，基于 \texttt{[KM75]} 原则离线挖掘双色分离式开局库与轻量级残局数据库（\texttt{player/end\_game.c}），并在 Scrimmage 切磋服与全时控云端测试中完成终极压测。遇到任何棋类算法细节，可随时查阅课程官方推荐的 \href{https://www.chessprogramming.org}{Chess Programming Wiki}。
+\end{enumerate}
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章将整套 Leiserchess 代码导读升华为可执行的软件性能工程方法论：以五层测试体系和“定深节点数不变性”作为重构安全网，以 959 采样真实调用图（\texttt{eval} 85.4\%、\texttt{laser\_coverage} 79.1\%、\texttt{add\_laser\_path} 30.2\%、\texttt{\_\_memcpy\_ssse3} 26.5\%）精准锚定优化靶心，并确立了“先保语义、后调启发、先榨干 10 倍串行加速、再审慎并行化”的四阶段实战路径。纵观 MIT 6.172 全程所学的 Bentley 规则、位技巧、底层架构、缓存效率、剖析度量与并行同步，Leiserchess 综合项目正是将这些分散的利刃熔铸为一体的终极试金石。
+
+\end{document}

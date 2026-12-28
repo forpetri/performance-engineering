@@ -36,6 +36,7 @@
 | 第 17 章 | 非确定性并行编程（黄金/白银法则、互斥锁 x86 自旋/让出/竞争式实现、确定性/数据/良性竞争、死锁/锁护航/锁争用与事务内存算法 L） | [17-nondeterministic-parallel-programming](17-nondeterministic-parallel-programming/)（[TeX](17-nondeterministic-parallel-programming/notes.tex) / [PDF](17-nondeterministic-parallel-programming/notes.pdf)） |
 | 第 18 章 | 无锁同步与内存一致性模型（顺序一致性与 Peterson 算法、写缓冲与 x86-64 TSO、内存屏障与 C11 原子模型、CAS 无锁栈及 ABA 问题） | [18-synchronization-without-locks](18-synchronization-without-locks/)（[TeX](18-synchronization-without-locks/notes.tex) / [PDF](18-synchronization-without-locks/notes.pdf)） |
 | 第 19 章 | 网络系统性能优化（零拷贝与异步套接字、Wireshark/TCP/TLS 握手、Akamai 两级 DNS 与 Split-TCP 及微波/低轨卫星光速互联网） | [19-performance-of-networked-systems](19-performance-of-networked-systems/)（[TeX](19-performance-of-networked-systems/notes.tex) / [PDF](19-performance-of-networked-systems/notes.pdf)） |
+| 第 20 章 | Leiserchess 综合项目剖析（激光导电与 FEN、UCI/Autotester 实测、16×16 棋盘与 28-bit 着法、`LCOVERAGE` 80% 热点、Alpha-Beta/Scout 与串行 10 倍优化） | [20-capstone-project-leiserchess-description](20-capstone-project-leiserchess-description/)（[TeX](20-capstone-project-leiserchess-description/notes.tex) / [PDF](20-capstone-project-leiserchess-description/notes.pdf)） |
 
 
 ### 目录布局
