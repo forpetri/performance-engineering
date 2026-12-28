@@ -1,0 +1,1022 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setmainfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：推测并行与计算机博弈搜索}
+\newcommand{\notesubtitle}{Lecture 21: Speculative Parallelism（分治短路搜索、Knuth--Moore 定理、Young Siblings Wait、Jamboree 零窗并行搜索与博弈引擎核心工程）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（主讲：Charles E. Leiserson）}
+\newcommand{\videopublishdate}{原课录于 2020-11-17（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:26:34（5194 秒）}
+\newcommand{\videourl}{https://youtu.be/3HoPvB-ktNs}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{原始链接}：\href{\videourl}{\videourl}
+\end{tcolorbox}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{推测并行基础与分治短路搜索}
+\label{sec:speculative-basics}
+% ============================================================================
+
+本讲是 Charles E. Leiserson 教授在 2020 年秋季 MIT 6.172 课程中主讲的最后一节常规正课（YouTube 编号为 Lecture 21，原课件编号 Lecture 20，录于 2020 年 11 月 17 日）。开场时，Leiserson 教授先梳理了疫情特殊学期最后三周的收官节奏——当时约有 25\% 仍留校的学生即将返乡度过感恩节假期，他打趣地向大家展示了印有课程标志的“MIT 6.172 Bit Mask（位掩码/口罩双关）”纪念品，并隆重预告了假期后的两场客座讲座：其一是 Bentley 规则、$k$-d 树与主方法的发明人 Jon Bentley（顺带揭晓了一个趣味学术谱系：Tim Kaler、Bruce Maggs、I-Ting Angelina Lee、Tao B. Schardl 与后文将登场的 Bradley Kuszmaul 的博士导师均师从 Jon Bentley，可谓全班半壁江山的“学术祖父”），其二是一位深耕 GPU 软件领域的神秘大咖；最终整个学期将在 12 月 10 日的 Leiserchess 表演赛中圆满落幕。
+
+寒暄之后，课程直奔核心主题——\textbf{推测并行（Speculative Parallelism）}及其在计算机博弈搜索中的深度实战。Leiserson 开宗明义地抛出了一句极具穿透力的忠告：推测并行属于非确定性并行编程（nondeterministic parallel programming）的一个特例，这意味着\textbf{“你永远不该轻易使用它——除非为了榨取极致性能而别无选择”}。本章通过一个看似极简的无序集合查找问题，由浅入深地揭示推测并行的本质定义、分治短路实现、单调标志位的无栅栏内存正确性，以及隔离非确定性 Bug 的工程纪律。
+
+\subsection{从全量扫描到短路优化的并行困境}
+
+考虑一个最朴素的数组查询任务：给定包含 $n$ 个整数的无序数组 \texttt{S} 与目标键 \texttt{key}，判断 \texttt{key} 是否存在于 \texttt{S} 中（图~\ref{fig:unsorted-search}）。朴素实现初始化 \texttt{bool found = false}，完整遍历全部 $n$ 个元素，若命中则置 \texttt{found = true}，循环结束后返回 \texttt{found}。这段代码很容易并行化：只需把 \texttt{for} 改为 \texttt{cilk\_for} 即可，虽然多处命中时会触发对 \texttt{found} 的良性数据竞争（benign race），但总工作量固定为 $\Theta(n)$。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_01_unsorted_search.jpg}
+\caption{全量扫描基线实现 \texttt{find()}：易于并行但存在大量冗余遍历}
+\label{fig:unsorted-search}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_02_short_circuit.jpg}
+\caption{应用 Bentley 短路规则后提前返回，却无法直接套用 \texttt{cilk\_for}}
+\label{fig:short-circuit}
+\end{subfigure}
+\caption{无序集合查找的串行短路优化与并行化之间的根本矛盾\vtag}
+\label{fig:find-vs-shortcircuit}
+\end{figure}
+\srcnote{00:09:15--00:10:45}
+
+然而，从串行工作量优化的角度看，全量扫描显然十分低效。依据我们在第 2 讲学过的 Bentley 逻辑规则——\textbf{短路优化（Short-Circuiting）}（图~\ref{fig:short-circuit}），一旦在循环中遇到 \texttt{S[i] == key}，程序应当立即 \texttt{return true}，彻底跳过剩余元素的无用检查。但这立刻带来了并行化的棘手障碍：\textbf{Cilk 语法严禁在 \texttt{cilk\_for} 循环体内部执行 \texttt{return} 提前跳出}。既然无法使用 \texttt{cilk\_for}，我们能否同时兼顾“早发现早停止”的短路优势与多核并行加速？
+
+\subsection{分治短路并行查找 \texttt{p\_find} 与单调无栅栏正确性}
+
+由于 Cilk 底层正是借助递归分治来实现并行循环的，我们可以直接手写分治（Divide-and-Conquer）版本的并行短路查找 \texttt{p\_find}（图~\ref{fig:dc-short-circuit} 与清单~\ref{lst:pfind-dc}）。辅助函数 \texttt{p\_find\_helper} 接收共享标志位指针 \texttt{found}：每当进入一个子区间，首先检查 \texttt{if (*found) return}；若尚未命中且区间非基例，则用 \texttt{cilk\_spawn} 派生左半区间，\textbf{在派生右半区间之前再抢先检查一次 \texttt{*found}}——这样在串行执行（或左半区迅速命中）时，右半区压根不会被调用，从而最大程度保留了短路效益；而在多核并行窃取时，即使右半区已被其他工作线程提前派发执行，一旦任一子任务找到目标并将 \texttt{*found} 置为 \texttt{true}，其余正在递归分裂的子任务也能在入口处感知信号并迅速早退。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_03_dc_short_circuit_code.jpg}
+\caption{利用分治（D\&C）与 \texttt{cilk\_spawn} 实现的并行短路查找函数 \texttt{p\_find\_helper} 与 \texttt{p\_find}\vtag}
+\label{fig:dc-short-circuit}
+\end{figure}
+\srcnote{00:12:00--00:12:15}
+
+\begin{lstlisting}[language=C,caption={基于分治与共享标志位的并行短路查找（对应课堂 \texttt{p\_find} 实现）},label={lst:pfind-dc}]
+void p_find_helper(int *S, int n, int key, int *found) {
+  if (*found) return;
+  if (n == 1) {
+    if (S[0] == key) *found = 1; // 课堂原图使用 bool*，实战建议改用 int*
+  } else {
+    cilk_spawn p_find_helper(S, n / 2, key, found);
+    if (*found) return;          // 若左半已命中则跳过右半区
+    p_find_helper(S + n / 2, n - n / 2, key, found);
+  }
+  return;
+}
+
+bool p_find(int *S, int n, int key) {
+  int found = 0;
+  p_find_helper(S, n, key, &found);
+  return found != 0;
+}
+\end{lstlisting}
+
+别看这段代码只有寥寥十余行，Leiserson 借它密集剖析了非确定性并发编程中的四枚隐蔽地雷（图~\ref{fig:dc-notes}）：
+\begin{enumerate}
+\item \textbf{执行轨迹的非确定性}：每次运行的线程窃取时机不同，实际扫描的元素集合与耗时都会波动，调试与复现难度陡增。
+\item \textbf{良性竞争与未定义行为（UB）}：若数组中存在多个等于 \texttt{key} 的元素（多重集），多个线程可能同时向 \texttt{*found} 写入真值。虽然逻辑上被称为“良性竞争”，但在 C 语言标准中这严格属于未定义行为；更重要的是，某些硬件架构并不保证对单字节 \texttt{bool} 变量的写入是原子的（可能通过读-改-写字块破坏相邻字节）。因此实战中应将 \texttt{bool*} 替换为 \texttt{int*}（GCC、LLVM 等主流编译器在常规平台上对对齐的 \texttt{int} 读写保证原子性），或使用 C11 原子类型。
+\item \textbf{是否需要内存栅栏（Memory Fence）？}课堂互动中同学们给出了精辟的回答——\textbf{为了正确性，这里不需要内存栅栏！}原因在于 \texttt{*found} 的状态转移是严格\textbf{单调的}：它只可能从 \texttt{false} 变为 \texttt{true}，永远不会从 \texttt{true} 退回 \texttt{false}。如果某核写完 \texttt{*found = true} 后由于写缓冲延迟，另一核在若干周期内仍读到旧值 \texttt{false}，后果仅仅是该核多扫描了一小段无用数据（轻微浪费性能），绝不会破坏最终返回结果的正确性；反观插入重型内存栅栏本身的硬件开销，往往远大于省下的那点冗余扫描工作。
+\item \textbf{Cilksan 误报抑制与开关隔离}：在运行竞争检测器 Cilksan 时，这种刻意的良性竞争会引发大量告警。虽然可以用 \texttt{\_\_cilksan\_disable\_checking()} 与 \texttt{\_\_cilksan\_enable\_checking()} 局部屏蔽检查，但 Leiserson 警告这样做风险极高——万一被屏蔽区域内潜伏着一条真正的恶性数据竞争，就会被一并掩盖。更稳妥的工程实践，是为程序中\textbf{每一处独立的非确定性来源分别配置专属的 C 预处理器编译宏开关}（辅以一个全局总开关），排错时逐一开启二分定位，迅速锁定故障源头。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_04_dc_nondeterminism_notes.jpg}
+\caption{分治短路并发隐患：良性竞争、\texttt{int*} 原子性、无栅栏与 Cilksan 屏蔽}
+\label{fig:dc-notes}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_05_speculative_rule_of_thumb.jpg}
+\caption{推测并行的严格定义与适用经验法则（Rule of Thumb）}
+\label{fig:spec-rule}
+\end{subfigure}
+\caption{非确定性并发陷阱治理与推测并行的顶层决策准则\vtag}
+\label{fig:spec-notes-rule}
+\end{figure}
+\srcnote{00:16:15--00:18:00}
+
+\begin{warningbox}{单调标志位无栅栏的适用边界与编译宏隔离规范}
+切勿将“\texttt{p\_find} 不需要内存栅栏”泛化为“所有共享状态都可以省去同步”。此处的无栅栏正确性严格依赖两大前提：\textbf{状态转移单调不可逆}（仅允许 \texttt{false -> true}）且\textbf{读取滞后仅造成额外冗余工作而不改变最终返回值}。一旦状态需要多次翻转，或写入方发布了其他依赖数据（如伴随 \texttt{found=true} 同时写出命中下标 \texttt{found\_idx}），就必须引入 Release-Acquire 原子内存序。同时，工程上应为每一类非确定性来源分别设置独立的预处理器开关，以便出现故障时用控制变量法迅速定位，而非盲目关闭 Cilksan 检查。
+\end{warningbox}
+
+\subsection{推测并行的定义、DAG 代价与经验法则}
+
+提炼上述案例的共性，图~\ref{fig:spec-rule} 给出了\textbf{推测并行（Speculative Parallelism）}的标准定义：\textbf{当一个并行程序派生（spawn）出的某些计算任务，在该程序的串行投影（serial projection）中本来根本不会被执行时，这种并行即为推测并行。}在 \texttt{p\_find} 中，串行投影一旦在左半区找到 \texttt{key} 就绝不触碰右半区，而并行版本在左半区尚未结束时就可能已经派线程去搜索右半区，这部分多出来的计算正是“投机工作”。
+
+在分析推测并行程序的加速比时，虽然 Cilk 工作窃取调度器依然对实际生成的执行 DAG 满足贪心调度上界，但该执行 DAG 本身是非确定性的，且总工作量 $T_1^{\text{spec}}$ 往往显著膨胀。试想极端反例：你在 $P$ 核机器上通过疯狂投机获得了完美的 $P$ 倍并行加速，但投机同时让你干了 $P$ 倍的无效冗余工作，结果相对原串行程序的净加速比仅为 $P / P = 1$（计入调度开销甚至还更慢！）。由此凝练出推测并行的黄金经验法则：
+
+\begin{importantbox}{推测并行黄金经验法则（Rule of Thumb）}
+\textbf{除非在程序其他地方几乎找不到确定性的并行机会，并且被投机的计算大概率确实会被最终需要，否则绝对不要派生推测性并行任务。}然而，在以 Alpha-Beta 剪枝为核心的计算机博弈树搜索中，目前已知的所有高效并行算法都绕不开推测并行——这也正是后续六章的攻坚主战场。
+\end{importantbox}
+
+\subsection{本章小结}
+
+本章以无序数组的分治短路查找 \texttt{p\_find} 为切口，阐明了推测并行的核心定义与四大并发工程细节：单调状态转移使共享标志位无需内存栅栏即可保真、用对齐 \texttt{int*} 规避单字节原子性风险、以独立预处理器宏开关而非粗暴关闭 Cilksan 来隔离非确定性故障，以及避免“$P$ 倍加速被 $P$ 倍废功抵消”的经验法则。下一章，我们正式将目光转向本讲最核心的应用领域——Alpha-Beta 博弈树搜索，先从代码与得分几何窗口两方面重温其串行机理。
+
+% ============================================================================
+\section{Negamax Alpha-Beta 搜索与窗口动态收缩机制}
+\label{sec:negamax-ab}
+% ============================================================================
+
+要并行化一个存在强串行数据依赖的算法，前提是把它的每一步状态流转与剪枝条件拆解到原子级别。虽然第 20 讲已介绍过 Alpha-Beta 的基本思想，但为了给后续的 Young Siblings Wait 与 Jamboree 并行算法打下统一的符号与代码地基，Leiserson 在本章采用更加精炼的 \textbf{Negamax 形式}重写了 Alpha-Beta 搜索，并用一维实数得分轴直观演示了 $[\alpha, \beta]$ 窗口动态收缩直至发生截断的几何过程。
+
+\subsection{Negamax 统一视角下的 Alpha-Beta 实现}
+
+传统 Minimax 实现需要编写一对相互递归的函数：一个为己方执行极大化（\texttt{MAX}），另一个为对手执行极小化（\texttt{MIN}）。由于双人零和博弈满足“我方之得恰为敌方之失”，只要在每深入一层递归时将分值取相反数，并把上下界窗口同步取反且互换位置（$[\alpha, \beta] \mapsto [-\beta, -\alpha]$），\texttt{MIN} 节点的极小化就完全等价于在取反得分上的极大化！这就是图~\ref{fig:negamax-code} 与清单~\ref{lst:negamax-ab} 所示的 \textbf{Negamax 表述}，它将两套对称逻辑压缩进同一个 12 行函数 \texttt{search(pos x, int alpha, int beta, int d)} 中，极大降低了后续引入并行框架与零窗测试时的代码复杂度。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_06_alphabeta_negamax_code.jpg}
+\caption{Negamax 形式的 Alpha-Beta 搜索核心代码：递归调用时通过 \texttt{-search(c[i], -beta, -alpha, d-1)} 统一极大与极小层\vtag}
+\label{fig:negamax-code}
+\end{figure}
+\srcnote{00:21:30--00:21:45}
+
+\begin{lstlisting}[language=C,caption={Negamax 形式串行 Alpha-Beta 搜索伪代码},label={lst:negamax-ab}]
+int search(pos x, int alpha, int beta, int d) {
+  if (d == 0 || is_leaf(x)) return static_eval(x);
+  pos c[MAX_CHILDREN];
+  int nc;
+  gen_moves(x, c, &nc);                            // 生成全部合法子节点
+  for (int i = 0; i < nc; ++i) {
+    int s = -search(c[i], -beta, -alpha, d - 1);   // Negamax 窗口翻转取反
+    if (s > alpha) alpha = s;                      // 发现更优着法，抬高下界
+    if (alpha >= beta) return alpha;               // Beta 截断，剪除其余兄弟
+  }
+  return alpha;
+}
+\end{lstlisting}
+
+代码入口处同时检验两个终止条件：搜索深度归零（\texttt{d == 0}）或当前局面已达终局叶节点（\texttt{is\_leaf(x)}，如国际象棋将死或 Leiserchess 国王被激光击毁），满足任一条件即调用 \texttt{static\_eval(x)} 直接返回。否则调用 \texttt{gen\_moves} 生成全部 \texttt{nc} 个子局面，并在 \texttt{for} 循环中逐一顺序探索——注意，循环中第 $i$ 次迭代对 \texttt{alpha} 的更新会直接传入第 $i+1$ 次迭代，并且一旦触发 \texttt{alpha >= beta} 便立刻跳出循环，这正是 Alpha-Beta 表面上看似“天生串行”的根源所在。
+
+\subsection{得分轴几何视角：三色落点与 Beta 截断}
+
+为了看清 \texttt{for} 循环中每一代子节点的返回值 $s$ 如何驱动剪枝，Leiserson 将所有可能局面得分铺展在数轴 $(-\infty, +\infty)$ 上（图~\ref{fig:ab-window-pair}）。进入当前节点 \texttt{x} 时，上层传入了感兴趣区间 $[\alpha, \beta]$：
+\begin{itemize}
+\item $\alpha$（下界）：当前行棋方在已有探索中\textbf{已经确保能够拿到的保底最高分}；
+\item $\beta$（上界）：对手在上一回合已经保有的底线——一旦我在当前局面找到得分超过 $\beta$ 的着法，理性对手在上一步就绝不会允许棋局走到当前节点 \texttt{x}。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_07_alphabeta_window_narrow.jpg}
+\caption{红点（$s \le \alpha$）直接忽略，蓝点（$\alpha < s < \beta$）抬高 $\alpha$ 使窗口逐步收窄}
+\label{fig:ab-narrow}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_08_alphabeta_beta_cutoff.jpg}
+\caption{绿点（$s \ge \beta$）导致窗口坍缩消失，触发 Beta 截断跳过余下全部兄弟}
+\label{fig:ab-cutoff}
+\end{subfigure}
+\caption{Alpha-Beta 搜索在一维得分轴上的三色落点分类与窗口演化动态\vtag}
+\label{fig:ab-window-pair}
+\end{figure}
+\srcnote{00:24:15--00:26:00}
+
+随着循环依次搜索各个子节点并取回分值 $s$，落点可分为红、蓝、绿三类：
+\begin{enumerate}
+\item \textbf{红色落点（$s \le \alpha$）}：两个 \texttt{if} 语句均不成立，该着法弱于既有保底方案，直接丢弃并考察下一个子节点。
+\item \textbf{蓝色落点（$\alpha < s < \beta$，图~\ref{fig:ab-narrow}）}：第一个 \texttt{if} 成立，更新 $\alpha \leftarrow s$，窗口 $[\alpha, \beta]$ 向右收窄。讲师指出，这里的先后顺序已经开始影响效率——如果第二个更高的蓝点被排在前面先搜，那么较矮的蓝点就会直接退化为无需处理的红点。
+\item \textbf{绿色落点（$s \ge \beta$，图~\ref{fig:ab-cutoff}）}：两个 \texttt{if} 同时成立，$\alpha$ 一举越过 $\beta$，搜索窗口彻底坍缩消失，算法欢呼着触发 \textbf{Beta 截断（beta cutoff）}并立即返回。即便当前节点后面还排着 50 个未搜索的兄弟子节点，也全部一刀剪除、一眼不看！
+\end{enumerate}
+
+\begin{knowledgebox}{为何说窗口越窄，剪枝越凶猛？}
+在数轴图景中，右侧绿色截断区 $[\beta, +\infty)$ 与左侧红色无效区 $(-\infty, \alpha]$ 共同夹击中间的蓝色精确区 $(\alpha, \beta)$。如果传给子节点的窗口很宽，大多数子节点容易落入蓝色区导致无法截断；反之，一旦将窗口人为压窄至极限（第六章的零窗搜索 $\beta = \alpha + 1$），蓝色区间彻底消失，任何优于 $\alpha$ 的得分都会立刻落入绿色区引发截断——这正是 Scout 搜索与 Jamboree 搜索威力倍增的几何密码。
+\end{knowledgebox}
+
+\begin{practicebox}{Negamax 实现细节与着法顺序的决定性杠杆}
+将传统 Minimax 改写为 Negamax 形式时，实战中必须严防两类经典工程陷阱：第一，递归调用必须同时做到\textbf{交换边界位置并双双取反}，即把父层的 $[\alpha, \beta]$ 变为子层的 $[-\beta, -\alpha]$，漏掉任意一个负号都会导致整棵树的胜负逻辑彻底颠倒；第二，初始调用窗口的负无穷边界切忌直接取 C 语言有符号 32 位最小值 \texttt{INT\_MIN}（$-2^{31}$），因为在二进制补码下对 \texttt{INT\_MIN} 执行一元取负会发生有符号整型溢出，安全做法是定义对称常数（如 \texttt{INF = 30000}），以 $[-\text{INF}, +\text{INF}]$ 作为根节点初始窗口。此外，课堂中 Leiserson 借三色落点着重指出：若每个节点排在最前的第 1 个子节点恰好是最优着法，那么只要该着法得分高于 $\beta$，搜索仅看这 1 个子节点即可直接截断；即便其得分低于 $\beta$ 而必须看完其余兄弟，它也在一开始就把 $\alpha$ 抬到了最高位置，为后续所有兄弟子树提供了最严苛的剪枝下界——这正是整个博弈引擎投入重兵打造着法排序启发式的根本原因。
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章以简洁的 Negamax 代码和数轴三色落点图重温了 Alpha-Beta 搜索的运行机理：通过窗口取反互换统一极大极小层，借助红、蓝、绿三类落点刻画窗口收窄与 Beta 截断跳过剩余 50 个兄弟分支的巨大收益。但这种收益在数学上究竟有多大？在“最佳排序树”的理想假设下，节点搜索结构呈现出怎样的惊人规律？第三章将给出精确的复杂度推导与 Knuth--Moore 定理分析。
+
+% ============================================================================
+\section{均匀博弈树复杂度与 Knuth--Moore 定理}
+\label{sec:km75-analysis}
+% ============================================================================
+
+真实棋局的博弈树参差不齐、分支因子随局势剧烈变化，直接进行精确数学分析极为困难。因此，博弈论与计算机科学界普遍采用\textbf{均匀博弈树（uniform game tree）}模型——假设每个内部节点均有恒定分支因子 $b$、所有叶节点均位于深度 $d$，且静态评估可在 $O(1)$ 时间内完成——以此提炼决定算法胜负的本质洞察。本章对比朴素 Minimax 与最佳排序 Alpha-Beta 的渐近工作量，深入解读 Knuth--Moore `[KM75]` 定理的三重等价含义，并揭示直接催生并行 Alpha-Beta 算法的“二元度数”结构特征。
+
+\subsection{朴素 Minimax 的指数爆炸与叶子主导效应}
+
+在一棵分支因子为 $b$、深度为 $d$ 的均匀博弈树中（图~\ref{fig:minmax-work}），根节点有 1 个节点，第 1 层有 $b$ 个，第 2 层有 $b^2$ 个，直至深度 $d$ 处有 $b^d$ 个叶节点。不带任何剪枝的朴素暴力算法必须遍历全树每一个节点，其总工作量满足等比级数求和公式：
+\begin{equation}
+W_{\mathrm{MM}}(b, d) = \sum_{k=0}^{d} b^{k} = \frac{b^{d+1} - 1}{b - 1} \approx \left(1 + \frac{1}{b}\right) b^{d} \approx b^{d}.
+\label{eq:minmax-work}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $W_{\mathrm{MM}}(b, d)$：朴素 Minimax 暴力算法搜索整棵均匀博弈树所需的总节点访问量（工作量）；
+\item $b$：均匀博弈树中每个内部节点的分支因子（合法着法数）；
+\item $d$：博弈树的最大搜索深度（半回合 / ply 数）；
+\item $k$：从根节点（$k=0$）向下计数的层级索引。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_09_minmax_tree_work.jpg}
+\caption{均匀博弈树上朴素 Min-Max 的节点总数分析：等比级数求和由最底层 $b^d$ 个叶节点主导\vtag}
+\label{fig:minmax-work}
+\end{figure}
+\srcnote{00:27:45--00:28:00}
+
+式~\eqref{eq:minmax-work} 传达了一个在整堂课中被反复使用的核心直觉——\textbf{叶子节点主导总工作量（the leaves dominate）}：只要分支因子 $b$ 较大（如国际象棋与 Leiserchess 中 $b \approx 30\text{--}50$），所有内部节点之和加起来也不过比最底层叶子多出区区 $1/b$ 的零头。因此，在后续渐近分析中，统计深度 $d$ 的叶节点数量即可精准代表全树总工作量。
+
+\subsection{Knuth--Moore 定理 \texttt{[KM75]} 与三重等价解读}
+
+现在考虑理想情形——一棵\textbf{最佳排序树（best-ordered tree）}，即在每个内部节点处，排列在最前面的第 1 个子节点恰好总能返回所有兄弟中的最优分值（尽管搜索算法本身事先并不知情，仍需按规矩搜索验证）。1975 年，Donald Knuth 与 Ronald Moore 在其里程碑式论文（课件记作定理 \texttt{[KM75]}，图~\ref{fig:km75-thm}）中证明了一个令人叹为观止的精确计数公式：在最佳排序树中，Alpha-Beta 搜索在任意深度 $k$ 处精确检查的节点数 $N_{\mathrm{AB}}(b, k)$ 与全树总工作量 $W_{\mathrm{AB}}(b, d)$ 满足：
+\begin{equation}
+N_{\mathrm{AB}}(b, k) = b^{\lceil k/2 \rceil} + b^{\lfloor k/2 \rfloor} - 1, \qquad W_{\mathrm{AB}}(b, d) \approx 2\, b^{d/2}.
+\label{eq:km75-exact}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $N_{\mathrm{AB}}(b, k)$：在最佳排序均匀树中，Alpha-Beta 算法在深度 $k$ 处精确访问的节点总数；
+\item $\lceil k/2 \rceil, \lfloor k/2 \rfloor$：深度 $k$ 除以 2 后的向上取整与向下取整；当 $k=d$ 为偶数时两项合并为 $2 b^{d/2} - 1$；
+\item $W_{\mathrm{AB}}(b, d)$：计入叶子主导效应后，Alpha-Beta 搜索深度 $d$ 的近似总工作量（渐近量级 $\Theta(b^{d/2})$）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_10_km75_theorem.jpg}
+\caption{Knuth--Moore 1975 定理 \texttt{[KM75]}：黄色高亮区展示最佳排序下实际访问的最小关键树}
+\label{fig:km75-thm}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_11_km75_three_views.jpg}
+\caption{$2 b^{d/2}$ 的三种代数改写对应三种截然不同的直觉解读}
+\label{fig:km75-views}
+\end{subfigure}
+\caption{Knuth--Moore \texttt{[KM75]} 精确节点计数定理及其三重性能工程含义\vtag}
+\label{fig:km75-pair}
+\end{figure}
+\srcnote{00:29:45--00:31:30}
+
+为了让工程师从不同维度透彻消化 $2 b^{d/2}$ 相对 $b^d$ 的震撼跨越，Leiserson 将表达式做了三种等价的代数恒等变形（图~\ref{fig:km75-views} 与表~\ref{tab:km75-views}）：
+\begin{equation}
+2\, b^{d/2} \;=\; 2\,\sqrt{b^{d}} \;=\; 2\,\bigl(\sqrt{b}\bigr)^{d}.
+\label{eq:km75-three-views}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $b^{d/2}$：深度减半视角，说明搜索深度翻倍至 $2d$ 才消耗与朴素算法深度 $d$ 同等量级的工作量；
+\item $\sqrt{b^{d}}$：工作量开方视角，说明在相同目标深度 $d$ 下，计算量相对朴素算法被开了平方根；
+\item $(\sqrt{b})^{d}$：有效分支因子开方视角，说明每向前多看 1 层，节点膨胀倍数从 $b$ 骤降至 $\sqrt{b}$。
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Alpha-Beta 最佳复杂度 $2 b^{d/2}$ 的三重等价性能解读}
+\label{tab:km75-views}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.22\textwidth}p{0.50\textwidth}@{}}
+\toprule
+\textbf{代数写法} & \textbf{直觉结论} & \textbf{实战工程含义} \\
+\midrule
+$2\, b^{d/2}$ & 搜索深度有效翻倍 & 在相同费舍尔时间预算下，引擎能看穿接近 2 倍的半回合数 \\
+$2\,\sqrt{b^{d}}$ & 工作量直接开平方根 & 到达同一搜索深度 $d$ 时，算力开销从百万级压缩到千级 \\
+$2\,(\sqrt{b})^{d}$ & 有效分支因子开平方根 & 例如 $b=36$ 时每加 1 层仅膨胀约 6 倍而非 36 倍 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{最佳排序树的“二元度数”结构性质}
+
+Knuth 与 Moore（以及后续研究者）从最佳排序树的黄色高亮访问区（图~\ref{fig:best-ordered-deg}）中，提炼出了一个极其关键、直接启发并行 Alpha-Beta 算法的组合结构性质：\textbf{在一棵最佳排序树中，Alpha-Beta 实际探索的每一个内部节点，其有效度数（实际搜索的子节点个数）只能是 $1$ 或者 $b$（最大度数）——绝不会出现只搜 2 个或一半子节点就中途截断的中间态！}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_12_best_ordered_degrees.jpg}
+\caption{最佳排序树的二元度数观测：第 1 个子节点若超 $\beta$ 则仅搜 1 个（\texttt{Search 1}），若低于 $\beta$ 则必搜全部 $b$ 个（\texttt{Search all}）\vtag}
+\label{fig:best-ordered-deg}
+\end{figure}
+\srcnote{00:34:00--00:34:15}
+
+利用第二章的得分轴一眼就能证明这条性质：因为第一个子节点已经保证是全部 $b$ 个兄弟中的\textbf{最优者（best）}，所以只存在两种截然二分的情形：
+\begin{itemize}
+\item \textbf{情形一（仅搜 1 个子节点，\texttt{Search 1}）}：第一个子节点（best）的得分已经高于 $\beta$，于是搜完第 1 个子节点就立刻触发 Beta 截断，剩余 $b-1$ 个兄弟全部剪除，该节点度数为 $1$。
+\item \textbf{情形二（必搜全部 $b$ 个子节点，\texttt{Search all}）}：第一个子节点（best）的得分低于 $\beta$。既然最强的一个兄弟都没能超过 $\beta$，后面所有更弱的兄弟就绝对不可能再触发 Beta 截断，算法注定必须把全部 $b$ 个子节点一个不落地全部搜完，该节点度数为 $b$。
+\end{itemize}
+
+\begin{knowledgebox}{二元度数性质如何打开并行 Alpha-Beta 的突破口？}
+一旦把上述二分逻辑反过来想，一个惊人的并行机会瞬间浮现：当我们按串行方式搜完某个节点的\textbf{第 1 个子节点}之后，如果它没能触发 Beta 截断，那么在良好着法排序的假设下，这个节点几乎注定属于“必搜全部 $b$ 个兄弟”的类型！换句话说，剩下的 $b-1$ 个兄弟反正早晚都得全搜一遍，把它们全部同时派发给多核并行搜索，既不会错过截断，理论上也不会浪费一丁点工作量！
+\end{knowledgebox}
+
+\subsection{本章小结}
+
+本章完成了串行 Alpha-Beta 的定量理论奠基：通过均匀博弈树证明了叶子主导的 $b^d$ 暴力下界，引出 1975 年 Knuth--Moore 定理 \texttt{[KM75]} 精确刻画的 $b^{\lceil k/2\rceil} + b^{\lfloor k/2\rfloor} - 1 \approx 2 b^{d/2}$ 最佳工作量及其三重等价含义，并揭示了最佳排序树中“节点度数非 1 即 $b$”的二元结构规律。第四章将直接把这一规律转化为经典的并行博弈树策略——Young Siblings Wait，并定量推导出它惊人的理论并行度。
+
+% ============================================================================
+\section{Young Siblings Wait 策略与工作量/跨度分析}
+\label{sec:ysw-analysis}
+% ============================================================================
+
+很长一段时间里，学术界普遍认为 Alpha-Beta 剪枝天生是串行算法——因为每个分支的剪枝界都依赖前序兄弟传回的 $\alpha$ 值，贸然并行展开兄弟节点势必产生灾难性的投机废功。打破这一僵局的，是德国帕德博恩大学（Paderborn University）研究团队在 1989 年提出的经典并行搜索范式（课件引注 \texttt{[FMMV89]}）：当年他们将其命名为“Young Brothers Wait（幼弟等待）”，而 Leiserson 教授在课堂上幽默地指出，如今我们采用更加包容现代的名称——\textbf{Young Siblings Wait（简称 YSW，年幼兄弟姐妹等待）}，将旧称归入历史档案。本章拆解 YSW 的核心调度机制、分支因子为 2 的优雅跨度推导，以及 Leiserchess 10 层实测高达 1,600 万并行度的定量启示。
+
+\subsection{YSW（\texttt{[FMMV89]}）核心调度规则}
+
+如图~\ref{fig:ysw-idea} 所示，Young Siblings Wait 策略完美利用了第三章发现的二元度数性质，对每个节点的子节点分两阶段调度：
+\begin{enumerate}
+\item \textbf{长子优先串行探测}：进入任意节点时，首先\textbf{严格串行地}只搜索排列在第一位的子节点（希望它就是着法排序选出的最佳着法），令其余 $b-1$ 个“年幼兄弟”全部原地等待。
+\item \textbf{未截断则全体并行}：如果长子直接返回了大于等于 $\beta$ 的得分并触发 Beta 截断，算法立刻返回，其余 $b-1$ 个子节点从未启动，\textbf{实现了零废功}；反之，如果长子未能触发截断，算法便\textbf{推测}当前节点属于度数最大的全搜节点（即后续兄弟都不可能更好），立即将剩余 $b-1$ 个兄弟全部并发派发给多核并行搜索！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_13_ysw_idea.jpg}
+\caption{并行 Alpha-Beta 经典思想 \texttt{[FMMV89]}（Young Siblings Wait）：先串行搜索首子，未触发 Beta 截断再并行展开全部余下兄弟\vtag}
+\label{fig:ysw-idea}
+\end{figure}
+\srcnote{00:35:15--00:35:30}
+
+由此可见，优秀的着法排序在并行搜索中获得了双倍的杠杆效应：在截断节点上，它让首子一击必杀、实现零废功；在非截断节点上，它保证后续 $b-1$ 个兄弟确实不如首子、使得并行探索毫无浪费。
+
+\subsection{工作量、跨度与理论并行度推导}
+
+在最佳排序均匀树假设下，我们可以利用 Cilk 课程熟悉的 DAG 工作量-跨度（Work-Span）框架，精确计算出 YSW 的并行加速潜力（图~\ref{fig:ysw-span}）。
+
+首先看\textbf{总工作量 $T_1$}：由于完美排序下没有任何兄弟节点被白搜，YSW 访问的节点集合与串行 Alpha-Beta 完全一致，即 $T_1 \approx 2\, b^{d/2}$。
+
+再看\textbf{关键路径跨度 $T_\infty$}：对于每个满度节点，我们必须先串行执行第 1 个子节点，待其返回后再同时并发执行第 2 至第 $b$ 个子节点。由于并发执行的 $b-1$ 个分支的耗时取决于其中最慢的一个（取 $\max$），且在均匀树中所有兄弟子树的规模结构对称，等待全部 $b-1$ 个并发兄弟完成的耗时就严格等于\textbf{只串行等待其中 1 个兄弟的耗时}！换言之，站在关键路径的视角下，每个原本度数为 $b$ 的满度节点都等效坍缩为了“先搜 1 个、再搜 1 个”——即\textbf{有效分支因子坍缩为 $2$ 的最佳排序树}（图~\ref{fig:ysw-span} 中以绿色描边高亮的子树）！直接将 $b=2$ 代入 Knuth--Moore 公式~\eqref{eq:km75-exact}，立即可得 YSW 的跨度 $T_\infty$ 与理论并行度 $T_1 / T_\infty$：
+\begin{equation}
+T_{1} \approx 2\, b^{d/2}, \qquad
+T_{\infty} \approx 2 \cdot 2^{d/2}, \qquad
+\text{Parallelism} = \frac{T_{1}}{T_{\infty}} \approx \frac{2\, b^{d/2}}{2 \cdot 2^{d/2}} = \left(\frac{b}{2}\right)^{d/2}.
+\label{eq:ysw-parallelism}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $T_1$：理想排序下 YSW 的总工作量（与串行 Alpha-Beta 相同，约为 $2 b^{d/2}$）；
+\item $T_\infty$：理想排序下 YSW 的关键路径跨度，等价于分支因子为 2 的最佳排序树工作量 $2 \cdot 2^{d/2}$；
+\item $b$：均匀博弈树的平均分支因子；
+\item $d$：博弈树的总搜索深度（ply）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_14_ysw_span_parallelism.jpg}
+\caption{YSW 跨度与并行度推导（绿色描边为等效 $b=2$ 关键路径）及 10 层 1600 万并行度算例}
+\label{fig:ysw-span}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_15_ysw_back_to_reality.jpg}
+\caption{回到现实：真实博弈树并非完美排序，首子非最优时 YSW 必将产生投机废功}
+\label{fig:ysw-reality}
+\end{subfigure}
+\caption{Young Siblings Wait 的理想理论并行度红利与现实失配的转折点\vtag}
+\label{fig:ysw-span-reality}
+\end{figure}
+\srcnote{00:37:45--00:39:30}
+
+\begin{knowledgebox}{为何 YSW 的跨度恰好退化为“分支因子为 2”的最佳排序树？}
+在 DAG 关键路径模型中，串行相连的两段计算耗时相加，并发执行的多段计算耗时取最大值。对于 YSW 展开的每一个满度节点，其执行结构是“第 1 个子节点串行执行，随后第 2 至第 $b$ 个子节点全部并行执行”。在对称均匀树上，$\max(T_{\text{child }2}, \dots, T_{\text{child }b})$ 恰好等于单个兄弟子树的跨度；因此，从总跨度递推式的视角看，无论真实分支因子 $b$ 是 30 还是 50，每个满度节点在关键路径上都只等价于“先做 1 个、再做 1 个”共 2 个串行分支——直接把 $b=2$ 代入 \texttt{[KM75]} 定理便立刻得出 $T_\infty = 2 \cdot 2^{d/2}$！
+\end{knowledgebox}
+
+\subsection{Leiserchess 深度 10 实证算例与并行松弛度思维}
+
+抽象公式 $(b/2)^{d/2}$ 在真实引擎中究竟意味着什么？Leiserson 亲自将 Leiserchess 参考机器人跑到深度 $d = 10$ 进行实测，测得其大约搜索了 $10^9$（10 亿）个节点。将实测节点数 $T_1 \approx 10^9$ 与 $d=10$ 代入式~\eqref{eq:ysw-parallelism}，立即可算出该局面的跨度与理论并行度：
+\begin{equation}
+T_{\infty} \approx 2 \cdot 2^{10/2} = 2 \cdot 2^{5} = 64, \qquad
+\text{Parallelism} = \frac{T_{1}}{T_{\infty}} \approx \frac{10^{9}}{64} \approx 1.56 \times 10^{7} \approx 16\text{M}.
+\label{eq:ysw-depth10}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $T_1 \approx 10^9$：Leiserchess 参考引擎在深度 $d = 10$ 时实测访问的总节点数（约 10 亿）；
+\item $T_\infty \approx 64$：按等效分支因子 2 估算的深度 10 关键路径节点数（$2 \times 32 = 64$）；
+\item $16\text{M}$：由此得到的约 1,600 万理论并行度（$10^9 / 64$）。
+\end{itemize}
+
+\begin{practicebox}{拥有 1,600 万充裕并行度时，最明智的工程决策是“拿并行度换确定性”}
+1,600 万的并行度远非“捉襟见肘”，而是极度溢出——哪怕在 8 核或 64 核服务器上，Cilk 调度器只需区区 10 到 20 倍的并行松弛度（parallel slackness）就能把所有核喂饱。正如 MIT 6.172 反复强调的并行工程心法：\textbf{每当你手握充裕的过剩并行度时，应当果断牺牲掉一部分多余并行度，去换取其他更有价值的系统属性}——例如在靠近树叶的浅层停止并行派生（粗化粒度以降低调度开销），或者适当多串行搜索几个子节点以大幅削减投机废功！
+\end{practicebox}
+
+不过，上述所有令人振奋的推导都建立在“树是完美最佳排序的”这一乌托邦前提之上。图~\ref{fig:ysw-reality} 适时拉响了警报：\textbf{回到现实，真实棋局的博弈树绝不可能处处最佳排序}。一旦某个节点排列第一的“长子”其实并非真正最好的那步棋，Young Siblings Wait 的投机就会落空，进而引发连锁废功。
+
+\subsection{本章小结}
+
+本章剖析了由帕德博恩团队提出的 Young Siblings Wait（\texttt{[FMMV89]}）并行策略：通过“先串行搜长子、未截断再全并行”的机制，在最佳排序树上保持了与串行 Alpha-Beta 相同的 $2 b^{d/2}$ 工作量，同时将跨度压缩至分支因子为 2 的 $2\cdot 2^{d/2}$，并在 Leiserchess 10 层实测中展现出高达 1,600 万的充裕并行度。下一章，我们将摘掉“完美排序”的理想滤镜，在一棵具体的非理想三层博弈树上逐节点推演 YSW 如何产生投机废功，并检视业界曾经尝试过却惨遭失败的“向上传播中止”方案。
+
+% ============================================================================
+\section{非理想排序树下的投机浪费与向上传播中止失败剖析}
+\label{sec:wasted-work}
+% ============================================================================
+
+理论推导最怕脱离非理想现实。当着法排序出现失误——排在第一位的并不是最佳着法，而真正强大的着法藏在第二或第三个兄弟中时——串行 Alpha-Beta 与并行 Young Siblings Wait 的行为会产生怎样的本质分岔？本章严格追踪 Leiserson 在课堂上步步推演的一棵分支因子 $b=3$、深度 $d=3$ 的非最佳排序博弈树，定量对比两者的探索路径，揭露“实时向上传播 $\alpha/\beta$ 并强制中止”的工程陷阱，最终点明并行博弈搜索不可逃避的根本权衡。
+
+\subsection{非最佳排序三层树：串行 Alpha-Beta 精准推演}
+
+考虑图~\ref{fig:serial-ab-ex} 所示的三层博弈树（根节点与第 2 层为橘方 \texttt{MAX}，第 1 层与叶节点为薰衣草方 \texttt{MIN}；为突出重点，图中对无关紧要的叶值均以 \texttt{0} 占位）。按从左到右顺序进行串行 Alpha-Beta 搜索时，关键转折分三幕展开：
+\begin{enumerate}
+\item \textbf{左侧子树定基调（得值 3）}：算法沿最左路径下探，左一橘节点在 $\{2, 3, 0\}$ 中取极大得 $S=3$，回传左一薰衣草 \texttt{MIN} 节点确立上界 $S \le 3$。随后左二橘节点首叶见 $7$（$S \ge 7 > 3$）、左三橘节点首叶见 $6$（$S \ge 6 > 3$），均立刻触发剪枝，剪去各自其余 2 个叶子。左一薰衣草节点定值 $3$，回传根节点得到下界 $S \ge 3$。
+\item \textbf{中间子树现真金（得值 5，抬高根界）}：算法转入根节点第二个子节点。其左一橘节点评得 $6$（$S \le 6$），中橘节点首叶见 $7$ 被剪枝，右橘节点却评得更小的 $5$——因为没有把最优的 $5$ 排在最前面，这棵子树被迫搜完。但结果极具价值：中间薰衣草节点返回 $5$，将根节点下界从 $S \ge 3$ 大幅抬升至 \textbf{$S \ge 5$}！
+\item \textbf{右侧子树享红利（首支即截断）}：携带着根部最新下界 $S \ge 5$，算法进入根节点第三个子节点，仅搜完其第一个橘节点评得 $4$（确立右薰衣草节点上界 $S \le 4$）。由于 $4 < 5$，根节点绝不可能放弃中间的 $5$ 而选择至多只有 $4$ 的右侧分支！因此，右侧剩余的两棵完整子树瞬间被剪除（图~\ref{fig:serial-ab-ex} 右下角标注：“The second sibling of the root provides the cutoff”）。最终根节点确定最优值为 $5$。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_16_serial_ab_example.jpg}
+\caption{串行 Alpha-Beta 在非最佳排序三层树上的完整推演：根的第二子节点（值 5）抬高下界，直接剪除了第三子节点的余下两棵子树\vtag}
+\label{fig:serial-ab-ex}
+\end{figure}
+\srcnote{00:47:30--00:47:45}
+
+\subsection{同一棵树上的 YSW 并行执行：过时边界引发的投机废功}
+
+现在把完全相同的三层树交给 Young Siblings Wait 执行（图~\ref{fig:ysw-waste-pair}）。第一幕与串行版本几乎一致：YSW 先串行搜完根节点的第一个子节点，并在其内部先搜长子得 $3$、再并行搜余下两个兄弟同时触发剪枝，顺利向根节点回传 $S \ge 3$。
+
+真正的分岔发生在第二幕（图~\ref{fig:ysw-dispatch}）：长子已毕且未截断，YSW 立即把根节点的\textbf{第二子节点与第三子节点同时并发派发}。关键缺陷在此暴露——\textbf{被派发出去的第三子节点此时只知道根部旧下界 $S \ge 3$，对第二子节点即将算出的 $5$ 一无所知！}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_17_ysw_parallel_dispatch.jpg}
+\caption{YSW 在长子返回 3 后同时并行派发根的第 2、第 3 子节点，两者均只知旧界 $S \ge 3$}
+\label{fig:ysw-dispatch}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_18_ysw_wasted_speculation.jpg}
+\caption{因未获知中支的 $S \ge 5$，右支测得 $S \le 4$ 后无法截断，被迫投机搜完余下两棵无用子树}
+\label{fig:ysw-waste}
+\end{subfigure}
+\caption{非理想排序下 YSW 产生投机废功的完整因果链\vtag}
+\label{fig:ysw-waste-pair}
+\end{figure}
+\srcnote{00:49:30--00:51:30}
+
+结果如图~\ref{fig:ysw-waste} 所示：第三子节点先搜完自己的首支得到上界 $S \le 4$。在串行算法里，$4 < 5$ 本该直接收工；但在 YSW 里，$4$ 并不小于它手中过时的旧下界 $3$，于是第三子节点以为自己还有戏，立刻并行启动了剩余两棵原本根本不该被访问的子树！表~\ref{tab:serial-vs-ysw} 清晰对比了两种策略在第三子节点处的关键信息差。
+
+\begin{table}[H]
+\centering
+\caption{非最佳排序三层树上串行 Alpha-Beta 与 YSW 并行策略的关键对比}
+\label{tab:serial-vs-ysw}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.24\textwidth}p{0.24\textwidth}p{0.24\textwidth}@{}}
+\toprule
+\textbf{对比维度} & \textbf{串行 Alpha-Beta} & \textbf{YSW 并行策略} & \textbf{差异根源} \\
+\midrule
+第三子节点获知的根界 & $S \ge 5$（已含中支结果） & $S \ge 3$（仅含首支结果） & 中、右两支并发启动 \\
+右首支返回 $S \le 4$ 后 & 立刻触发剪枝，跳过余下 2 支 & 无法截断，并行展开余下 2 支 & 过时边界引发投机废功 \\
+总执行工作量 & 严格最小（该排序下） & 高于串行工作量 & 推测并行固有代价 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{为什么“实时向上传播边界并中止”在实践中屡屡失败？}
+
+看到图~\ref{fig:ysw-waste} 的浪费，很多工程师的第一直觉是打补丁（图~\ref{fig:abort-flaw}）：一旦中间节点算出新值 $5$，立刻沿着父指针向上\texttt{write}更新根节点的最新约束 $S \ge 5$；与此同时，所有正在执行的节点不断向上\texttt{read}轮询祖先节点的最新 $\alpha/\beta$ 边界，一旦右侧节点发现自己手中的 $S \le 4$ 与祖先最新的 $S \ge 5$ 互相矛盾，就立刻发出 \texttt{Abort!} 强行终止手头无用子树。
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_19_abort_propagation_flaw.jpg}
+\caption{尝试实时向上传播 $\alpha/\beta$ 与轮询中止：实现极易出错且效率全看调度运气}
+\label{fig:abort-flaw}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_20_wasted_work_tradeoff.jpg}
+\caption{并行 Alpha-Beta 不可回避的根本权衡：工作优先原则 vs 小跨度高并行}
+\label{fig:wasted-tradeoff}
+\end{subfigure}
+\caption{动态全局界传播方案的失败反思与并行搜索的双目标权衡模型\vtag}
+\label{fig:abort-tradeoff-pair}
+\end{figure}
+\srcnote{00:54:15--00:55:15}
+
+然而，Leiserson 以数十年的并发系统研究经验给这种直觉泼了一盆清醒的冷水：\textbf{历史证明，这种动态全树界传播方案既极其复杂脆弱，实战效率又相当可疑！}两大硬伤使其得不偿失：
+\begin{itemize}
+\item \textbf{极难写对（Difficult to implement correctly）}：多层级并发读写同一祖先节点的 $\alpha/\beta$ 窗口，叠加异步撤销与共享置换表污染，极易引入死锁、活锁或极其隐蔽的错剪 Bug（Leiserson 笑称“它会让你把头发全揪光——除非像我一样本来就没头发可揪”）。
+\item \textbf{效率全凭调度运气（Relies on lucky scheduling）}：如果中间节点恰好比右侧节点先算完一步，把 $S \ge 5$ 及时传了过去，你侥幸省了点工；但如果并行调度顺序反过来，右侧早已把无用子树算得七七八八，中间节点才慢吞吞回传 $5$，那么前面耗费在全树加锁同步与高频轮询上的开销便全部打了水漂。
+\end{itemize}
+
+\begin{warningbox}{并行 Alpha-Beta 的根本权衡：切忌盲目追求百万并行度}
+如图~\ref{fig:wasted-tradeoff} 所示，实战中的并行 Alpha-Beta 搜索\textbf{注定会浪费一部分工作量}，算法设计的真正艺术在于平衡一对天生冲突的目标：
+\begin{enumerate}
+\item \textbf{尽量避免无效废功（工作优先原则 / Work-First Principle）}——极致做法是纯串行执行，但毫无加速；
+\item \textbf{制造足够小的跨度以保障并行加速}——但正如 Leiserson 强调的，我们\textbf{不需要成千上万倍的冗余并行度，只需要在目标硬件上维持约 10 到 20 倍的并行松弛度}即可压榨出接近线性的多核吞吐！
+\end{enumerate}
+\end{warningbox}
+
+\subsection{本章小结}
+
+本章通过一棵非最佳排序三层树的逐节点对比，直观揭示了 Young Siblings Wait 在首子非最优时如何因边界信息滞后而执行串行算法本可剪掉的废功，并剖析了“动态全树传播 $\alpha/\beta$ 边界”因并发复杂度高且依赖调度运气而在历史上折戟的教训。既然投机废功不可彻底消灭，能否让每一次“赌博式投机”的筹码压到极低，即使猜错了也几乎不心疼？第六章将揭晓 MIT 经典算法——Bradley Kuszmaul 的 Jamboree Search，看它如何用“零窗投机”优雅破解这一难题。
+
+% ============================================================================
+\section{零窗搜索与 Bradley Kuszmaul 的 Jamboree Search}
+\label{sec:jamboree-search}
+% ============================================================================
+
+既然平行搜错分支的代价高昂是因为我们在用昂贵的“全窗口”大张旗鼓地赌博，那么一个天才的念头便呼之欲出：\textbf{我们能不能只用极其便宜的“零窗口侦察”去并发投机，只有当侦察意外报警说“猜错了、这个兄弟竟然真的比长子还强”时，才老老实实地给它补做一次全窗口重搜？}这正是麻省理工学院的 Bradley Kuszmaul 在 1994 年博士论文（引注 \texttt{[K94]}）中发明的著名并行博弈算法——\textbf{Jamboree Search}。本章从零窗搜索的几何本质出发，逐行解析 Jamboree 的 Cilk 伪代码、在同一棵三层树上完整演练其运行轨迹，并阐明轻量级的协作式 \texttt{abort\_flag} 轮询中止机制。
+
+\subsection{零窗搜索（Zero-Window Search）：宽度为 1 的激进剪枝引擎}
+
+源于 Judea Pearl 的 Scout Search（亦已集成在 Leiserchess 串行代码中），\textbf{零窗搜索}实际上是一个善意的名称误称（misnomer）——Leiserson 笑着指出，在离散整型得分空间里它的窗口宽度其实是 \textbf{1} 而非 0，即强行令上界紧贴下界：
+\begin{equation}
+\beta_{\mathrm{zw}} = \alpha + 1, \qquad
+\text{Negamax 递归子窗口} = [-\alpha - 1,\; -\alpha].
+\label{eq:zero-window}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $\alpha$：当前行棋方通过首子或其他路径已经确保拿到的保底得分下界；
+\item $\beta_{\mathrm{zw}}$：人为收窄后的零窗上界（$\alpha + 1$），使开区间 $(\alpha, \beta_{\mathrm{zw}})$ 内不再存在任何整数；
+\item $[-\alpha - 1, -\alpha]$：按 Negamax 规则翻转取反后传递给子节点的零窗区间。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_21_zero_vs_full_window.jpg}
+\caption{全窗口与零窗口（$\beta = \alpha + 1$）对比：零窗彻底消灭中间蓝色区域，将所有优于 $\alpha$ 的节点瞬间转化为绿色截断节点\vtag}
+\label{fig:zero-vs-full}
+\end{figure}
+\srcnote{00:57:00--00:57:15}
+
+观察图~\ref{fig:zero-vs-full} 即可瞬间领悟零窗的威力：全窗口下存在大片蓝色落点（既高于 $\alpha$ 又低于 $\beta$，必须继续搜索以求精确值），而一旦将 $\beta$ 压缩至 $\alpha + 1$，\textbf{所有蓝色节点瞬间全部变成了触发截断的绿色节点}！零窗搜索放弃求解精确分数，只回答一个极简的布尔问题：“这步棋的真实价值究竟是 $\le \alpha$（确实不如长子），还是 $> \alpha$（居然比长子强）？”更绝妙的是，\textbf{零窗性质具有递归封闭性}：由于 Alpha-Beta 递归只会不断收窄窗口或发生截断，一旦顶层以零窗进入一棵子树，该子树内部的所有后代节点无论处于 \texttt{MAX} 层还是 \texttt{MIN} 层，都将全程维持零窗状态，使攻防双方同时享受最激进的剪枝效率，因此零窗搜索的代价往往比全窗口搜索低上一个数量级！
+
+\subsection{Jamboree Search（\texttt{[K94]}）伪代码深度拆解}
+
+Bradley Kuszmaul（顺带一提，他的博士导师正是 Jon Bentley 的学生，又一位 Bentley 学术孙辈！）将 Judea Pearl 的\textbf{零窗 Scout 搜索}与帕德博恩团队的 \textbf{Young Siblings Wait} 无缝融合，打造出了实战表现极为卓越的 \textbf{Jamboree Search}（图~\ref{fig:jamboree-code} 与清单~\ref{lst:jamboree-code}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_22_jamboree_pseudocode.jpg}
+\caption{Jamboree Search \texttt{[K94]} 完整伪代码：长子全窗串行、余下兄弟 \texttt{cilk\_for} 零窗并发投机、失手后同步重搜\vtag}
+\label{fig:jamboree-code}
+\end{figure}
+\srcnote{00:59:15--00:59:30}
+
+\begin{lstlisting}[language=C,caption={Bradley Kuszmaul 的 Jamboree Search（\texttt{[K94]}）Cilk 伪代码},label={lst:jamboree-code}]
+int jamboree(pos x, int alpha, int beta, int d) {
+  if (d == 0 || is_leaf(x)) return static_eval(x);
+  pos c[MAX_CHILDREN];
+  int nc;
+  gen_moves(x, c, &nc);
+  // 1. 遵循 YSW：先用全窗口串行搜索第 0 个（最佳）子节点
+  int b = -jamboree(c[0], -beta, -alpha, d - 1);
+  if (b >= beta) return b;
+  if (b > alpha) alpha = b;
+  // 2. 投机假设其余子节点均更弱，用便宜的零窗口并发验证
+  cilk_for (int i = 1; i < nc; ++i) {
+    int s = -jamboree(c[i], -alpha - 1, -alpha, d - 1);
+    if (s > b) b = s;                          // 注：实战需原子更新避免竞争
+    if (s >= beta) abort_and_return s;         // 意外超 beta，中止同伴返回
+    if (s > alpha) {                           // 零窗证伪失败：该子竟优于 alpha
+      // 等待前面 0..i-1 所有迭代完成，获取最新 alpha/beta
+      s = -jamboree(c[i], -beta, -alpha, d - 1); // 用全窗口补做精确重搜
+      if (s >= beta) abort_and_return s;
+      if (s > alpha) alpha = s;
+      if (s > b) b = s;
+    }
+    // 标记第 i 次迭代完成，供后续迭代同步等待
+  }
+  return b;
+}
+\end{lstlisting}
+
+逐段品味清单~\ref{lst:jamboree-code}，可以清晰看到 Jamboree 的四步精密配合：
+\begin{enumerate}
+\item \textbf{长子全窗串行（第 7--9 行）}：与 YSW 一致，先用完整窗口 $[-\beta, -\alpha]$ 串行探索首子 \texttt{c[0]}，若直接触发 Beta 截断则零废功返回，否则更新最佳分 \texttt{b} 与下界 \texttt{alpha}。
+\item \textbf{零窗并发投机（第 11--14 行）}：在 \texttt{cilk\_for} 中将余下兄弟 \texttt{c[1..nc-1]} 全部并发派发，但传入的不再是全窗口，而是极窄的\textbf{零窗口 $[-\alpha-1, -\alpha]$}。如果某个兄弟意外直接返回 $s \ge \beta$，调用 \texttt{abort\_and\_return} 通知同层兄弟中止并立即返回。
+\item \textbf{失手后的顺序屏障与全窗重搜（第 15--21 行）}：如果某个兄弟返回了 $\alpha < s < \beta$，说明“长子最强”的投机失败，必须求取该分支的精确分值。此时第 $i$ 次迭代先等待前面所有 $0 \dots i-1$ 迭代完成（以拿到最紧的最新 $\alpha$ 值），再用全窗口 $[-\beta, -\alpha]$ 重搜 \texttt{c[i]} 并更新共享边界。
+\item \textbf{为什么重搜并不可怕？}因为之前失败的那次投机运行在\textbf{极廉价的零窗口}里，绝大部分废功本来就被零窗剪得一干二净——\textbf{Jamboree 只拿便宜的零窗搜索去下注投机，绝不拿昂贵的全窗搜索冒险！}
+\end{enumerate}
+
+\begin{importantbox}{Jamboree 胜出的核心哲学：只拿便宜的零窗下注投机}
+与朴素 YSW 直接拿昂贵的全窗口去并行投机不同，Jamboree Search 把所有并发猜测都严格约束在\textbf{宽度为 1 的零窗口}内部。因为零窗在整棵后代子树中递归封闭、双方同步激进剪枝，一次零窗验证的节点消耗往往只有全窗搜索的几分之一乃至十几分之一。于是，即便某个兄弟意外击败长子导致投机失手、被迫在同步等待后重搜全窗，此前“浪费”掉的那次零窗探路费也微不足道；而只要着法排序在大多数节点上猜对长子，全部 $b-1$ 个并发兄弟都会以极低代价一次性证伪过关。
+\end{importantbox}
+
+\subsection{Jamboree 在非理想三层树上的全流程演练}
+
+将 Jamboree 放到第五章那棵完全相同的非理想三层树上运行，其优雅表现立刻高下立判（图~\ref{fig:jamboree-trace-pair}）：
+\begin{itemize}
+\item \textbf{阶段一（左子树得 3，中/右零窗并发，图~\ref{fig:jamboree-zw}）}：左一分支串行评得 $S=3$ 回传根节点（$S \ge 3$）。随后中、右两棵子树并发启动\textbf{零窗测试 $S \le 3$}。两棵子树的左一橘节点（值 $6$ 与值 $4$）一碰就大于 $3$，立刻在内部零窗剪枝！紧接着，右侧子树在检验余下两个橘节点（值 $2, 2$）时轻松通过了 $S \le 3$ 测试（证明右侧确实不超过 3，绝非更优解）；而中间子树在余下节点（值 $7, 5$）上发现全大于 $3$，于是向根节点报告\textbf{零窗测试失败（值必大于 3）}。
+\item \textbf{阶段二（中支全窗重搜，图~\ref{fig:jamboree-fail} 与图~\ref{fig:jamboree-final}）}：既然中间子树测试失败，且它前面唯一的前驱（左子树）早已结束，Jamboree 对中间子树发起全窗口重搜：先搜首支得 $6$（窗口收缩至 $[3, 6]$），再并发零窗测试 $S \ge 6$，发现第三橘节点失败（$<6$），待前驱中橘节点通过测试后，仅对这最后一个橘节点执行全窗重搜算出精确值 $5$，最终回传根节点锁定精确最优解 $5$！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_23_jamboree_zero_window_step.jpg}
+\caption{并发零窗测试 $S \le 3$}
+\label{fig:jamboree-zw}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_24_jamboree_test_failed.jpg}
+\caption{中支测试失败触发重搜}
+\label{fig:jamboree-fail}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.32\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_25_jamboree_final_research.jpg}
+\caption{最终全窗重搜定值 5}
+\label{fig:jamboree-final}
+\end{subfigure}
+\caption{Jamboree Search 在非理想三层树上的三阶段精准演练：以极低零窗代价完成投机筛查\vtag}
+\label{fig:jamboree-trace-pair}
+\end{figure}
+\srcnote{01:06:00--01:09:15}
+
+\subsection{轻量级协作中止机制（\texttt{abort\_flag}）与算法横向对比}
+
+在清单~\ref{lst:jamboree-code} 中，一旦某个并发兄弟触发了 Beta 截断，如何干净利落地实现 \texttt{abort\_and\_return}？Leiserson 给出了与第一章 \texttt{p\_find} 一脉相承的轻量级协作方案（图~\ref{fig:abort-mech}）：在搜索树节点结构 \texttt{searchNode} 中增加指向父节点的指针 \texttt{parent} 与布尔标志 \texttt{abort\_flag}。当任一返回的子节点触发 Beta 截断时，它只需顺手把父节点的 \texttt{abort\_flag} 置为 \texttt{true}（同样是单调转换，无需沉重锁同步！）；而树中正在运行的各后代节点并不依赖复杂的信号推送，而是\textbf{定期沿 \texttt{parent} 链向上轮询}检查是否有任何祖先节点升起了 \texttt{abort\_flag}，一旦发现便立即提前退出搜索；待最后一个子节点返回后，父节点安全收尾返回。这里的工程微调关键在于\textbf{轮询频率}——轮询太稀会多干废功，轮询太密（例如每个叶节点都顺着十层父链往上爬）又会让轮询本身成为新的热点。
+
+\clearpage
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_26_abort_mechanism.jpg}
+\caption{轻量级协作中止机制：\texttt{searchNode} 维护 \texttt{parent} 指针与 \texttt{abort\_flag}，后代节点定期向上轮询早退\vtag}
+\label{fig:abort-mech}
+\end{figure}
+\srcnote{01:10:00--01:10:15}
+
+表~\ref{tab:parallel-ab-compare} 对三种主流并行 Alpha-Beta 思路进行了系统横向对比。
+
+\begin{table}[H]
+\centering
+\caption{三种并行 Alpha-Beta 策略的核心机制、废功控制与工程复杂度对比}
+\label{tab:parallel-ab-compare}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.26\textwidth}p{0.24\textwidth}p{0.22\textwidth}@{}}
+\toprule
+\textbf{策略名称} & \textbf{并行派发与窗口} & \textbf{废功与同步特征} & \textbf{工程推荐度} \\
+\midrule
+朴素 YSW（\texttt{[FMMV89]}） & 首子串行，余子全窗并发 & 排序失误时全窗废功大 & 概念基石，实战略粗糙 \\
+全局界传播 + 强制中止 & 全树并发读写更新 $\alpha/\beta$ & 极易写错，全凭调度运气 & \textbf{不推荐}（历史教训） \\
+Jamboree（\texttt{[K94]}） & 首子全窗，余子零窗并发 + 协作 \texttt{abort\_flag} & 仅在廉价零窗上投机，错猜代价小 & \textbf{强烈推荐}（领悟其神髓） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+本章深入剖析了零窗搜索（宽度 1、递归封闭、消灭蓝色中间区）与 Bradley Kuszmaul 的 Jamboree Search（\texttt{[K94]}）：通过“长子全窗串行、余下兄弟 \texttt{cilk\_for} 零窗投机、失手后顺序屏障加全窗重搜”的精妙组合，将投机风险严格锁死在廉价的零窗预算内，再辅以 \texttt{searchNode.abort\_flag} 的单调向上轮询，彻底避开了全局界传播的泥潭。理论武器已经备齐，第七章我们将正式落脚到 Leiserchess 真实代码库，看看如何迈出并行化的第一步并妥善治理共享表数据竞争。
+
+% ============================================================================
+\section{Leiserchess 并行化实战与三大共享表数据竞争治理}
+\label{sec:parallel-leiserchess}
+% ============================================================================
+
+理解了 Jamboree Search 的原理后，Leiserson 给学生吃了一颗定心丸：在 Project 4 中，你并不需要一字不差地照搬 Jamboree 复杂的“等待前序迭代完成”同步机制——\textbf{Leiserchess 代码库本身已经专门预留了面向简单并行化的脚手架}，由 Tim Kaler 设计的简化变体在实践中往往更容易写对且表现同样出色。然而，只要把一个 \texttt{for} 改成 \texttt{cilk\_for}，原本相安无事的串行全局数据结构立刻就会爆发猛烈的数据竞争。本章结合 \texttt{scout\_search.c} 源码，梳理并行起步时机、代码切入点以及三大共享表的并发治理方案。
+
+\subsection{\texttt{scout\_search.c} 并行化切入点与“切忌过早并行”警告}
+
+如图~\ref{fig:leiserchess-cilkfor} 与清单~\ref{lst:scout-cilkfor} 所示，Leiserchess 引擎主力搜索函数 \texttt{scout\_search} 的核心着法遍历循环在设计时就已为并行化铺好了路：最直接的起步方式，就是把外层遍历候选着法的普通 \texttt{for} 循环替换为 Cilk 的并行循环 \texttt{cilk\_for}。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_27_parallel_leiserchess_cilkfor.jpg}
+\caption{Leiserchess 并行起步：在 \texttt{scout\_search.c} 中将着法遍历循环改为 \texttt{cilk\_for}（虽非严格 Jamboree，但足以快速起步）\vtag}
+\label{fig:leiserchess-cilkfor}
+\end{figure}
+\srcnote{01:11:30--01:11:45}
+
+\begin{lstlisting}[language=C,caption={\texttt{scout\_search.c} 中通过 \texttt{cilk\_for} 切入并行化的核心循环片段},label={lst:scout-cilkfor}]
+static score_t scout_search(searchNode* node, int depth,
+                            uint64_t* node_count_serial) {
+  ...
+  cilk_for (int mv_index = 0; mv_index < num_of_moves; mv_index++) {
+    // 从有序着法列表中取出下一个待搜索着法
+    int local_index = number_of_moves_evaluated++; // 注意：并发下此处需原子化或改用 mv_index
+    move_t mv = get_move(move_list[local_index]);
+    ...
+  }
+  ...
+}
+\end{lstlisting}
+
+虽然改一行关键字看似轻描淡写，但 Leiserson 在课堂上立刻发出双重工程提醒：第一，\textbf{千万不要把并行化当作 Project 4 的第一件事！}参考代码中躺着太多唾手可得的串行低垂果实（例如第 20 讲剖析的占时近 80\% 的 \texttt{laser\_coverage} 与 26.5\% 的 \texttt{\_\_memcpy\_ssse3}），在串行速度还很慢、逻辑尚未定型时就匆忙引入多核并行，只会让调试噩梦倍增；第二，即便仅仅把 \texttt{for} 改成 \texttt{cilk\_for}，循环内部诸如 \texttt{number\_of\_moves\_evaluated++}、共享节点计数器 \texttt{node\_count\_serial} 以及更深层的三大全局辅助表都会立刻触发并发竞争，必须逐一审视处置。
+
+\subsection{三大共享表数据竞争热点与四类并发治理策略}
+
+如图~\ref{fig:leiserchess-races} 所示，一旦 \texttt{scout\_search} 在多核上并行展开，整个 Leiserchess 代码库中除了搜索循环本身的局部状态变量（如共享最优分 \texttt{best\_score} 与 \texttt{alpha}）之外，还存在\textbf{三个最核心的全局共享表数据竞争热点}：
+\begin{enumerate}
+\item \textbf{最佳着法历史表（Best-Move History Table，\texttt{BMH}）}：所有并发搜索线程都会频繁读写四元组 \texttt{BMH(color, piece, to\_square, ori)} 的启发分值；
+\item \textbf{杀手着法表（Killer Table）}：同深度 \texttt{ply} 的并发线程会同时覆写该层的 2 个杀手着法槽位；
+\item \textbf{置换表（Transposition Table，\texttt{TT}）}：全局共享的巨型哈希表，并发线程几乎在每个内部节点都会查询并写回 6 字段记录（Zobrist 键、得分、着法、深度、边界类型、年龄）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_28_races_parallel_leiserchess.jpg}
+\caption{并行 Leiserchess 中的三大全局共享表竞争热点（历史表、杀手表、置换表）与四类并发治理思路\vtag}
+\label{fig:leiserchess-races}
+\end{figure}
+\srcnote{01:12:15--01:12:30}
+
+面对这三大竞争热点，切忌“一刀切”全套全局大互斥锁（那会让多核瞬间串行化甚至比单核更慢）。Leiserson 系统归纳了四类工程治理武器，并结合三张表各自对正确性与性能的敏感度给出精准匹配（详见表~\ref{tab:race-mitigation}）：
+\begin{itemize}
+\item \textbf{显式同步（锁或原子操作）}：对小规模高频变量使用细粒度原子指令（如 CAS 原子更新 \texttt{best\_score}），或对置换表按桶分段加轻锁。
+\item \textbf{工作线程本地副本（Worker-Local Copies）}：为每个 Cilk 工作线程维护独立的私有表副本，彻底消除跨核缓存行乒乓（false sharing / cache coherence traffic）。对于体积小巧的杀手着法表与历史表，线程本地化几乎零内存压力且性能极佳！
+\item \textbf{主动容忍 / 承担可控风险（“Risk it!”）}：这是性能工程师最需要深思熟虑的权衡。如果某处竞争\textbf{只影响启发式排序性能而绝不破坏走子合法性}（例如历史表分数偶尔写丢一次加法更新），或者虽然理论上存在极低概率影响正确性但实战中几乎不会发生，刻意放弃沉重同步锁反而可能换来净 Elo 的巨大提升。
+\item \textbf{无锁一致性技巧（如异或校验）}：针对置换表这类容量巨大（无法每核复制一份）且多字段撕裂（torn read/write）可能返回非法着法或错配分数的核心表，经典计算机博弈工程技巧是将条目载荷与 Zobrist 键做按位异或存回（Lockless Hashing），读取时再异或还原校验，不加一把锁即可高效筛除绝大多数并发撕裂条目。
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{并行 Leiserchess 三大共享表的数据竞争风险特征与推荐治理策略}
+\label{tab:race-mitigation}
+\begin{tabular}{@{}p{0.20\textwidth}p{0.22\textwidth}p{0.26\textwidth}p{0.24\textwidth}@{}}
+\toprule
+\textbf{共享数据结构} & \textbf{竞争后果} & \textbf{推荐工程方案} & \textbf{核心权衡要点} \\
+\midrule
+最佳着法历史表（\texttt{BMH}） & 仅轻微扰动排序效率，绝不影响正确性 & 工作线程本地副本，或无锁直接容忍（Risk it） & 体积小；本地化可消除多核写争用与缓存失效 \\
+杀手着法表（Killer） & 仅影响排序；注意校验取出的着法合法性 & 工作线程本地副本（强烈推荐） & 空间极小，无同步开销，各线程局部性极好 \\
+置换表（TT） & 多字段撕裂可能读出张冠李戴的得分/着法 & 原子打包、分段微锁或异或校验无锁哈希 & 体积大不宜多副本；共享可复用他核搜索成果 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{warningbox}{并行化验证铁律：善用独立开关与 Cilksan 分层排查}
+回扣第一章学到的非确定性调试哲学：在将 \texttt{scout\_search.c} 改为多核并行时，务必保留一键退回串行模式（以及单独关闭某张共享表并发写入）的编译宏开关。先在串行模式下验证所有数据结构优化的节点数不变性，再开启并行模式，并用 Cilksan 逐一确认“唯一残留的竞争都是你明知故犯、且经过安全性论证的可控竞争”。
+\end{warningbox}
+
+\begin{practicebox}{Leiserchess 并行化落地三步走：先串行、再局部化、最后审慎并发 TT}
+结合 Leiserson 与 Kaler 两讲的实战建议，并行化 Leiserchess 应严格遵循由稳到猛的渐进节奏：第一步，\textbf{在串行速度榨干至少 10 倍红利前绝不动并行}，确保单核每秒节点数（NPS）与着法排序已达高水准；第二步，将 \texttt{scout\_search.c} 改为 \texttt{cilk\_for} 时，优先把小体积的杀手着法表与最佳着法历史表改造为工作线程本地副本，并把循环内的共享计数器 \texttt{number\_of\_moves\_evaluated++} 妥善隔离或原子化，用 Cilksan 清除所有非预期竞争；第三步，再围绕全局共享的置换表（TT）评估无锁异或校验或分段微锁方案，并在云端百机 Autotester 上检验净 Elo 收益是否跑赢多核调度开销。
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章架起了从理论算法通往 Leiserchess 真实代码的桥梁：先在串行优化充分落地之后，再通过将 \texttt{scout\_search.c} 着法循环改为 \texttt{cilk\_for} 迈出并行第一步，并针对最佳着法历史表、杀手着法表与置换表三大并发竞争源，灵活组合原子操作、工作线程本地副本、无锁异或校验与可控容忍策略。课程的最后十余分钟，Leiserson 站在计算机博弈工程全景的高度，浓缩盘点了整套博弈引擎的九大关键模块与底层棋盘选型。第八章将把这份实战指南完整收录，形成全课收官蓝图。
+
+% ============================================================================
+\section{计算机博弈核心工程技术总览与棋盘底层表示}
+\label{sec:chess-compendium}
+% ============================================================================
+
+本讲尾声，Leiserson 教授以“老派性能工程师倾囊相授”的节奏，将计算机国际象棋与 Leiserchess 引擎的九大核心工程构件串联复盘，并补充了第 20 讲未及展开的多项精妙洞见——包括残局库不存“距杀步数”就会撞上 50 步和棋死循环的经典翻车事故、着法延伸（Move Extensions）的递归不减深技巧，以及 64 位位棋盘（Bitboards）与动态缩减棋子表（Piece Lists）的底层选型对比。
+
+\subsection{双色分离式开局库与残局“距杀步数”防死循环法则}
+
+\textbf{开局库（Opening Book，图~\ref{fig:opening-km75}）}是 Bentley “预计算（precomputation）”规则的教科书级典范：由于每局棋都从已知初始盘面出发，离线预算出最深最优开局应着（实战中常在若干并列最优招中随机择一以防对手针对），可在开局零耗时落子。Leiserson 再次将开局库与第三章的 Knuth--Moore 定理 \texttt{[KM75]} 优雅勾连：若试图建一本覆盖双方所有走法变例的统一大书，深度 $d$ 所需存储空间与离线计算时间均高达 $b^d$；而若为先手橘方与后手薰衣草方\textbf{分别各建一本单方专用书}（轮到己方只存 1 步最优解，仅对对手的全部 $b$ 种应对分叉），每本书只需约 $\sqrt{b^d}$ 空间，两本合起来也仅需双倍，远远小于单本合库：
+\begin{equation}
+S_{\mathrm{two\text{-}books}}(b, d) \approx 2\,\sqrt{b^{d}} \;\ll\; S_{\mathrm{combined}}(b, d) = b^{d}.
+\label{eq:opening-book-km75}
+\end{equation}
+其中各符号的含义如下：
+\begin{itemize}
+\item $S_{\mathrm{two\text{-}books}}(b, d)$：为双方分别维护两本独立开局库覆盖深度 $d$ 所需的总空间与离线建库开销；
+\item $S_{\mathrm{combined}}(b, d)$：单本统一开局库覆盖双方全部深度 $d$ 变例所需的总空间与建库开销；
+\item $b, d$：开局阶段的平均分支因子与开局库覆盖深度。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_29_opening_book_km75.jpg}
+\caption{开局库预计算：借 \texttt{[KM75]} 平方根规律，双色分建两库远胜单库合并}
+\label{fig:opening-km75}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_30_endgame_db_dtm.jpg}
+\caption{残局数据库：必须存储“距杀步数（distance to mate）”，否则必胜局面会兜圈子和棋}
+\label{fig:endgame-dtm}
+\end{subfigure}
+\caption{开局库空间折半法则与残局数据库的距杀步数关键约束\vtag}
+\label{fig:open-endgame-pair}
+\end{figure}
+\srcnote{01:13:45--01:16:30}
+
+\textbf{残局数据库（Endgame Database，图~\ref{fig:endgame-dtm}）}在棋盘仅剩极少数棋子（如王对王、王加兵对王）时通过对称性折叠与压缩存储精确结果。但 Leiserson 揭示了一个新手极易踩中的致命逻辑坑：\textbf{残局库里绝对不能只存“胜 / 负 / 和”三值标签！}假如当前局面对你必胜，你周围有好几步棋走完后依然保持“必胜”标签，仅凭二值/三值标记，引擎根本不知道哪一步离真正将死对手更近，结果极有可能在一堆必胜局面之间盲目绕圈子，白白耗满国际象棋的 \textbf{50 步无吃子规则}（在 Leiserchess 中对应 100 回合无击毁规则）而把煮熟的鸭子变成和棋！因此，残局数据库必须同时存储精确的\textbf{距杀步数（Distance to Mate，DTM）}，并赋予“距离将死越近、分值越高”的梯度偏好，迫使引擎步步紧逼、直捣黄龙。
+
+\subsection{核心剪枝、着法延伸与六级排序全景}
+
+在线搜索加速体系中，除迭代加深（利用几何级数总开销常数倍填充置换表并估算时钟预算）与静态搜索（Quiescence Search，以国际象棋“白后吃黑后、黑兵反吃白后”为例说明必须以吃子/将军和 standing pat 抚平地平线震荡）之外，Leiserson 重点点拨了四项高杠杆搜索启发式（图~\ref{fig:heuristics-quad}）：
+\begin{itemize}
+\item \textbf{空着剪枝与迫移警示（图~\ref{fig:null-zug}）}：历史上人们长期执着于“猜哪些是好棋并多搜几层”，收效甚微；直到意识到\textbf{计算机枚举的绝大多数着法不仅是不好，简直是“烂得令人发指（amazingly awful）”}，转而用空着剪枝以浅搜迅速淘汰垃圾分支，才自动把算力集中到了真正的好棋上。唯一需要警惕的边界是\textbf{迫移（Zugzwang）}——当前原地不动安然无恙，但只要被迫动任何一子就满盘皆输的罕见局面。
+\item \textbf{杀手着法与着法延伸（Move Extensions，图~\ref{fig:other-heur}）}：杀手着法源于同一深度下反复生效的战术杀招（如国际象棋中“无论对手挪兵还是挪王，我都用战车吃掉他的皇后”）；而\textbf{着法延伸}则与晚着缩减（LMR）方向相反——当遇到王被将军（check）、关键吃子或仅有唯一合法应着的\textbf{单选强迫着法（singular / forced move）}时，递归调用搜索时\textbf{不把深度参数 $d$ 减 1}（即额外赠送 1 层 ply），确保惊险战术变化不被生硬截断。
+\item \textbf{Zobrist 64 位增量哈希与 DAG 置换表（图~\ref{fig:zobrist-lec21}）}：博弈状态空间本质上是\textbf{有向无环图（DAG）}而非树。借助 64 位随机键与异或自反性，移走旧子、落入新子仅需常数次异或即可 $O(1)$ 更新哈希键。Leiserson 特别强调，这种“增量更新状态而非全盘重算”的思维不仅限于 Zobrist 哈希，更应推广到引擎的棋盘与评估更新中；而在置换表淘汰冲突时，应优先保留搜索深度 \texttt{quality} 更高（背后凝结了更多算力）的条目。
+\item \textbf{六级经典着法排序与 LMR / 无用剪枝（图~\ref{fig:ordering-6tier}）}：图~\ref{fig:ordering-6tier} 给出了比第 20 讲更完整的六级着法排序清单——在杀手着法与最佳着法历史之间显式插入了第 5 级“亏子吃子（Losing captures）”，完整顺序为：(1) 置换表着法、(2) 内部迭代加深（IID）、(3) MVV-LVA 非亏吃子、(4) 杀手着法、(5) 亏子吃子、(6) 最佳着法历史。依托高质量排序，晚着缩减（LMR）对靠后着法降深搜索，无用剪枝（Futility Pruning）则在剩余 1 ply 时凭静态估值加边际直接跳过无望超过 $\alpha$ 的分支。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_31_null_move_zugzwang.jpg}
+\caption{空着剪枝：快速淘汰极差分支，但须防范迫移（Zugzwang）}
+\label{fig:null-zug}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_32_other_search_heuristics.jpg}
+\caption{杀手着法与着法延伸（将军、关键吃子、单选强迫着法不减深）}
+\label{fig:other-heur}
+\end{subfigure}
+
+\vspace{6pt}
+
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_33_zobrist_hashing.jpg}
+\caption{Zobrist 64 位异或增量哈希与通用增量更新思维}
+\label{fig:zobrist-lec21}
+\end{subfigure}
+\hfill
+\begin{subfigure}[b]{0.48\textwidth}
+\centering
+\includegraphics[width=\textwidth]{figures/fig_34_typical_move_ordering_6tier.jpg}
+\caption{完整六级经典着法排序金字塔（含亏子吃子分层）}
+\label{fig:ordering-6tier}
+\end{subfigure}
+\caption{计算机博弈核心搜索启发式、增量哈希与六级着法排序总览\vtag}
+\label{fig:heuristics-quad}
+\end{figure}
+\srcnote{01:18:45--01:24:15}
+
+\begin{warningbox}{棋类启发式的两大反直觉边界：残局死循环与迫移（Zugzwang）}
+在引入离线知识库与前向剪枝时，必须牢记 Leiserson 在课堂上重点警示的两条逻辑边界：第一，\textbf{残局库切忌只存胜负标签}，缺乏“距杀步数（DTM）”梯度指引的必胜局面会在多个胜招间无限兜圈子，最终白白撞上 50 步（或 Leiserchess 100 回合）无吃子和棋规则；第二，\textbf{空着剪枝并非无条件成立}，在子力稀少的残局阶段一旦遭遇“不动则安、动子即输”的迫移（Zugzwang）局面，跳过一手棋反而制造出虚假的安全假象，工程上通常需在残局或王受威胁时自动关闭空着剪枝。
+\end{warningbox}
+
+\subsection{棋盘底层表示进阶：64 位位棋盘、棋子表与混合架构}
+
+在全课最后一项技术专题中，Leiserson 将视野拉回最底层的内存与指令级并行，系统对比了除参考代码 \texttt{16x16} 邮箱数组之外的两大主流高性能棋盘表示及其混合形态（图~\ref{fig:board-rep-bitboard} 与表~\ref{tab:board-reps}）：
+\begin{enumerate}
+\item \textbf{64 位位棋盘（Bitboards）}：由于 $8\times 8$ 棋盘恰好有 64 个格子，正好与现代 x86-64 CPU 的单个 \textbf{64 位机器字}严丝合缝地一一对应！用一个 64 位整数即可编码某类棋子（如橘方全部兵）在全盘的占据掩码，进而借助第 3 讲学过的全部位运算利器——硬件 \texttt{POPCOUNT}、\texttt{CTZ}/\texttt{TZCNT}（提取最低置位）、位掩码移位与字级并行（SWAR）——用区区几条无分支指令并行生成多枚棋子的着法、检测导电连通分量或加速激光阻挡判定。
+\item \textbf{活跃棋子表（Piece Lists）}：不再每次扫描全部 64 个空格去寻找屈指可数的棋子，而是直接维护一个紧凑数组，记录当前仍然存活的活跃棋子及其所在格坐标。它的迷人之处在于\textbf{随着对局进入中残局、棋子不断被激光击毁，棋子表越来越短，着法生成与评估速度反倒越跑越快！}
+\item \textbf{混合表示（Hybrid）}：工业级顶级棋类引擎往往兼采众长——同时维护紧凑的棋盘网格（供 $O(1)$ 坐标反查“某格上是什么子”）、活跃棋子表（供高效遍历存活棋子）以及若干 64 位位棋盘掩码（供字级并行计算激光路径、邻域导电接触 \texttt{PTOUCH} 与子力统计 \texttt{POPCOUNT}）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.80\textwidth]{figures/fig_35_board_rep_bitboards_piecelist.jpg}
+\caption{高性能棋盘底层表示对比：64 位位棋盘（配合 \texttt{POPCOUNT} 与位技巧）、动态缩减的活跃棋子表，以及混合架构\vtag}
+\label{fig:board-rep-bitboard}
+\end{figure}
+\srcnote{01:25:15--01:25:30}
+
+\begin{table}[H]
+\centering
+\caption{Leiserchess 棋盘底层数据表示方案综合对比}
+\label{tab:board-reps}
+\begin{tabular}{@{}p{0.18\textwidth}p{0.28\textwidth}p{0.24\textwidth}p{0.22\textwidth}@{}}
+\toprule
+\textbf{表示方案} & \textbf{核心数据结构} & \textbf{主要性能优势} & \textbf{工程权衡} \\
+\midrule
+16$\times$16 哨兵数组 & 参考实现默认邮箱数组 & 简单直观，无越界条件判断 & 空扫 64 格、结构体拷贝重 \\
+64 位位棋盘 & 若干 \texttt{uint64\_t} 位掩码 & 字级并行、\texttt{POPCOUNT}/位技巧极速 & 编码复杂，需同步维护朝向位 \\
+活跃棋子表 & 存活棋子数组 + 格坐标 & 仅遍历活子，残局越走越快 & 坐标反查棋子需辅助网格 \\
+混合表示 & 网格 + 棋子表 + 关键位掩码 & 兼顾 $O(1)$ 反查与位级批量加速 & 走子/撤销需维护多视图一致 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{practicebox}{收官寄语：融会贯通 MIT 6.172 全程性能工程体系}
+站在第 21 讲终点回望整门 MIT 6.172 课程，Leiserchess 综合项目堪称全部课程知识的集大成舞台：从 Bentley 规则与短路优化、64 位位技巧与 \texttt{POPCOUNT}、底层内存布局与缓存局部性、剖析度量与 \texttt{perft} 回归验证，到 Cilk 工作窃取、无锁同步、单调标志位与推测并行 Jamboree 搜索。正如 Leiserson 在课尾推荐的 \href{https://www.chessprogramming.org}{Chess Programming Wiki} 所展示的那样，博弈引擎性能优化永无止境——但只要牢记\textbf{“先度量、保正确、先榨干串行、再优雅并行”}的科学工程方法论，每一次深度跃升都将有迹可循。
+\end{practicebox}
+
+\subsection{本章小结}
+
+本章全面收束了计算机博弈引擎的九大核心工程技术：利用 \texttt{[KM75]} 定理将双色开局库空间从 $b^d$ 压至 $2\sqrt{b^d}$；在残局数据库中强制保存距杀步数以规避 50 步和棋死循环；借助空着剪枝淘汰劣招（谨防 Zugzwang）、用着法延伸守护强迫战术线、用 64 位 Zobrist 增量哈希管理 DAG 置换表，并在底层通过 64 位位棋盘、动态缩减棋子表与混合架构释放硬件字级并行潜能。至此，本讲从推测并行的理论基础到并行 Leiserchess 的工程落地形成了完整闭环。
+
+\end{document}

@@ -37,6 +37,7 @@
 | 第 18 章 | 无锁同步与内存一致性模型（顺序一致性与 Peterson 算法、写缓冲与 x86-64 TSO、内存屏障与 C11 原子模型、CAS 无锁栈及 ABA 问题） | [18-synchronization-without-locks](18-synchronization-without-locks/)（[TeX](18-synchronization-without-locks/notes.tex) / [PDF](18-synchronization-without-locks/notes.pdf)） |
 | 第 19 章 | 网络系统性能优化（零拷贝与异步套接字、Wireshark/TCP/TLS 握手、Akamai 两级 DNS 与 Split-TCP 及微波/低轨卫星光速互联网） | [19-performance-of-networked-systems](19-performance-of-networked-systems/)（[TeX](19-performance-of-networked-systems/notes.tex) / [PDF](19-performance-of-networked-systems/notes.pdf)） |
 | 第 20 章 | Leiserchess 综合项目剖析（激光导电与 FEN、UCI/Autotester 实测、16×16 棋盘与 28-bit 着法、`LCOVERAGE` 80% 热点、Alpha-Beta/Scout 与串行 10 倍优化） | [20-capstone-project-leiserchess-description](20-capstone-project-leiserchess-description/)（[TeX](20-capstone-project-leiserchess-description/notes.tex) / [PDF](20-capstone-project-leiserchess-description/notes.pdf)） |
+| 第 21 章 | 推测并行与计算机博弈搜索（分治短路 `p_find` 与单调无栅栏、Negamax 与 `[KM75]` 定理、YSW `[FMMV89]` 跨度分析、Jamboree `[K94]` 零窗并行与三大共享表竞争治理） | [21-speculative-parallelism](21-speculative-parallelism/)（[TeX](21-speculative-parallelism/notes.tex) / [PDF](21-speculative-parallelism/notes.pdf)） |
 
 
 ### 目录布局
