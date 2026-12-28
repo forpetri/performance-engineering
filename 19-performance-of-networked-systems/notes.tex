@@ -1,0 +1,818 @@
+\documentclass[a4paper]{article}
+
+% CJK support: prefer ctex, fallback to XeTeX native line breaking
+\IfFileExists{ctex.sty}{
+  \usepackage[fontset=fandol]{ctex}
+}{
+  \usepackage{fontspec}
+  \XeTeXlinebreaklocale "zh"
+  \XeTeXlinebreakskip = 0pt plus 1pt
+  \IfFontExistsTF{Songti SC}{\setmainfont{Songti SC}}{%
+    \IfFontExistsTF{Noto Serif CJK SC}{\setmainfont{Noto Serif CJK SC}}{}%
+  }
+  \IfFontExistsTF{Heiti SC}{\setsansfont{Heiti SC}}{%
+    \IfFontExistsTF{Noto Sans CJK SC}{\setmainfont{Noto Sans CJK SC}}{}%
+  }
+}
+
+% Basic packages
+\usepackage{amsmath, amssymb}
+\usepackage{graphicx}
+\usepackage[margin=2.5cm]{geometry}
+\emergencystretch=3em
+\usepackage[most]{tcolorbox}
+\usepackage{etoolbox}
+\usepackage{listings}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{subcaption}
+\usepackage{float}
+\usepackage{tikz}
+\IfFileExists{pgfplots.sty}{
+    \usepackage{pgfplots}
+    \pgfplotsset{compat=1.18}
+}{}
+
+% ===== Highlight boxes =====
+\newtcolorbox{knowledgebox}[1]{
+    enhanced, colback=blue!5!white, colframe=blue!75!black, colbacktitle=blue!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, attach boxed title to top left={yshift=-2mm, xshift=2mm},
+    boxrule=1pt, sharp corners
+}
+
+\newtcolorbox{importantbox}[1]{
+    enhanced, colback=yellow!10!white, colframe=yellow!80!black, colbacktitle=yellow!80!black,
+    coltitle=black, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{warningbox}[1]{
+    enhanced, colback=red!5!white, colframe=red!75!black, colbacktitle=red!75!black,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+\newtcolorbox{practicebox}[1]{
+    enhanced, colback=black!3!white, colframe=black!75, colbacktitle=black!75,
+    coltitle=white, fonttitle=\bfseries, title={#1}, sharp corners
+}
+
+% ===== Code listings =====
+\renewcommand{\lstlistingname}{清单}
+\lstset{
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{blue},
+    stringstyle=\color{red!60!black},
+    commentstyle=\color{green!60!black},
+    breaklines=true,
+    frame=single,
+    numbers=left,
+    numberstyle=\tiny\color{gray},
+    captionpos=b,
+    extendedchars=false
+}
+
+% ===== Figure provenance and unit macros =====
+\newcommand{\vtag}{\protect\footnotemark}
+\newcommand{\srcnote}[1]{\footnotetext{视频画面时间区间：#1。若为裁剪图，时间区间仍对应原视频画面。}}
+\newcommand{\degC}{\ensuremath{^{\circ}\mathrm{C}}}
+\newcommand{\um}{\ensuremath{\mu\mathrm{m}}}
+\newcommand{\nm}{\ensuremath{\mathrm{nm}}}
+\newcommand{\angstrom}{\ensuremath{\text{\AA}}}
+
+% ===== Front-page metadata =====
+\newcommand{\notetitle}{MIT 6.172 课程笔记：网络系统性能优化}
+\newcommand{\notesubtitle}{Lecture 19: Squeezing Performance Out of the Internet（零拷贝与异步套接字、TCP/TLS 握手、Akamai CDN 与光速互联网）}
+\newcommand{\noteauthors}{lecture-to-notes（依据 Fastcode OSE 公开课整理）}
+\newcommand{\notedate}{\today}
+\newcommand{\videochannel}{Fastcode OSE（客座主讲：Bruce M. Maggs，杜克大学 / Akamai 联合创始人）}
+\newcommand{\videopublishdate}{原课录于 2020-11-10（Fastcode OSE 公开课）}
+\newcommand{\videoduration}{01:12:39（4359 秒）}
+\newcommand{\videourl}{https://youtu.be/7lxNqlPoJfg}
+\newcommand{\videocoverpath}{cover.jpg}
+
+\begin{document}
+
+% ===== Title page =====
+\begin{titlepage}
+\centering
+{\Large 课程笔记\par}
+\vspace{0.8cm}
+{\huge\bfseries \notetitle\par}
+\ifdefempty{\notesubtitle}{}{
+\vspace{0.25cm}
+{\large \notesubtitle\par}
+}
+\vspace{0.4cm}
+{\large \noteauthors\par}
+\vspace{0.25cm}
+{\large \notedate\par}
+\vspace{0.7cm}
+
+\ifdefempty{\videocoverpath}{
+{\small 请在生成笔记时填入视频封面图的本地路径。\par}
+}{
+\includegraphics[width=0.78\textwidth,height=0.35\textheight,keepaspectratio]{\videocoverpath}\par
+}
+
+\vfill
+\begin{tcolorbox}[width=0.9\textwidth, colback=black!2!white, colframe=black!60, sharp corners]
+\textbf{视频作者/频道}：\videochannel\par
+\textbf{发布日期}：\videopublishdate\par
+\textbf{视频时长}：\videoduration\par
+\textbf{视频链接}：\url{\videourl}\par
+\textbf{内容定位}：特邀杜克大学教授、Akamai 创始工程负责人 Bruce M. Maggs 主讲“从互联网中压榨极致性能”的六大系统层次：从单机算力本地化、Linux 零拷贝与网卡卸载、非阻塞/并发套接字，到 Wireshark 抓包剖析 TCP/TLS 往返开销、Akamai 两级 DNS 调度与 Split-TCP 全站交付，再到直逼真空光速的微波铁塔骨干、低轨卫星星座与客机中继前沿探索，并以费曼“电脑病”警示收官。
+\end{tcolorbox}
+\vspace{0.4cm}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================================
+\section{主机侧网络性能三板斧：不用网络、零拷贝网卡卸载与异步并发套接字}
+\label{sec:host-stack}
+% ============================================================================
+
+MIT 6.172 前十八讲聚焦于单机处理器、多核并行与内存缓存体系；然而在真实互联网服务中，一旦程序需要跨机器通信，网络延迟与协议栈开销往往会瞬间盖过全部 CPU 微优化。本讲特邀“网络教授” \textbf{Bruce M. Maggs}（杜克大学教授、Akamai 创始核心及前研究副总裁），沿着\textbf{从单机到全球广域网的六大递进路径（Approach 1--6）}，系统拆解如何从现代互联网中榨出每一毫秒的极致性能。
+
+\subsection{路径一：别用网络！与路径二：消灭多余数据拷贝}
+
+\textbf{路径一（Approach 1）：尽量不要使用网络（Don't use the network!）}。云计算的普及让现代开发者习惯动辄发起远程 RPC 调用，却往往低估了指尖这台本地终端蕴藏的恐怖算力。Maggs 展示了一张他那台重达 13 磅的“可拎式超级计算机（Luggable Supercomputer）”笔记本拆机图（见图~\ref{fig:luggable-supercomputer}）——机壳内塞着两块独立显卡与三组散热风扇，其算力远超二三十年前的超算中心。如果某项任务完全可以在本地边缘完成，省掉网络传输本身就是零延迟、零丢包的终极优化。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_01_luggable_supercomputer.jpg}
+\caption{路径一“别用网络”的直观例证：内置双显卡与三风扇的“可拎式超算”笔记本内部结构\vtag}
+\label{fig:luggable-supercomputer}
+\end{figure}
+\srcnote{00:03:00--00:03:15}
+
+\begin{knowledgebox}{为何“能本地算就不发包”是网络性能工程第一法则？}
+一次本地 L1 缓存命中耗时不到 1 纳秒，一次内存访问约数十纳秒，而哪怕同城机房的一次网络往返也动辄数百微秒至数毫秒——两者横跨五到七个数量级。因此，在着手调优网络代码之前，先审视系统边界：能否通过批量聚合、本地缓存或端侧计算直接砍掉不必要的网络往返？
+\end{knowledgebox}
+
+当你确实必须通过网络收发数据时，马上迎来\textbf{路径二（Approach 2）：避免拷贝数据（Avoid copying data!）}。在标准 Linux 网络协议栈中（见图~\ref{fig:linux-packet-copy}），一个从网线抵达网卡（NIC）存储区的数据包，必须先被操作系统从网卡拷贝进\textbf{内核空间（Kernel Space）}，再由应用程序调用 \texttt{read}/\texttt{recv} 从内核空间第二次拷贝进\textbf{用户空间（User Space）}；发包时反向再折腾两遍拷贝！对高吞吐网络服务而言，这两次内存搬运几乎全是纯粹浪费。
+
+为了削减拷贝，工业界演化出两级硬核方案：
+\begin{itemize}
+    \item \textbf{零拷贝（Zero-Copy）直通用户态}（见图~\ref{fig:zero-copy-netmap}）：以 FreeBSD \texttt{netmap}（现已支持 Linux 与 Windows）为代表，通过共享内存环绕过传统内核协议栈，让网卡存储区的数据直接映射交付至用户态进程，一举砍掉内核中转拷贝；
+    \item \textbf{将协议计算下沉至网卡（NIC Offload）}（见图~\ref{fig:nic-tcp-offload}）：将高频率、高度机械化的 TCP 连接状态维护、校验和与分段簿记直接下推到智能网卡硬件中执行（例如 Intilop TCP Offload Engine；主讲人同时客观注明，微软早年推出的 TCP Chimney Offload 因运维复杂度与协议演进问题已被弃用）。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_02_linux_packet_copy.jpg}
+\caption{路径二背景：标准 Linux 收包数据通路需历经“网卡存储 $\to$ 内核空间 $\to$ 用户空间”两次拷贝\vtag}
+\label{fig:linux-packet-copy}
+\end{figure}
+\srcnote{00:04:15--00:04:30}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_03_zero_copy_netmap.jpg}
+\caption{零拷贝数据通路：绕过内核中转直接由网卡存储映射至用户空间（如 FreeBSD \texttt{netmap} 框架）\vtag}
+\label{fig:zero-copy-netmap}
+\end{figure}
+\srcnote{00:04:30--00:04:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_04_nic_tcp_offload.jpg}
+\caption{更进一步的性能压榨：将 TCP 簿记计算卸载至网卡硬件（如 Intilop TOE；注：微软 TCP Chimney 已弃用）\vtag}
+\label{fig:nic-tcp-offload}
+\end{figure}
+\srcnote{00:04:45--00:05:00}
+
+\begin{importantbox}{主机数据通路减负的三级演进}
+从传统内核双拷贝（NIC $\to$ Kernel $\to$ User），到零拷贝内核旁路（\texttt{netmap} / DPDK 直通 User），再到硬件协议栈卸载（TCP Offload Engine / SmartNIC），核心工程哲学一脉相承：\textbf{消除 CPU 在冗余字节搬运与机械协议簿记上的周期浪费}，让处理器专心服务真正的业务逻辑。
+\end{importantbox}
+
+\subsection{路径三：等待网络时别闲着——非阻塞套接字与每连接派生线程}
+
+网络传输速度远慢于 CPU 运算速度，如果程序傻傻地阻塞在等待网络回包上，宝贵的多核算力便会白白空转。由此引出\textbf{路径三（Approach 3）：在等待网络期间去做其他有用工作！}在经典的 Unix/C 套接字（Socket）编程接口下，主要有两条落地路线（见图~\ref{fig:nonblocking-sockets-c}、图~\ref{fig:spawn-thread-per-conn} 与清单~\ref{lst:socket-async}）：
+\begin{enumerate}
+    \item \textbf{非阻塞套接字（Non-Blocking Sockets）}：默认套接字的 \texttt{recv()} 会把调用线程一直挂起到数据抵达为止；通过 \texttt{fcntl(socket, F\_SETFL, x | O\_NONBLOCK)} 打开非阻塞标志后，一旦当前无数据可读，\texttt{recv()} 立刻返回（$n < 1$），线程随即转去处理其他任务，稍后再回来轮询；
+    \item \textbf{每连接派生独立线程（Spawn a Thread per Connection）}：服务器端常见架构——主循环不断调用 \texttt{accept()} 接收新建立的客户端 TCP 连接，每接纳一个新套接字，便立刻用 \texttt{cilk\_spawn read\_from\_socket(socket)} 派生一个并发任务独立负责该连接的数据读写，即便某个连接暂时无数据而阻塞，主线程与其他连接照样全速运转！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_05_nonblocking_sockets_c.jpg}
+\caption{路径三实现之一：通过 \texttt{fcntl} 设置 \texttt{O\_NONBLOCK} 标志构建非阻塞套接字读取逻辑\vtag}
+\label{fig:nonblocking-sockets-c}
+\end{figure}
+\srcnote{00:07:00--00:07:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_06_spawn_thread_per_conn.jpg}
+\caption{路径三实现之二：服务端主循环调用 \texttt{accept()} 并为每个新连接 \texttt{cilk\_spawn} 独立读写线程\vtag}
+\label{fig:spawn-thread-per-conn}
+\end{figure}
+\srcnote{00:08:30--00:08:45}
+
+\begin{lstlisting}[language=C, caption={C 语言异步/并发网络编程双模式：非阻塞套接字轮询（上）与 Cilk 每连接派生线程（下）}, label={lst:socket-async}]
+/* (A) Non-blocking socket: return immediately if no data is available */
+int x = fcntl(socket, F_GETFL, 0);
+fcntl(socket, F_SETFL, x | O_NONBLOCK);
+char string_read[1500];
+int n = recv(socket, string_read, sizeof(string_read), 0);
+if (n < 1) {
+    // no data available so do something else
+} else {
+    // data is in string_read
+}
+
+/* (B) Server accept loop: spawn a separate Cilk task per TCP connection */
+int sin_size = sizeof(struct sockaddr_in);
+while (1) {
+    int sock = accept(sockfd, (struct sockaddr*) &their_addr, &sin_size);
+    if (sock == -1) {
+        // an error occurred
+    } else {
+        cilk_spawn read_from_socket(sock);
+    }
+}
+\end{lstlisting}
+
+\subsection{本章小结}
+
+主机侧的前三条路径把“减少不必要发包、消灭冗余内存拷贝、隐藏网络 I/O 等待”压榨到了单机极限。然而，一旦数据包离开网卡真正驶入广域互联网，决定用户体验的头号杀手便不再是单机 CPU，而是跨越千里的\textbf{网络往返次数（Round Trips）}——下一节，我们拿起网络界最强解剖刀 Wireshark，亲眼看看一次普通网页访问背后暗藏了多少轮来回折腾！
+
+% ============================================================================
+\section{减少往返时延（Approach 4）：IP 尽力而为模型、Wireshark 抓包与 TCP/TLS 握手解剖}
+\label{sec:protocols-rtt}
+% ============================================================================
+
+\textbf{路径四（Approach 4）：减少往返次数（Reduce the number of round trips!）}——主讲人坦言这是自己最耿耿于怀的网络协议痛点之一。要理解为什么协议里充满了往返，必须先看清整个互联网最底层的共享基石服务模型。
+
+\subsection{IP 尽力而为服务模型与 Wireshark 实机抓包解剖}
+
+整个互联网构建在一个极其朴素的\textbf{网际协议（IP）服务模型}之上（见图~\ref{fig:ip-service-model}）：\textbf{网络将“尽力而为（Best Effort）”地把每个数据报（Datagram / Packet）递送到其报头标明的目的地址。}它与美国邮政体系如出一辙——贴上邮票写好收件与寄件地址扔进邮筒，邮局尽力投递，但既不保证 \textbf{100\%} 必然到达，也不承诺何时到达，更不管丢包、乱序或损坏。所有可靠性与速率控制，都必须由上层的传输控制协议（TCP）自行补齐。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_07_ip_service_model.jpg}
+\caption{互联网底层 IP 尽力而为（Best-Effort）服务模型：不保证 100\% 送达与时延，可靠性由上层 TCP 补齐\vtag}
+\label{fig:ip-service-model}
+\end{figure}
+\srcnote{00:11:00--00:11:15}
+
+正如 MIT 6.172 强调借 \texttt{perf}、Cilksan 透视底层执行一样，网络性能工程师的头号透视利器是抓包分析工具 \textbf{Wireshark}（内置了数百种协议解析器）。Maggs 现场演示了完整排查三步曲：
+\begin{enumerate}
+    \item \textbf{查本机公网地址}：在 Windows 运行 \texttt{ipconfig}（Mac/Linux 用 \texttt{ifconfig} 或 \texttt{ip}），查得笔记本在杜克校园网的 IPv4 地址为 \texttt{152.3.136.127}；
+    \item \textbf{查目标服务器地址}（见图~\ref{fig:nslookup-duke}）：由于 IP 层不认识人类可读域名，可用 \texttt{nslookup} 查询 \texttt{www.cs.duke.edu}（Linux/Mac 可用 \texttt{dig}）经域名系统（DNS）解析，发现它是指向 \texttt{sibyl.cs.duke.edu} 的规范别名（CNAME），对应 IPv4 地址 \texttt{152.3.140.31}；
+    \item \textbf{Wireshark 过滤抓包}（见图~\ref{fig:wireshark-capture}）：设置过滤条件仅保留本机与目标机之间的双向数据包，随即用浏览器访问 \texttt{http://www.cs.duke.edu/\textasciitilde bmm}，整条通信流水线纤毫毕现！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_08_nslookup_duke.jpg}
+\caption{使用 \texttt{nslookup} 解析域名 \texttt{www.cs.duke.edu}：经本地域名服务器返回 CNAME \texttt{sibyl.cs.duke.edu} 与地址 \texttt{152.3.140.31}\vtag}
+\label{fig:nslookup-duke}
+\end{figure}
+\srcnote{00:13:30--00:13:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_09_wireshark_capture.jpg}
+\caption{Wireshark 实机抓包剖析：编号 1202--1204 为 TCP 三次握手（SYN / SYN-ACK / ACK），直至 1221 才发出 HTTP GET 请求\vtag}
+\label{fig:wireshark-capture}
+\end{figure}
+\srcnote{00:17:15--00:17:30}
+
+\begin{knowledgebox}{Wireshark 实战心法：为什么要先写精准的 IP 过滤表达式？}
+现代操作系统在后台无时无刻不在收发海量遥测、更新与广播流量。如果不借助形如 \texttt{(ip.src == A \&\& ip.dst == B) || (ip.src == B \&\& ip.dst == A)} 的过滤器精准锁定目标主机对，真正的业务报文会瞬间被淹没在数千条噪声数据包里。
+\end{knowledgebox}
+
+\subsection{TCP 三次握手防伪造机理与 SSL/TLS 额外往返代价}
+
+细看图~\ref{fig:wireshark-capture} 的抓包记录：客户端真正想发的不过是 1221 号包里那句 \texttt{GET /\textasciitilde bmm HTTP/1.1}，可在这之前，通信双方却不得不先耗费 1202（\texttt{SYN}）、1203（\texttt{SYN-ACK}）、1204（\texttt{ACK}）三个报文完成\textbf{TCP 三次握手（Three-Way Handshake）}（见图~\ref{fig:tcp-three-way-handshake}）！为什么不能在第一个包里直接把 HTTP 请求发过去？
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_10_tcp_three_way_handshake.jpg}
+\caption{TCP 三次握手机理与安全动因：抵御源地址伪造反射攻击，辅以接入网出口过滤（Egress Filtering）防线\vtag}
+\label{fig:tcp-three-way-handshake}
+\end{figure}
+\srcnote{00:21:00--00:21:15}
+
+\begin{warningbox}{为何 TCP 宁可浪费一次往返也要做三次握手？防范源 IP 伪造反射攻击！}
+由于 IP 包头里的“源地址（回邮地址）”可以由发送方随意填写，若服务器收到首包就直接倾泻大量响应数据，攻击者只需把源地址伪造成某个受害者的 IP，就能借服务器之手把海量洪水流量砸向受害者！三次握手强制服务器先发回一个极小的 \texttt{SYN-ACK} 并等待对方原路回传确认 \texttt{ACK}，从而验证双向可达性——伪造源地址的攻击者收不到发往受害者的 \texttt{SYN-ACK}，也就无法完成握手。（注：现代接入网络还普遍部署\textbf{出口过滤 Egress Filtering}，直接丢弃源地址不属于本网段的出站伪造包。）
+\end{warningbox}
+
+屋漏偏逢连夜雨——当今全网早已全面迈向 HTTPS 加密通信，而加密层 \textbf{SSL / TLS}（如今已演进至 TLS 1.3，图~\ref{fig:ssl-tls-handshake} 以经典 SSL 3.0 为例）只能在 TCP 三次握手\textbf{完成之后}才开始工作！客户端先发 \texttt{client hello} 报出支持的密码套件，服务器回传 \texttt{server hello}、数字证书与公钥，客户端验证证书后生成会话密钥用公钥加密回传，双方再交换 \texttt{finish} 校验消息——又平白吞掉数个昂贵的广域往返，才终于轮到真正的网页 \texttt{GET} 请求登场（汇总见表~\ref{tab:handshake-rtts}）！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_11_ssl_tls_handshake.jpg}
+\caption{SSL 3.0 / TLS 安全握手流程：在 TCP 建立后叠加多轮证书验证与会话密钥协商往返，才开始传输加密业务数据\vtag}
+\label{fig:ssl-tls-handshake}
+\end{figure}
+\srcnote{00:23:15--00:23:30}
+
+\begin{table}[H]
+\centering
+\caption{一次典型 HTTPS 网页首包加载前经历的多层协议往返开销拆解}
+\label{tab:handshake-rtts}
+\small
+\begin{tabular}{@{}p{2.6cm}p{3.4cm}p{4.0cm}p{3.8cm}@{}}
+\toprule
+\textbf{协议阶段} & \textbf{核心报文交互} & \textbf{核心职责} & \textbf{延迟与优化方向} \\
+\midrule
+DNS 解析 & 递归/迭代查询 $\to$ IP & 人类域名转 IPv4/IPv6 地址 & 多级分层 TTL 缓存命中可摊薄至近零 \\
+TCP 三次握手 & \texttt{SYN} $\to$ \texttt{SYN-ACK} $\to$ \texttt{ACK} & 同步序列号、防源地址伪造攻击 & 至少耗 1 RTT；可用 TCP Fast Open / 连接复用 \\
+SSL / TLS 握手 & Hello / 证书 / 密钥交换 / Finish & 认证服务器身份、协商对称会话密钥 & SSL 3.0/TLS 1.2 耗 2 RTT；TLS 1.3 / QUIC 压缩至 0--1 RTT \\
+HTTP 业务交互 & \texttt{GET} $\to$ HTML / 慢启动分段 & 真正获取用户请求的网页内容 & 受 TCP 慢启动制约，20 KB 往往仍需多轮 RTT \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+Wireshark 抓包赤裸裸地揭示了协议往返的残酷代价：还没发出一字节业务内容，TCP 握手与 TLS 密钥协商就已吃掉多轮跨越半个地球的往返。既然物理光速无法违背、短时间内又难以推翻全部存量协议，有没有办法把“千里之外的握手与数据”直接搬到用户家门口？下一节，Maggs 将亲自讲述他与 MIT 团队创立 \textbf{Akamai CDN} 的传奇工程史！
+
+% ============================================================================
+\section{把数据推到用户眼前（Approach 5 上）：商业动机与 Akamai 两级 DNS 调度引擎}
+\label{sec:cdn-dns}
+% ============================================================================
+
+既然跨越远距离必然受制于光速且沿途故障点剧增，最直接的破局之道就是\textbf{路径五（Approach 5）：把数据或服务搬到离用户更近的地方（Move the data or service closer to the user!）}——这正是二十余年前从 MIT 诞生的内容分发网络巨头 \textbf{Akamai Technologies}（Maggs 曾任创始工程负责人）的核心使命。
+
+\subsection{延迟就是真金白银：电商转化率曲线与 37 Tbps 游戏峰值冲击}
+
+为什么全球各大网站愿意花重金购买 CDN 加速服务？两大铁打的商业驱动力直击要害：
+\begin{enumerate}
+    \item \textbf{页面加载时间（PLT）直接决定电商营收}（见图~\ref{fig:plt-conversion-rate}）：无论桌面端、手机端还是平板端，当页面在 \textbf{2 秒}以内完成渲染时，访客购买商品的\textbf{转化率（Conversion Rate）}可达约 2\%--\textbf{3\%} 的高点；一旦超过 2 秒，转化率便断崖式滑坡！不仅 Akamai，Amazon、Google、Microsoft 均在各自搜索与电商场景中反复验证了“降延迟 = 涨营收”的铁律；
+    \item \textbf{按需弹性承接极端突发流量}（见图~\ref{fig:fortnite-37tbps}）：热门游戏《堡垒之夜（Fortnite）》2018 年某次新赛季（Season）更新发布当天，单日引爆了惊人的 \textbf{37 Tbps} 下载峰值带宽，次日流量随即回落！没有任何内容厂商愿意自建一套平时闲置、只为扛住一年几次 37 Tbps 洪峰的庞大机房；租用 CDN 让基础设施成为可替代弹性资源（当然，主讲人也幽默点破：一旦内容商放弃自建，也就从此深度绑定、再也离不开 CDN 了）。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_12_plt_conversion_rate.jpg}
+\caption{页面加载时间（PLT）对电商转化率的残酷影响：2 秒内可达 2\%--3\% 转化率，超时后跨终端急剧坠落\vtag}
+\label{fig:plt-conversion-rate}
+\end{figure}
+\srcnote{00:26:45--00:27:00}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_13_fortnite_37tbps.jpg}
+\caption{极端脉冲流量案例：《堡垒之夜》新赛季发布单日冲破 37 Tbps 下载峰值，凸显 CDN 弹性卸载价值\vtag}
+\label{fig:fortnite-37tbps}
+\end{figure}
+\srcnote{00:28:15--00:28:30}
+
+\subsection{从 URL 改写到 16 步两级 DNS 调度与分层 TTL 缓存}
+
+Akamai 早期接管网页静态大对象（图片、媒体文件）的接入方式优雅得令人拍案叫绝：网站（如 \texttt{www.xyz.com}）无需大改后端，只需把 HTML 源码中嵌图链接的域名改写成指向加速子域的 ARL（如 \texttt{http://ak.xyz.com/logo.gif}，见图~\ref{fig:arl-embedded-delivery}），并在自身 DNS 里配置一条 CNAME 别名指向 Akamai 域（如 \texttt{a212.g.akamai.net}），剩下的全球调度魔法全部交由 \textbf{Akamai 两级 DNS 解析系统}完成（源自 MIT 数学教授 Tom Leighton 与在 9/11 悲剧中不幸遇难的博士生 Danny Lewin 共同撰写的奠基专利，见图~\ref{fig:akamai-dns-resolution}）：
+\begin{enumerate}
+    \item 浏览器先查本地缓存与操作系统，未命中则向所属机构（如 MIT 校园网）的\textbf{本地域名服务器（Local Name Server）}发起查询 \texttt{ak.xyz.com}（步骤 1--3）；
+    \item 本地 DNS 经 Verisign 管理的 \texttt{.com} 顶级域找到 \texttt{xyz.com} 权威服务器，获得别名指向 \texttt{a212.g.akamai.net}（步骤 4--7）；
+    \item 本地 DNS 再查 \texttt{.net} 找到 \textbf{Akamai 高层 DNS 服务器（High-Level DNS）}（步骤 8--11）：高层 DNS 根据请求来自哪个网段（例如 MIT 校园网），\textbf{为该用户选定距离最近的边缘集群（Select Cluster）}（例如部署在 MIT 校园网内部的机群），返回负责管理该集群的底层 DNS 地址；
+    \item 本地 DNS 向\textbf{Akamai 底层 DNS 服务器（Low-Level DNS）}查询（步骤 12--13）：底层 DNS 精确掌握本集群内哪台具体物理机缓存了编号 \texttt{212} 的客户内容且负载健康，\textbf{在集群内挑选最优单机（Select Servers within Cluster）}，返回其 IP 地址，浏览器随即就近高速拉取图片（步骤 14--16）！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_14_arl_embedded_delivery.jpg}
+\caption{Akamai 嵌入式静态对象加速接入：仅需将 HTML 中的图片域名改写为 \texttt{ak.xyz.com} 即可透明分流至边缘\vtag}
+\label{fig:arl-embedded-delivery}
+\end{figure}
+\srcnote{00:30:00--00:30:15}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_15_akamai_dns_resolution.jpg}
+\caption{全讲核心技术图——Akamai 16 步两级 DNS 解析架构：高层选集群、底层选单机，将用户精准导流至最近边缘节点\vtag}
+\label{fig:akamai-dns-resolution}
+\end{figure}
+\srcnote{00:37:15--00:37:30}
+
+\begin{importantbox}{16 步折腾七八个往返，为何反而比直连更快？分层 TTL 缓存揭秘！}
+刚刚才痛批“往返是性能公敌”，图~\ref{fig:akamai-dns-resolution} 里却画出了密密麻麻 16 条箭头！课堂上同学一语道破天机——\textbf{DNS 分层生存时间（TTL）缓存}：
+\begin{itemize}
+    \item \textbf{顶层稳定记录（TTL $\approx$ 1 天）}：Verisign 权威指向及 \texttt{ak.xyz.com $\to$ a212.g.akamai.net} 的 CNAME 映射几乎不变，全 MIT 校园每天仅需查一次，由本地 DNS 共享给数万名师生；
+    \item \textbf{高层集群选址（TTL $\approx$ 20 分钟）}：MIT 用户映射到 MIT 边缘集群的记录每 20 分钟只需刷新一次；
+    \item \textbf{底层单机调度（极短 TTL）}：唯独底层选机记录设为极短 TTL（通常数十秒），以便秒级应对突发流量洪峰（Flash Crowds）或单机宕机——而且这台底层 DNS 服务器就\textbf{与内容服务器同机柜部署在本地边缘集群内}，查询耗时微乎其微！
+\end{itemize}
+\end{importantbox}
+
+\subsection{本章小结}
+
+借助两级 DNS 调度与分级 TTL 缓存，Akamai 把静态网页对象稳稳送进了用户身边的接入网机房。然而两个更深层的问题紧随而来：面对全球成千上万个没法直接放进机柜的外部网络，Akamai 怎么实时知道哪个集群离谁最近？对于无法缓存的个性化动态网页，CDN 还能加速吗？下一节给出硬核答案。
+
+% ============================================================================
+\section{全球边缘测量与全站交付（Approach 5 下）：核心节点缩减、Split-TCP 与覆盖网络}
+\label{sec:akamai-measurement}
+% ============================================================================
+
+把服务器直接塞进 MIT 校园网属于“不费脑子的送分题（No-brainer）”；可全球互联网由数万个自治系统构成，绝大多数终端用户所在的接入网并没有部署边缘机柜。Akamai 依靠一套全天候运转的\textbf{广域主动测量系统（Wide-Area Active Measurement）}解决“为任意用户实时选出最优集群”的难题。
+
+\subsection{从 50 万域名服务器缩减至 3 万核心节点（Core Points）}
+
+如果让全球数百个边缘集群每隔几秒就去探测全网数十亿终端用户，测量流量自己就会把互联网淹没。Akamai 团队发现了一条极其优雅的互联网拓扑压缩规律（见图~\ref{fig:core-points-measurement} 与图~\ref{fig:identifying-core-points}）：
+\begin{enumerate}
+    \item 每晚统计过去 24 小时向 Akamai 发起查询最多的前 \textbf{500,000} 台本地域名服务器，从约 20 个全球探测点对每台执行路由追踪（\texttt{traceroute}）；
+    \item 寻找多条追踪路径汇聚分叉的边界路由器——称为\textbf{核心节点（Core Point $X$）}，它恰好横跨互联网骨干核心与边缘接入网的交界处（数据包穿过 $X$ 进入接入网后 Akamai 已无从控制，故测到 $X$ 即是最精准且充分的边界）；
+    \item 经此归并，\textbf{500,000 台域名服务器瞬间浓缩为仅约 30,000 个核心节点}（覆盖全网超 \textbf{99\%} 用户负载），其中最头部的 \textbf{7,000 个核心节点就承载了高达 \textbf{95\%} 的全球终端用户负载！}全天候只需从邻近十几个集群持续向这些核心节点发送轻量 \texttt{ping}，综合衡量\textbf{延迟、丢包率与带宽成本}三项权重，即可毫秒级动态更新全球调度地图！
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_16_core_points_measurement.jpg}
+\caption{广域主动测量拓扑抽象：通过 \texttt{traceroute} 路径交汇点识别横跨核心网与接入网边界的核心节点 $X$\vtag}
+\label{fig:core-points-measurement}
+\end{figure}
+\srcnote{00:40:30--00:40:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_17_identifying_core_points.jpg}
+\caption{互联网粒度的惊人压缩：50 万域名服务器归并为 30,000 个核心节点，头部 7,000 节点即覆盖 95\% 用户负载\vtag}
+\label{fig:identifying-core-points}
+\end{figure}
+\srcnote{00:41:30--00:41:45}
+
+这套测量与调度引擎撑起了一座体量空前的全球边缘平台（见图~\ref{fig:akamai-platform-stats} 与表~\ref{tab:akamai-scale-arch}）：部署超过 \textbf{240,000} 台服务器（主讲人口播约 25 万台）、横跨 \textbf{1,700+} 运营商网络与 \textbf{3,300+} 物理机房、遍布 \textbf{130+} 国家与 \textbf{750+} 城市，服务 \textbf{130,000+} 域名（囊括全部前 20 大全球电商、前 30 大传媒娱乐、20 大银行中的 16 家及所有主流杀毒厂商），日均峰值带宽突破 \textbf{100+ Tbps}、触达 \textbf{6 亿+} 独立 IPv4（以及移动网更庞大的 IPv6）地址、单日处理超 \textbf{3 万亿}次请求并沉淀 \textbf{260+ TB} 压缩日志！主讲人还分享了一条有趣的商业洞见：虽然流媒体视频和软件下载占掉了网络中绝大多数总字节，但由于对延迟不敏感、技术壁垒低，反而利润率微薄；真正高毛利的业务恰恰是那些对毫秒延迟极度敏感的电商与动态应用加速。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_18_akamai_platform_stats.jpg}
+\caption{Akamai 全球边缘平台规模一览：24 万+ 服务器、100+ Tbps 峰值、日均 3 万亿+ 请求与全球头部客户覆盖\vtag}
+\label{fig:akamai-platform-stats}
+\end{figure}
+\srcnote{00:43:45--00:44:00}
+
+\subsection{迈向全站交付（Full-Site Delivery）：Split-TCP、覆盖网络与安全权衡}
+
+面对不能直接缓存的个性化动态页面（例如网银账户页面），CDN 同样大有可为——这就是近年来席卷头部的\textbf{全站交付（Full-Site Delivery）}模式（见图~\ref{fig:full-site-delivery}）：Alexa 全球前 500 大网站中已有 \textbf{88} 家将首页的每一字节都交由 Akamai 边缘服务器代理中转。哪怕内容必须实时回源站生成，多绕一层边缘节点反而能大幅提速并加固安全，秘诀有三：
+\begin{enumerate}
+    \item \textbf{分段 TCP/TLS 优化（Split-TCP/TLS）}：浏览器原本需要跨越半个地球与源站完成 TCP 三次握手和 TLS 密钥协商；现在改由用户与\textbf{近在咫尺的边缘节点}极速完成短距握手，而边缘节点与源站之间早已预先建好\textbf{持久化（Persistent）TCP/TLS 长连接隧道}，数据抵达边缘即可零握手直发源站！
+    \item \textbf{覆盖网络绕路（Overlay Detour Routing）}：当默认公网路径发生拥塞或路由震荡时，边缘节点可通过另一台中继边缘节点构造更快的覆盖路径绕过故障区；
+    \item \textbf{边缘 DDoS 安全清洗}：全站所有入站流量必先流经庞大的边缘集群，恶意攻击流量在抵达脆弱的源站机房之前就被就地拦截丢弃。
+\end{enumerate}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_19_full_site_delivery.jpg}
+\caption{全站交付架构（覆盖 88/500 Alexa 头部站点）：边缘短距 Split-TCP/TLS 终止、持久化回源连接与覆盖网络绕路\vtag}
+\label{fig:full-site-delivery}
+\end{figure}
+\srcnote{00:47:15--00:47:30}
+
+\begin{knowledgebox}{互联网广域路由的“肮脏小秘密”：BGP 选路压根不看性能！}
+为什么通过另一台边缘节点“多绕一跳”反而可能比直连更快？Maggs 揭露了广域网路由协议（BGP）的一个鲜为人知的真相：\textbf{公网广域选路协议报文里根本没有衡量延迟或丢包的性能字段！}运营商之间的路径选择几乎完全由商业结算成本（最小化过路费）驱动，因此公网默认路径常常绕远路或挤在廉价拥堵链路上。CDN 覆盖网络靠实时探针测出更快路径绕行，正是专治成本导向路由的良药。
+\end{knowledgebox}
+
+\begin{warningbox}{全站交付的架构与信任代价：私钥托付给 CDN 边缘}
+享受 Split-TCP/TLS 加速与 DDoS 防护的前提是让边缘节点替源站终止加密连接——这意味着客户（哪怕是全球顶级银行）必须把主域名 DNS 控制权乃至 \textbf{TLS 证书私钥}交由 Akamai 托管！正如主讲人直言，从密码学视角看，CDN 边缘成为了一个持有全部合法凭证、外部无法察觉的“合法中间人”，因此边缘平台自身的纵深安全与合规审计至关重要。
+\end{warningbox}
+
+\begin{table}[H]
+\centering
+\caption{Akamai 全球边缘平台规模指标与全站交付（Full-Site Delivery）核心机理汇总表}
+\label{tab:akamai-scale-arch}
+\small
+\begin{tabular}{@{}p{3.0cm}p{4.6cm}p{6.2cm}@{}}
+\toprule
+\textbf{维度} & \textbf{实测 / 平台规模数据} & \textbf{核心工程机理与意义} \\
+\midrule
+核心节点测量压缩 & 50 万域名服务器 $\to$ 3 万核心节点（7 千占 95\%、3 万占 $>99\%$） & 锁定骨干与接入交界路由器 $X$，使全球持续主动测绘开销可控 \\
+边缘基础设施规模 & 24 万+ 服务器、1,700+ 网络、3,300+ 机房、130+ 国家 & 就近接入终端用户，压低最后几跳延迟并承接超大规模洪峰 \\
+日均处理吞吐 & 100+ Tbps 峰值、6 亿+ IPv4、3 万亿+ 请求、260+ TB 日志 & 相当于每天为全球每人服务 300--500 次网络请求 \\
+全站交付（88/500） & Split-TCP/TLS + 覆盖网络 + 边缘安全清洗 & 就近终结握手消除长距 RTT 惩罚，绕过低效 BGP 成本路由并拦截攻击 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{本章小结}
+
+Akamai 用全球边缘集群、3 万核心节点测绘与 Split-TCP 把“在既有互联网之上做极致优化”推向了巅峰。可 Maggs 紧接着抛出了一个更加大胆的科学家之问：\textbf{既然物理光速已经明晃晃摆在那里，我们为什么一定要忍受现行互联网的龟速？能不能干脆把网络本身改造成接近真空光速的“光速互联网”？}下一节，让我们从一次惊人的 35 倍延迟实测开启本讲最富科幻色彩的后半程！
+
+% ============================================================================
+\section{让网络本身提速（Approach 6 上）：光速基准测量与 35 倍延迟膨胀诊断}
+\label{sec:c-latency-gap}
+% ============================================================================
+
+前五条路径都是把“现有互联网”当作既定黑盒来做外围优化；现在进入\textbf{路径六（Approach 6）：让网络本身变得更快（Make the network faster!）}——源于 Maggs 与合作者（原 UIUC 博士生、现 ETH Zurich 教授 Ankit Singla 等）历时五年推进的\textbf{“光速互联网（Internet at the Speed of Light）”}前沿研究项目。
+
+\subsection{从 23 倍到全球中位 35 倍：互联网究竟比光速慢了多少？}
+
+一切始于 Ankit Singla 在伊利诺伊州厄巴纳（Urbana）做的一场极简实机实验（见图~\ref{fig:oatmeal-experiment}）：他用 \texttt{wget} 从位于俄勒冈州波特兰（Portland）的网站 \texttt{theoatmeal.com} 下载区区 \textbf{20 KB} 网页，并向其服务器 IP \texttt{208.70.160.53} 发送一次 \texttt{ping}。两地往返地理直线距离为 \textbf{5700 km}，按真空光速 $c \approx 3 \times 10^5\text{ km/s}$ 计算，理想单次光速往返（$c$-latency）只需 \textbf{19 ms}！然而实测结果却令人大跌眼镜：\texttt{ping} 耗了 \textbf{55 ms}，而抓完那微不足道的 20 KB 竟足足耗了 \textbf{430 ms}！
+\begin{equation}
+\label{eq:c-latency-oatmeal}
+T_c = \frac{2 d}{c} = \frac{5700\text{ km}}{3 \times 10^5\text{ km/s}} = 19\text{ ms}, \qquad
+\frac{T_{\text{ping}}}{T_c} = \frac{55}{19} \approx 2.9\times, \qquad
+\frac{T_{\text{fetch}}}{T_c} = \frac{430}{19} \approx 23\times.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $2d = 5700\text{ km}$ 为厄巴纳至波特兰往返直线距离，$c$ 为真空光速，$T_c = 19\text{ ms}$ 为物理极限单次往返时延；
+    \item $T_{\text{ping}} = 55\text{ ms}$ 约达光速基准 3 倍，而抓取 20 KB 的 $T_{\text{fetch}} = 430\text{ ms}$ 更暴涨至光速基准的 \textbf{23 倍}！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_20_oatmeal_experiment.jpg}
+\caption{路径六开场实验：厄巴纳访问波特兰 \texttt{theoatmeal.com}（20 KB 耗时 430 ms vs 光速 19 ms），延迟膨胀高达 23 倍\vtag}
+\label{fig:oatmeal-experiment}
+\end{figure}
+\srcnote{00:49:45--00:50:00}
+
+这绝非个案！Singla 随后动用分布在全球 \textbf{186} 个地点的 PlanetLab 研究节点，抓取了 \textbf{103} 个国家各自前 500 大热门网站（共计 \textbf{28,000} 个不同站点）的前 20 KB HTML（见图~\ref{fig:alexa-top500-cdf}）。累积分布曲线（CDF）给出了一个令人汗颜的全球数字：\textbf{下载 20 KB 网页的中位耗时高达单次真空光速往返的 \textbf{35} 倍！}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_21_alexa_top500_cdf.jpg}
+\caption{全球 186 节点抓取 103 国 28,000 热门网站前 20 KB 的 CDF 曲线：中位耗时达到光速单程往返的 35 倍\vtag}
+\label{fig:alexa-top500-cdf}
+\end{figure}
+\srcnote{00:51:30--00:51:45}
+
+\begin{importantbox}{30 毫秒“瞬时感知”红利：只需 7 座数据中心即可让全人类告别延迟！}
+有人会质疑：“我刷高清视频挺流畅，网速难道还不够快吗？”视频流靠缓冲隐藏延迟，可\textbf{远程音乐合奏}（如开场 Zoom 合唱生日歌 3 秒惨烈错拍）、\textbf{竞技游戏与 VR 交互}却对往返延迟寸土必争！人因实验证明：当鼠标点击到屏幕响应的闭环时间压缩在 \textbf{30 ms}（约 33 Hz 下的 1 帧）以内时，人脑完全无法将其与 0 ms 本地响应区分——\textbf{感觉就像“瞬间发生”}！
+
+如果建成接近光速的互联网，30 ms 往返能覆盖多远？图~\ref{fig:us-30ms-coverage-map} 给出震撼答案：\textbf{只需在美国北达科他州放 1 座服务器，就能将几乎整个美国本土（除夏威夷、关岛与部分阿留申群岛外）全部纳入 30 ms 瞬时感知圈！放眼全球，仅仅 7 座数据中心就足以让地球上每一个人享受 30 ms 无感瞬时访问！}
+\end{importantbox}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_22_us_30ms_coverage_map.jpg}
+\caption{30 ms 光速瞬时感知覆盖图：若建成光速互联网，北达科他州单座数据中心即可瞬时覆盖几乎全美本土\vtag}
+\label{fig:us-30ms-coverage-map}
+\end{figure}
+\srcnote{00:56:00--00:56:15}
+
+\subsection{35 倍膨胀从何而来？单次往返 3.2 倍 \texorpdfstring{$\times$}{x} 协议约 11 次往返}
+
+这触目惊心的 35 倍光速延迟膨胀究竟由哪两股罪魁祸首叠加而成？通过交叉分析 \texttt{ping} 与 TCP 握手抓包数据（见图~\ref{fig:single-rtt-inflation}），研究团队给出了极为清爽的乘法分解公式：
+\begin{equation}
+\label{eq:inflation-decomp}
+\text{Inflation}_{\text{total}}
+\;\approx\;
+\underbrace{\text{Inflation}_{\text{RTT}}}_{\approx\,3.2\times}
+\;\times\;
+\underbrace{N_{\text{RTT}}}_{\approx\,11\text{ 次往返}}
+\;\approx\; 35\times,
+\qquad
+v_{\text{fiber}} \approx \frac{c}{1.5}.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $N_{\text{RTT}} \approx 11$ 源自高层协议层层叠叠的往返（TCP 三次握手、TCP 慢启动把区区 20 KB 的 10--15 个数据包拆成多轮试探发包，再叠加 TLS 握手；工业界正借助 Google 推动的 \textbf{QUIC}、\textbf{TCP Fast Open} 及 \textbf{TLS 1.3} 会话票据缓存持续压缩此项）；
+    \item $\text{Inflation}_{\text{RTT}} \approx \text{\textbf{3.2}}$ 是\textbf{单次往返自身的物理与路由膨胀中位数}（一条极实用的广域经验法则：有线公网单次 RTT 通常约等于真空光速往返的 3 倍）：一方面，光在玻璃光纤中的传播速度 $v_{\text{fiber}}$ 天生比真空慢 \textbf{1.5 倍}；另一方面，地下光缆只能顺着公路/铁路曲折敷设而非直线，外加 BGP 按商业成本绕远选路，再度放大 2 倍有余！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_23_single_rtt_inflation.jpg}
+\caption{单次往返 3.2 倍膨胀根因诊断：玻璃光纤比真空慢 1.5 倍、光缆偏离直线路径及 BGP 非最短路选路\vtag}
+\label{fig:single-rtt-inflation}
+\end{figure}
+\srcnote{00:57:45--00:58:00}
+
+\subsection{本章小结}
+
+把 35 倍延迟膨胀精准拆成“高层协议约 11 轮往返 $\times$ 物理与路由 3.2 倍慢速”之后，软件协议层（QUIC / TLS 1.3）负责砍掉前者，而物理底层如何把 3.2 倍压缩到趋近 1.0 倍？下一节，我们看看华尔街高频交易员如何用微波铁塔在陆地上硬生生跑出 \textbf{99\% 光速}，以及如何将它推广成覆盖全美的光速骨干网！
+
+% ============================================================================
+\section{陆基光速互联网：高频交易微波中继、菲涅耳区公式与全美铁塔骨干规划}
+\label{sec:microwave-backbone}
+% ============================================================================
+
+要摆脱玻璃光纤天生慢 1.5 倍的折射率枷锁，物理上只有一个出路：\textbf{把电磁波从玻璃里请出来，让它沿着两地间最直的测地线在空气或太空中传播！}
+
+\subsection{纽约--芝加哥高频交易专网演进：1.4 毫秒决定生死}
+
+这条看似疯狂的设想早已被华尔街高频交易（HFT）机构用真金白银变成了现实！由于芝加哥商品期货与纽约金融市场之间存在毫秒级价差套利（赢者通吃，晚到 1 毫秒颗粒无收），两大金融中心之间上演了一场惊心动魄的四代低延迟专网军备竞赛（见图~\ref{fig:nyc-chicago-hft} 与表~\ref{tab:hft-nyc-chicago}）：
+\begin{itemize}
+    \item 1980 年代中期的传统地下光缆迂回约 1,000 英里，往返需 \textbf{14.5 ms} 以上；
+    \item 2010 年 8 月 \textbf{Spread Networks} 耗巨资爆破山体拉直地下光缆至 825 英里，将往返压低到 \textbf{13.1 ms}——仅仅快了区区 \textbf{1.4 ms}，便瞬间抢光老光缆全部高频客户；
+    \item 2012 年 7 月 \textbf{McKay Brothers} 彻底弃用光纤，每隔约 50 km 架设点对点\textbf{空气微波中继塔（Microwave Relay）}，借空气中接近真空的传播速度与 744 英里近直线路径一举将往返砍至 \textbf{9 ms}，后续持续拉直并减塔（如 Tradeworx 约 731 英里估算 \textbf{8.5 ms}），已直逼 \textbf{\textbf{99\%} 真空光速}！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_24_nyc_chicago_hft.jpg}
+\caption{纽约--芝加哥高频交易专网四代演进：从传统光缆 14.5 ms、Spread 拉直光缆 13.1 ms，到 McKay/Tradeworx 微波直连 9--8.5 ms\vtag}
+\label{fig:nyc-chicago-hft}
+\end{figure}
+\srcnote{00:59:30--00:59:45}
+
+\begin{table}[H]
+\centering
+\caption{纽约--芝加哥高频交易低延迟专网四代演进对比（源自 Slide 42 / \texttt{[wired.com]}）}
+\label{tab:hft-nyc-chicago}
+\small
+\begin{tabular}{@{}p{2.9cm}p{2.9cm}p{2.2cm}p{2.3cm}p{3.5cm}@{}}
+\toprule
+\textbf{专网名称} & \textbf{传输介质} & \textbf{建成时间} & \textbf{路径长度} & \textbf{往返时延（RTT）} \\
+\midrule
+Original Cable & 传统地下光缆 & 1980s 中期 & $\sim 1{,}000$ 英里 & $\ge 14.5$ ms \\
+Spread Networks & 拉直地下光缆 & 2010 年 8 月 & 825 英里 & 13.1 ms（快 1.4 ms 即通吃） \\
+McKay Brothers & 空气点对点微波 & 2012 年 7 月 & 744 英里 & 9 ms（迭代后达 99\% 光速） \\
+Tradeworx & 更直空气微波 & 2012 年冬 & $\sim 731$ 英里 & 8.5 ms（估算） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{knowledgebox}{周六科研实测揭秘：当微波路线太直，竟会出现“越塔串扰”！}
+由于周六全球金融市场休市，McKay Brothers 慷慨地向 Maggs 的科研团队开放了周六专网实验权限。实测中除了摸清恶劣天气衰减规律外，还发现了一个常人绝难料到的物理现象：\textbf{当一串微波铁塔排得笔直以追求最短距离时，第 $k$ 座塔发往第 $k+1$ 座塔的波束竟可能顺着直线继续穿透飞跃，直接干扰第 $k+2$ 座塔的接收！}因此，每一跳的发射功率与频段都必须经过极度精细的调校。
+\end{knowledgebox}
+
+\subsection{菲涅耳区净空公式与全美 3,000 座现成铁塔光速骨干规划}
+
+要想判断任意两座铁塔之间能否架设有效微波链路，必须满足严格的无线电视线净空条件——不仅要避开山峦树木，还必须考虑\textbf{菲涅耳区（Fresnel Zone）椭球半径}与\textbf{地球曲率隆起}（见图~\ref{fig:fresnel-zone-hops}）：
+\begin{equation}
+\label{eq:fresnel-earth}
+h_{\text{Fres}} \;\simeq\; 8.7\text{ m} \left(\frac{D}{1\text{ km}}\right)^{1/2} \left(\frac{f}{1\text{ GHz}}\right)^{-1/2},
+\qquad
+h_{\text{Earth}} \;\simeq\; \frac{1\text{ m}}{50 K} \left(\frac{D}{1\text{ km}}\right)^2.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $D$ 为相邻两座微波塔间距离（工程约束 $D \le 100\text{ km}$），$f$ 为工作载波频率（典型值 $f = 11\text{ GHz}$）；
+    \item $h_{\text{Fres}}$ 为第一菲涅耳区所需无遮挡净空半宽，$h_{\text{Earth}}$ 为两塔中点处的地球曲率等效隆起高度，其中 $K = 1.3$ 为考虑大气折射效应的等效地球半径因子。
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_25_fresnel_zone_hops.jpg}
+\caption{微波可行跳段物理判据：菲涅耳区净空高度 $h_{\text{Fres}}$ 与大气折射修正后的地球曲率隆起公式 $h_{\text{Earth}}$\vtag}
+\label{fig:fresnel-zone-hops}
+\end{figure}
+\srcnote{01:01:45--01:02:00}
+
+有了这套精准物理模型，Maggs 团队进一步向全国发起挑战：\textbf{不新建任何一座铁塔，能否仅租用全美现成蜂窝信号塔，为全美搭建一张光速低延迟骨干网？}（见图~\ref{fig:us-backbone-inputs}、图~\ref{fig:us-100gbps-microwave-map} 与图~\ref{fig:us-stretch-over-los}）。规划算法综合了四大数据源：覆盖全美 \textbf{85\%} 人口的 \textbf{120} 个最大人口中心（注：主讲人口播顺口提到 200，以课件 Slide 45 精确标注的 120 为准）、FCC 与铁塔公司（American Towers、Crown Castle 等）全美铁塔坐标库、NASA 全球高程地形数据以及 InterTubes 地下光缆地图，从 \textbf{12,080} 座候选塔中筛选出 \textbf{261,019} 条可行微波候选链路，并用经典\textbf{引力流量模型（Gravity Model）}估算城市对之间的通信需求：
+\begin{equation}
+\label{eq:gravity-traffic}
+T_{ij} \;\propto\; P_i \cdot P_j,
+\qquad
+\text{全美骨干加权拉伸比：}\;
+50\%:\; 1.05\times,\quad
+95\%:\; 1.19\times,\quad
+99\%:\; 1.38\times.
+\end{equation}
+其中：
+\begin{itemize}
+    \item $P_i, P_j$ 为城市中心 $i, j$ 的人口规模，$T_{ij}$ 为两地间的估算流量权重；
+    \item 在仅调用 \textbf{3,000} 座现成铁塔、提供 \textbf{100 Gbps} 总聚合容量（局部热点靠并行双/三链路扩宽，极少数沙漠/佛州空缺段回退光纤）的规划方案下，按引力矩阵加权的延迟相对直线光速拉伸比中位数低至 \textbf{1.05$\times$}，99 分位也仅 \textbf{1.38$\times$}！（当然，微波带宽远不及光纤，故其定位是专为延迟敏感小流量服务的“光速快车道”。）
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_26_us_backbone_inputs.jpg}
+\caption{全美光速微波骨干网规划算法输入：120 个人口中心（85\% 人口）、FCC 铁塔库、NASA 地形与 261,019 条候选链路\vtag}
+\label{fig:us-backbone-inputs}
+\end{figure}
+\srcnote{01:03:30--01:03:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_27_us_100gbps_microwave_map.jpg}
+\caption{利用 3,000 座现成铁塔规划的 100 Gbps 全美微波骨干拓扑（含双/三倍并行扩容路径及少量光纤兜底段）\vtag}
+\label{fig:us-100gbps-microwave-map}
+\end{figure}
+\srcnote{01:04:30--01:04:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_28_us_stretch_over_los.jpg}
+\caption{全美微波骨干相对视线光速的加权延迟拉伸比：中位数仅 1.05 倍、95 分位 1.19 倍、99 分位 1.38 倍\vtag}
+\label{fig:us-stretch-over-los}
+\end{figure}
+\srcnote{01:04:45--01:05:00}
+
+\subsection{本章小结}
+
+陆地上借现成铁塔与空气微波即可把广域延迟压缩至光速的 1.05 倍；可大西洋与太平洋上没法竖起 50 公里一座的铁塔！跨越茫茫大洋时，人类又该如何击败海底光缆？下一节，我们抬头望向近地太空与万米高空的客机航线。
+
+% ============================================================================
+\section{跨洋光速前沿：低轨卫星星座（Starlink）、在途客机中继与费曼的警示}
+\label{sec:leo-airplanes}
+% ============================================================================
+
+跨越万里大洋时，传统海底光缆既逃不掉 1.5 倍玻璃折射率减速，也逃不掉避开海沟与地质断层的绕路。Maggs 展示了两种跳出陆基框架、向太空与平流层借道的惊艳方案。
+
+\subsection{地球同步轨道（GEO）vs 低轨星链（LEO Starlink）跨洋对决}
+
+传统广播电视卫星悬停在赤道上方约 20,000 英里高的\textbf{地球同步轨道（Geosynchronous Orbit，GEO）}，光是信号上去再下来一个来回就吃掉 \textbf{240 ms}（见图~\ref{fig:geo-vs-leo-satellites}）——对低延迟交互完全不可接受！而以 SpaceX \textbf{Starlink} 为代表的\textbf{低地球轨道（Low-Earth Orbit，LEO）巨型星座}（见图~\ref{fig:starlink-constellation}）将卫星压低至数百公里高度，上下行总路程仅约 1,000 km，单次天地往返额外开销骤降至仅 \textbf{7--8 ms}！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_29_geo_vs_leo_satellites.jpg}
+\caption{卫星轨道高度与延迟悬殊对比：地球同步轨道（GEO）往返约 240 ms，而低地球轨道（LEO）仅需约 7--8 ms\vtag}
+\label{fig:geo-vs-leo-satellites}
+\end{figure}
+\srcnote{01:06:30--01:06:45}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_30_starlink_constellation.jpg}
+\caption{SpaceX Starlink 低轨卫星星座全球覆盖构型（除南北极外提供全球连续近地卫星接力）\vtag}
+\label{fig:starlink-constellation}
+\end{figure}
+\srcnote{01:07:15--01:07:30}
+
+尽管 2020 年录课当时的早期 Starlink 仍需将信号落地地面站走光纤中转，但一旦未来全面部署\textbf{星间太空激光链路（Inter-Satellite Laser Links）}，数据包就能在太空中以真正 100\% 真空光速横跨大洋！图~\ref{fig:dc-frankfurt-cdf} 给出了华盛顿特区至德国法兰克福跨大西洋链路的严谨仿真对比：
+\begin{equation}
+\label{eq:dc-frankfurt-limits}
+\begin{aligned}
+T_c\,(22\text{ ms}) &\;<\; T_{\text{LEO}(30^2\text{--}50^2)} \;<\; T_{\text{fiber,straight}}\,(33\text{ ms}) \\[4pt]
+&\;<\; T_{\text{Hibernia}}\,(36\text{ ms}) \;<\; T_{\text{Internet}}\,(47\text{ ms}) \;\ll\; T_{\text{GEO}}\,(240\text{ ms}).
+\end{aligned}
+\end{equation}
+其中：
+\begin{itemize}
+    \item $T_{\text{Internet}} = 47\text{ ms}$ 为公网实测往返延迟，$T_{\text{Hibernia}} = 36\text{ ms}$ 为金融高频交易租用的昂贵跨洋专缆 Hibernia 延迟，$T_{\text{fiber,straight}} = 33\text{ ms}$ 为大圆直线光纤的物理极限，$T_c = 22\text{ ms}$ 为真空光速极限（恰好快于直线光纤 1.5 倍）；
+    \item 随着低轨星座规模从 $10^2=100$、$15^2=225$、$20^2=400$ 颗扩容至 $30^2$、$40^2$ 乃至 $50^2$ 颗卫星，天空中几乎时刻都能连出近乎笔直的星间高速路，其 CDF 曲线几乎全面击败 36 ms 的 Hibernia 专线甚至 33 ms 的理想直线光纤！
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_31_dc_frankfurt_cdf.jpg}
+\caption{华盛顿特区--法兰克福跨洋延迟 CDF：当低轨星座达 $30^2$--$50^2$ 规模时，太空激光中继几乎全面击败金融专缆 Hibernia（36 ms）与理想直线光纤（33 ms）\vtag}
+\label{fig:dc-frankfurt-cdf}
+\end{figure}
+\srcnote{01:10:00--01:10:15}
+
+\begin{importantbox}{低轨卫星跨洋反超海底光缆的物理逻辑}
+短距离（例如同城或几百公里）时，低轨卫星 7--8 ms 的“上天入地”起步税并不划算；但只要跨越数千公里大洋，真空光速比玻璃光纤快 50\% 的速度红利便迅速滚雪球般压倒那几毫秒起步税，成为未来金融套利与跨洲低延迟通信的颠覆者。
+\end{importantbox}
+
+\subsection{天马行空的客机无线中继与理查德·费曼的“电脑病”警示}
+
+既然高空视线极广，研究团队还利用全球实时民航航班轨迹数据库探索了另一种脑洞大开的跨洋方案：\textbf{将在途商用客机当作空中视距无线电中继跳点（In-Flight Airplanes as Hops）！}（见图~\ref{fig:airplanes-as-hops}）。由于纽约--伦敦、上海--法兰克福等国际金融中心之间常年航线密集、飞机川流不息，仿真发现几乎随时都能拼出一条横跨大洋或欧亚大陆的空中接力链（如 19--21 跳），其相对真空光速的延迟膨胀竟然\textbf{低于 \textbf{1\%}}（拉伸比低至 1.01--1.06）！
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_32_airplanes_as_hops.jpg}
+\caption{利用在途民航客机作为视距无线电中继：国际金融枢纽间常年航班密集，可构成相对光速膨胀低于 1\% 的空中中继链\vtag}
+\label{fig:airplanes-as-hops}
+\end{figure}
+\srcnote{01:11:00--01:11:15}
+
+在一路把网络性能从 Linux 网卡压榨到 99\% 光速微波、星链激光与民航客机中继之后，Maggs 却在最后一页幻灯片画风一转，送给全体 MIT 6.172 学生一剂千金难买的清醒解药——摘自诺贝尔物理学奖得主\textbf{理查德·费曼（Richard P. Feynman）}自传《别闹了，费曼先生！》的著名片段（见图~\ref{fig:feynman-cautionary-tale}）。
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{figures/fig_33_feynman_cautionary_tale.jpg}
+\caption{终章警示录——理查德·费曼谈“电脑病”：沉迷给机器优化无关紧要的反正切函数，终致主业失守\vtag}
+\label{fig:feynman-cautionary-tale}
+\end{figure}
+\srcnote{01:11:45--01:12:00}
+
+\begin{warningbox}{费曼的“电脑病（Computer Disease）”警示：何时该停止优化？}
+曼哈顿计划期间，原本负责统筹计算团队的 Frankel 染上了费曼戏称的“电脑病”——他痴迷于折腾如何让打孔机自动算出完全无用的反正切（arctangent）数值表并不断提速，却荒废了整个系统的统筹监管。Maggs 借此郑重告诫修完 6.172 的每一位性能工程师：\textbf{性能优化并非永无止境的炫技竞赛！总有一个恰如其分的临界点，性能已经“足够好（Good Enough）”，此刻最明智的工程决策是放下微调、投身下一个真正创造价值的问题。}
+\end{warningbox}
+
+\subsection{本章小结}
+
+从低轨卫星星座击败跨洋专缆，到民航客机中继跑出低于 1\% 的光速膨胀，再回落到费曼“适可而止”的工程智慧，本讲既打开了网络物理极限的想象天花板，也守住了系统工程回归真实业务价值的理性底线。最后一节，我们将六大层次的全部技术手段浓缩为一页全景速查与五条架构法则。
+
+% ============================================================================
+\section{总结与延伸：从单机网卡到光速互联网的六层优化全景}
+\label{sec:summary}
+% ============================================================================
+
+Bruce M. Maggs 教授这场别开生面的特邀讲演，完美补齐了 MIT 6.172 从单机微架构走向大规模分布式互联网系统的最后一块关键拼图。全讲围绕“压榨互联网性能”的\textbf{六大递进路径}层层外扩——从本机芯片内，穿过内核协议栈与传输握手，延伸到全球 24 万台 CDN 边缘服务器，最终直抵真空光速的物理边界，让我们以统一的系统性能眼光贯通了计算机网络与底层系统工程。
+
+\subsection{压榨互联网性能六大路径全景速查}
+
+表~\ref{tab:lec19-cheatsheet} 将本讲六大路径的核心机制、代表性工具与关键实测指标浓缩为一张跨层全景速查表，便于在真实分布式服务调优中按图索骥。
+
+\begin{table}[H]
+\centering
+\caption{第 19 讲“压榨互联网性能六大路径”全栈机制与定量指标全景速查表}
+\label{tab:lec19-cheatsheet}
+\small
+\begin{tabular}{@{}p{2.3cm}p{3.4cm}p{4.0cm}p{4.1cm}@{}}
+\toprule
+\textbf{优化路径} & \textbf{核心机制 / 工具} & \textbf{关键定量指标与案例} & \textbf{工程权衡与适用边界} \\
+\midrule
+1. 不用网络 & 充分利用端侧本地算力 & 本地多核双 GPU 笔记本算力惊人 & 优先消减不必要远程 RPC 与跨机同步 \\
+2. 避免拷贝 & 零拷贝（\texttt{netmap}）、网卡卸载（TOE） & 砍掉 NIC $\to$ 内核 $\to$ 用户双拷贝 & 内核旁路与卸载增运维复杂度（如 Chimney 弃用） \\
+3. 隐藏等待 & 非阻塞套接字（\texttt{O\_NONBLOCK}）、每连接派生线程 & \texttt{fcntl} + \texttt{recv} / \texttt{accept} + \texttt{cilk\_spawn} & 避免单连接阻塞拖垮 CPU 利用率 \\
+4. 减少往返 & Wireshark 抓包、TCP/TLS 握手合并 & TCP 3 次握手 + TLS 多轮 RTT；QUIC/TLS 1.3 减 RTT & 需兼顾防源 IP 伪造反射攻击等安全底线 \\
+5. 贴近用户 & 两级 DNS、核心节点测绘、Split-TCP 全站交付 & 2s 内转化率 2--3\%；37 Tbps 峰值；7 千节点盖 95\% 负载；88/500 首页全站交付 & 分层 TTL 平衡速度与容灾；全站交付需托管 DNS 与私钥 \\
+6. 网络提速 & 陆基微波铁塔、低轨星链 LEO、在途客机中继 & 全球中位 35$\times$（$3.2\times 11$）；微波 99\% 光速（全美 1.05$\times$）；LEO 胜 36 ms 专缆；客机 $<1\%$ 膨胀 & 微波带宽远低于光纤，专服务延迟敏感小流量；牢记费曼“适可而止” \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{网络系统性能工程的五条架构原则}
+
+跳出具体协议细节与硬件参数，本讲沉淀给每位系统架构师与性能工程师的五条跨层次核心原则如下：
+
+\begin{practicebox}{现代网络与分布式系统性能工程的五条架构原则}
+\begin{enumerate}
+    \item \textbf{像用 \texttt{perf} 剖析 CPU 一样，用 Wireshark 与 \texttt{ping}/\texttt{traceroute} 实测网络}：永远不要靠猜诊断慢请求——先抓包看清究竟是本地拷贝、TCP/TLS 握手次数过多、慢启动分段，还是广域 BGP 绕路导致的延迟膨胀。
+    \item \textbf{延迟优化直击商业与体验核心，带宽优化重在弹性与成本}：电商转化率在 2 秒门槛断崖下跌，交互体验在 30 ms 跨入瞬时感知，而大视频/游戏补丁（37 Tbps）重在借 CDN 按需弹性削峰。
+    \item \textbf{用分层缓存与短距终止化解广域往返惩罚}：正如 Akamai 用“天--分钟--秒”三级 DNS TTL 化解 16 步解析开销、用 Split-TCP 把高延迟握手留在边缘，一切分布式加速的精髓都是让高频往返就近闭环。
+    \item \textbf{把物理极限（真空光速 $c$-latency）当作终极性能标尺}：只有对照 19 ms 光速基线，才能惊觉 430 ms 竟隐藏着 23 倍（全球中位 35 倍）的巨大优化空间——建立“第一性原理基准线”是顶尖性能工程师的共同习惯。
+    \item \textbf{警惕“电脑病”，以业务目标定义“足够好”的终点}：在把系统从 35 倍压到 3 倍、甚至逼近光速的过程中，时刻审视边际收益与维护复杂度，牢记费曼的忠告——性能服务于目标，而非沦为无止境的执念。
+\end{enumerate}
+\end{practicebox}
+
+\end{document}
